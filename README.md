@@ -8,7 +8,7 @@
 
 # Kazahana: xmonad on Wayland
 
-[![The newest version](https://img.shields.io/github/v/tag/NeshHari/Kazahana?style=flat-square&labelColor=2a2438&label=version&color=f5a9c0)](https://github.com/NeshHari/Kazahana/releases) [![For Arch Linux on x86_64 and ARM](https://img.shields.io/badge/Arch_Linux-x86__64_%7C_ARM-89b4fa?style=flat-square&labelColor=2a2438&logo=archlinux&logoColor=89b4fa)](#install) [![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0-a6e3a1?style=flat-square&labelColor=2a2438)](LICENSE)
+[![The newest version](https://img.shields.io/github/v/release/NeshHari/Kazahana?style=flat-square&labelColor=2a2438&label=version&color=f5a9c0)](https://github.com/NeshHari/Kazahana/releases) [![For Arch Linux on x86_64 and ARM](https://img.shields.io/badge/Arch_Linux-x86__64_%7C_ARM-89b4fa?style=flat-square&labelColor=2a2438&logo=archlinux&logoColor=89b4fa)](#install) [![Licence: GPL-3.0-or-later](https://img.shields.io/badge/licence-GPL--3.0-a6e3a1?style=flat-square&labelColor=2a2438)](LICENSE)
 
 **A Wayland desktop for Arch Linux: the real xmonad on Minato, a compositor written for it in Rust, with one desktop shell for the bar, launcher, notices and lock.**
 
