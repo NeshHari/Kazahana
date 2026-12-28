@@ -14,11 +14,11 @@
 
 **A Wayland desktop for Arch Linux: the real xmonad on Minato, a compositor written for it in Rust, with one desktop shell for the bar, launcher, notices and lock.**
 
-</div>
-
-**Switch to niri or Hyprland without logging out.** What runs in your terminals keeps running: an editor with unsaved text, a build, an SSH session. Other programs are closed and opened again in their places. On an RTX 5060 that takes 1.6 to 1.8 seconds. [How it works](docs/WINDOWS.md#more-than-one-desktop)
+**Switch to niri or Hyprland without logging out.**<br>What runs in your terminals keeps running: an editor with unsaved text, a build, an SSH session.<br>Other programs are closed and opened again in their places.<br>On an RTX 5060, with three terminals open, that takes 1.6 to 1.8 seconds. [How it works](docs/WINDOWS.md#more-than-one-desktop)
 
 [What sets it apart](#what-sets-it-apart) · [Install](#install) · [Ten keys](#ten-keys) · [What is tested](#what-is-tested-and-what-is-not) · [Read on](#where-to-read-on)
+
+</div>
 
 <p align="center">
   <a href="https://youtu.be/0Meyd-hpcOI"><img alt="The film: a round white bird looks over the rim of a soap bubble. This picture leads to YouTube." src="docs/art/film.jpg"></a><br>
