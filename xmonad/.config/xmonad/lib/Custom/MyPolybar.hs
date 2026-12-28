@@ -18,7 +18,7 @@ polybarPP :: PP
 polybarPP =
   def
     { ppCurrent = textColor "" . wrap "" "",
-      ppOrder = \(_ : l : _ : _) -> [l]
+      ppOrder = take 1 . drop 1
     }
 
 textColor :: String -> String -> String

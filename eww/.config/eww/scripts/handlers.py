@@ -25,6 +25,8 @@ of the items on the format string with the passed attributes and then return it.
 #
 # Read the complete license here:
 # <https://github.com/dharmx/vile/blob/main/LICENSE.txt>
+#
+# Changed for the XMonad starter kit, 2023 and 2026.
 
 import datetime
 

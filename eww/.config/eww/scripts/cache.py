@@ -31,6 +31,8 @@ is a really nice manual. Give it a read.
 #
 # Read the complete license here:
 # <https://github.com/dharmx/vile/blob/main/LICENSE.txt>
+#
+# Changed for the XMonad starter kit, 2023 and 2026.
 
 import datetime
 import os
@@ -183,17 +185,19 @@ class Eavesdropper:
         rules = {
             "interface": "org.freedesktop.Notifications",
             "member": "Notify",
-            "eavesdrop": "true",  # https://bugs.freedesktop.org/show_bug.cgi?id=39450
         }
 
         bus = dbus.SessionBus()
-        # discard all other interfaces except org.freedesktop.Notifications
-        # setting eavesdrop to true enables DBus to send the messages that are
-        # not meant for you.
-        # removing the eavesdrop key from rules will not send the Notify method's
-        # contents to you (you can try and see what happens)
-        bus.add_match_string(
-            ",".join([f"{key}={value}" for key, value in rules.items()])
+        # A monitor gets a copy of messages meant for others. This works with
+        # dbus-daemon and with dbus-broker, which has no "eavesdrop".
+        rule = "type='method_call'," + ",".join(f"{k}='{v}'" for k, v in rules.items())
+        bus.call_blocking(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus.Monitoring",
+            "BecomeMonitor",
+            "asu",
+            (dbus.Array([rule], signature="s"), dbus.UInt32(0)),
         )
         bus.add_message_filter(self._message_callback)
 

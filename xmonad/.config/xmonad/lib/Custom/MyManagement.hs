@@ -7,7 +7,7 @@ import XMonad.Util.NamedScratchpad
 
 myManagement =
   composeAll
-    [ (className =? "witcher3.exe" <&&> className =? "steam_app_0") --> doCenterFloat,
+    [ (className =? "witcher3.exe" <||> className =? "steam_app_0") --> doCenterFloat,
       (className =? "xdg-desktop-portal-gnome") --> doCenterFloat
     ]
 

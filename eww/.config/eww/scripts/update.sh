@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Author: github.com/NeshHari
 
-packages=$(paru -Qu | cut -d' ' -f1)
+aur=$(command -v paru || command -v yay) || exit 0
+packages=$($aur -Qu | cut -d' ' -f1)
 
 if [ -z "$packages" ]; then
 	selected_packages=$(echo -e "Exit" | rofi -dmenu -i -markup-rows -matching fuzzy -p "No packages to update:")
@@ -17,11 +18,9 @@ fi
 if [[ "$selected_packages" == "close" ]]; then
 	exit 0
 elif [[ "$selected_packages" == *"$update_all_option"* ]]; then
-	# update_cmd="paru -S --noconfirm $(echo ${packages})"
-	update_cmd="paru -S $(echo ${packages})"
+	update_cmd="$aur -S $(echo ${packages})"
 else
-	# update_cmd="paru -S --noconfirm $(echo ${selected_packages})"
-	update_cmd="paru -S $(echo ${selected_packages})"
+	update_cmd="$aur -S $(echo ${selected_packages})"
 fi
 
 echo "Updating packages: ${selected_packages}"

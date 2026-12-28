@@ -5,7 +5,7 @@ module Custom.MyKeys where
 import Custom.MyDecorations
 -- import Custom.MyMacAddresses
 import Custom.MyScratchpads
-import Custom.MyWorkspaces
+import Custom.MyTopics
 import Data.Map qualified as M
 import System.Exit
 import XMonad
@@ -30,13 +30,10 @@ import XMonad.Prompt.XMonad
 import XMonad.StackSet qualified as W
 import XMonad.Util.NamedScratchpad
 
-myBrowser :: String
-myBrowser = "brave-browser-nightly"
-
 myKeys :: [(String, X ())]
 myKeys =
   [ -- Terminal
-    ("M-<Return>", spawn "kitty"),
+    ("M-<Return>", spawnTerminal),
     -- Browser
     ("M-b", spawn myBrowser),
     -- Rofi
@@ -44,8 +41,8 @@ myKeys =
     ("M-y", spawn "~/.config/rofi/themes/randomiser.sh; rofi -modi 'clipboard:greenclip print' -show clipboard -run-command '{cmd}'"),
     ("M1-<Tab>", spawn "rofi -show window"),
     -- XPrompts
-    ("M-s-m", manPrompt myPromptConfig),
-    ("M-s-x", xmonadPrompt myPromptConfig),
+    ("M-S-m", manPrompt myPromptConfig),
+    ("M-S-x", xmonadPrompt myPromptConfig),
     ("M-S-q", confirmPrompt myPromptConfig "exit" $ io exitSuccess),
     -- Flameshot
     ("<Print>", spawn "flameshot gui"),
@@ -69,16 +66,18 @@ myKeys =
     ("M-C-<Space>", spawn "polybar-msg cmd toggle" >> sendMessage ToggleStruts),
     ("M-C-b", sendMessage $ Toggle NOBORDERS),
     ("M-f", sendMessage $ JumpToLayout "Full"),
+    -- Topics
+    ("M-o", promptedGoto),
+    ("M-S-o", promptedShift),
+    ("M-n", runTopicAction),
     -- Cycle workspaces
     ("M-<Down>", nextWS),
     ("M-<Up>", prevWS),
-    ("M-S-<Down>", shiftToNext),
-    ("M-S-<Up>", shiftToPrev),
     ("M-<Right>", nextScreen),
     ("M-<Left>", prevScreen),
     ("M-S-<Right>", shiftNextScreen),
     ("M-S-<Left>", shiftPrevScreen),
-    ("M-S-z", toggleWS),
+    ("M-S-z", toggleWS' [scratchpadWorkspaceTag]),
     ("M-S-<Down>", shiftToNext >> nextWS),
     ("M-S-<Up>", shiftToPrev >> prevWS),
     -- Focus
@@ -141,9 +140,9 @@ myAdditionalKeys conf@XConfig {XMonad.modMask = modm} =
   M.fromList $
     -- Reset the layouts on the current workspace to default
     [((modm .|. shiftMask, xK_space), setLayout $ XMonad.layoutHook conf)]
-      ++ [ ((m .|. mod4Mask, k), windows $ f i)
-           | (i, k) <- zip myWorkspaces [xK_1 .. xK_9],
-             (f, m) <- [(W.greedyView, 0), (W.shift, shiftMask)]
+      ++ [ ((m .|. mod4Mask, k), f i)
+           | (i, k) <- zip myTopics [xK_1 .. xK_9],
+             (f, m) <- [(goto, 0), (windows . W.shift, shiftMask)]
          ]
       ++ [ ((mod4Mask .|. mask, key), f sc)
            | (key, sc) <- zip [xK_w, xK_e, xK_r] [0 ..],
@@ -152,7 +151,7 @@ myAdditionalKeys conf@XConfig {XMonad.modMask = modm} =
 
 searchEngineMap method =
   M.fromList
-    [ ((0, xK_a), method $ S.searchEngine "archwiki" "http://wiki.archlinux.org/index.php/Special:Search?search="),
+    [ ((0, xK_a), method $ S.searchEngine "archwiki" "https://wiki.archlinux.org/index.php/Special:Search?search="),
       ((0, xK_g), method S.google),
       ((0, xK_h), method S.hoogle),
       ((0, xK_i), method S.imdb),

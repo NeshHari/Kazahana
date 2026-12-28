@@ -1,146 +1,86 @@
 #!/usr/bin/env bash
+# Links the configs into your home folder. On Arch it also installs the packages
+# and compiles the xmonad config. On NixOS the packages come from flake.nix.
+#
+#   ./setup.sh             everything
+#   ./setup.sh link        only the links
+#   ./setup.sh link nvim   only the links of the folders you name
 
-# Welcome message
-echo "Welcome to the dotfiles installation script!"
-echo "Please choose your AUR helper:"
-echo "[1] yay"
-echo "[2] paru"
+set -euo pipefail
+cd "$(dirname "$(readlink -f "$0")")"
 
-# Get user's choice of AUR helper
-read -p "Enter your choice: " aur_choice
-if [ "$aur_choice" == "1" ]; then
-	aur_helper="yay"
-elif [ "$aur_choice" == "2" ]; then
-	aur_helper="paru"
-else
-	echo "Invalid choice. Exiting..."
-	exit 1
+# Downloaded alone, without the rest of the kit: get that first
+if [ ! -d xmonad/.config/xmonad ]; then
+	command -v git >/dev/null || sudo pacman -Syu --needed git
+	git clone -b x11 https://github.com/NeshHari/Kazahana.git ~/xmonad-kit
+	exec ~/xmonad-kit/setup.sh "$@"
 fi
 
-# Check if AUR helper exists
-if ! command -v "$aur_helper" >/dev/null; then
-	echo "$aur_helper not found. Please install it first."
-	exit 1
-fi
+# The rest is only linked if you name it: lf, nvim, spicetify
+folders=(alacritty bat btop cava dunst eww fish glava betterlockscreen jgmenu
+	kitty lazygit picom polybar rofi scripts starship wallpapers x xmonad)
 
-# Packages to install
-packages=(
-	alacritty
-	autorandr
-	bat
-	beautyline
-	catppuccin-cursors-mocha
-	catppuccin-gtk-theme-mocha
-	cava
-	dunst
-	eww-git
-	fd
-	feh
-	fish
-	fzf
-	ghc
-	ghcup-hs-bin
-	git
-	glava
-	haskell-utf8-string
-	haskell-x11
-	jgmenu
-	kitty
-	lazygit
-	libnotify
-	lxappearance
-	neovim
-	nodejs
-	npm
-	polybar
-	picom-pijulius-git
-	playerctl
-	python-pip
-	rofi
-	stack
-	starship
-	stow
-	ttf-fira-code
-	ttf-font-awesome
-	ttf-jetbrains-mono-nerd
-	unclutter
-	wmctrl
-	xcape
-	xdo
-	xorg-xinit
-	xorg-xmessage
-	xorg-xmodmap
-	xorg-xsetroot
-	zoxide
+repo_packages=(
+	# X and xmonad
+	base-devel git stow xmonad xmonad-contrib xorg-server xorg-xinit
+	xorg-xmessage xorg-xmodmap xorg-xprop xorg-xrandr xorg-xset xorg-xsetroot
+	# the desktop
+	autorandr dunst feh graphicsmagick jgmenu libnotify libpulse picom
+	playerctl polkit-gnome polybar rofi unclutter wmctrl xcape xdo xdotool xdg-utils
+	# what the eww widgets call
+	bluez-utils networkmanager python-dbus python-gobject python-requests
+	# programs
+	alacritty bat btop cava easyeffects fd firefox fish flameshot fzf kitty
+	lazygit lxappearance scrot starship thunar zoxide
+	# fonts
+	noto-fonts otf-font-awesome ttf-fira-code ttf-jetbrains-mono-nerd
+)
+aur_packages=(
+	beautyline betterlockscreen catppuccin-cursors-mocha
+	catppuccin-gtk-theme-mocha eww glava rofi-greenclip
 )
 
-# Install packages
-$aur_helper -Syu ${packages[@]}
+link() {
+	mkdir -p ~/.config
+	# stow stops, and changes nothing, if a real file is in the way
+	stow --no-folding --simulate --target="$HOME" "$@" || {
+		echo "Files of your own are in the way, listed above. Move them, then run this again."
+		exit 1
+	}
+	stow --no-folding --target="$HOME" "$@"
 
-# Clone dotfiles and stow
-echo "Cloning and stowing dotfiles..."
-cd $HOME
-git clone -b x11 https://github.com/NeshHari/XMonad.git starter_kit_dots
-cd starter_kit_dots
-rm README.md setup.sh
-stow_dirs=()
-for dir in *; do
-	if ! stow $dir; then
-		stow_dirs+=($dir)
+	# glava wants its own shaders next to rc.glsl
+	if [[ " $* " == *" glava "* ]] && command -v glava >/dev/null; then
+		shaders=$(dirname "$(readlink -f "$(command -v glava)")")/../etc/xdg/glava
+		[ -d "$shaders" ] || shaders=/etc/xdg/glava
+		for name in bars circle graph radial util wave; do
+			ln -sfn "$(readlink -f "$shaders")/$name" ~/.config/glava/$name
+		done
 	fi
-done
+}
 
-# Check if there are any failed directories
-if [ ${#stow_dirs[@]} -gt 0 ]; then
-	echo "The following directories could not be stowed: ${stow_dirs[@]}"
-	echo "Please manually copy the respective configs."
-fi
-cd ~/.config/xmonad
-rm -r xmonad xmonad-contrib
-git clone https://github.com/xmonad/xmonad.git
-git clone https://github.com/xmonad/xmonad-contrib.git
+install_packages() {
+	aur=$(command -v paru || command -v yay) || {
+		echo "Install paru or yay first: https://github.com/Morganamilo/paru"
+		exit 1
+	}
+	sudo pacman -Syu --needed "${repo_packages[@]}"
+	"$aur" -S --needed "${aur_packages[@]}"
+}
 
-if pacman -Qi xmonad-contrib &>/dev/null; then
-	read -p "xmonad-contrib already exists. Do you want to remove it to continue? (y/n) " remove_xmonad_contrib
-	if [ "$remove_xmonad_contrib" == "y" ]; then
-		sudo pacman -Rns xmonad-contrib
-	fi
-fi
-
-if pacman -Qi xmonad &>/dev/null; then
-	read -p "xmonad binary already exists. Do you want to remove it to continue? (y/n) " remove_xmonad
-	if [ "$remove_xmonad" == "y" ]; then
-		sudo pacman -Rns xmonad
-	fi
-fi
-
-if [ "$remove_xmonad" == "n" ] || [ "$remove_xmonad_contrib" == "n" ]; then
-	echo "xmonad and xmonad-contrib must be removed before installing via stack. Exiting..."
+if [ "${1-}" = link ]; then
+	shift
+	[ $# -gt 0 ] && folders=("$@")
+	link "${folders[@]}"
+elif [ -e /etc/NIXOS ]; then
+	link "${folders[@]}"
+elif command -v pacman >/dev/null; then
+	install_packages
+	link "${folders[@]}"
+	xmonad --recompile
+	echo "Done. Log in on a console and run: startx"
+else
+	echo "This knows Arch and NixOS. Elsewhere, install the packages listed in this"
+	echo "script by hand, then run: ./setup.sh link"
 	exit 1
 fi
-
-if ! stack init; then
-	read -p "stack init failed. Do you want to try 'stack init --force'? (y/n) " force_init
-	if [ "$force_init" == "y" ]; then
-		stack init --force
-	fi
-fi
-
-stack install
-
-if ! [ -x "$(command -v xmonad)" ]; then
-	echo "xmonad binary not found"
-	read -p "Do you want to symlink (s) xmonad to /usr/bin or add it to PATH (p) in .bashrc? (s/p) " link_choice
-	if [ "$link_choice" == "s" ]; then
-		sudo ln -s ~/.local/bin/xmonad /usr/bin
-	elif [ "$link_choice" == "p" ]; then
-		echo 'export PATH="$HOME/.local/bin:$PATH"' >>~/.bashrc
-		source ~/.bashrc
-	else
-		echo "Invalid choice. xmonad binary will not be added to PATH. Please do it manually."
-	fi
-fi
-
-xmonad --recompile
-xmonad --restart
-echo "Installation complete! Enjoy your new dotfiles :)"

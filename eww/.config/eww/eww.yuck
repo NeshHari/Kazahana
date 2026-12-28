@@ -16,7 +16,7 @@
 (defwindow quotetoggler
     :stacking "fg"
     :windowtype "dock"
-	:geometry (geometry :x "9.75%"
+	:geometry (geometry :x "11.4%"
                         :y "0.75%"
                         :height "2.8%")
 (quotetoggler))
@@ -47,12 +47,7 @@
   )
 )
 
-(defvar time-visible false)
-
-(defpoll time :interval "60s"
-              :initial "initial-value" 
-              :run-while time-visible 
-  `date +%H:%M' '%p`)
+(defpoll time :interval "10s" `date +%H:%M' '%p`)
 
 (defwindow mycal
     :stacking "fg"
@@ -128,15 +123,15 @@
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;; VOLUME ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 
-(defpoll volume :interval "1s" "amixer -D pulse sget Master | grep 'Left:' | awk -F'[][]' '{ print $2 }' | tr -d '%' | head -1")
+(defpoll volume :interval "1s" "pactl get-sink-volume @DEFAULT_SINK@ | grep -o '[0-9]*%' | head -1 | tr -d '%'")
 
 (defwidget showvol []
   (box :class "metric" :orientation "h" :space-evenly "false":spacing "8" :tooltip volume
-    (button :onclick "amixer -D pulse set Master 1+ toggle" "")
+    (button :onclick "pactl set-sink-mute @DEFAULT_SINK@ toggle" "")
     (scale :min 0
            :max 100
-           :value volume
-           :onchange "amixer -D pulse sset Master {}%"
+           :value {volume != "" ? volume : 0}
+           :onchange "pactl set-sink-volume @DEFAULT_SINK@ {}%"
     )
   )
 )
@@ -215,13 +210,13 @@
                         :height "8%")
 (sysdata))
 
-(defpoll upd :interval "10m" "paru -Qu 2>/dev/null | wc -l")
+(defpoll upd :interval "10m" "(paru -Qu || yay -Qu) 2>/dev/null | wc -l")
 
 (defwidget applications []
   (box :orientation "v" :space-evenly "false" :class "app-outer-container"
     (box :orientation "v" :space-evenly "false" :class "app-inner-container" :vexpand "false" :hexpand "false" :valign "center" :spacing 40
     (box :orientation "h" :space-evenly "false" :class "app-inner-container-top" :vexpand "false" :hexpand "false" :valign "center" :spacing 24
-      (button :tooltip "Launch Brave" :style "background-image :url('images/brave.svg');" :class "brave" :onclick "scripts/applauncher.sh --brave")
+      (button :tooltip "Launch Browser" :style "background-image :url('images/browser.svg');" :class "browser" :onclick "scripts/applauncher.sh --browser")
       (button :tooltip "Launch Terminal" :style "background-image :url('images/kitty.svg');" :class "kitty" :onclick "scripts/applauncher.sh --kitty")
       (button :tooltip "Launch Thunar" :style "background-image :url('images/files.svg');" :class "thunar" :onclick "scripts/applauncher.sh --files"))
     (box :orientation "h" :space-evenly "false" :class "app-inner-container-bottom" :vexpand "false" :hexpand "false" :valign "center" :spacing 24

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 ## Files and cmd
 FILE="$HOME/.cache/eww_launch.notifications"

@@ -3,25 +3,19 @@
 
 import subprocess
 
-cmd = ["/home/nesh/.config/xmonad/xmonad-contrib/scripts/xmonadpropread.hs"]
-p = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
-
-for line in p.stdout:
-    if line.strip() == "Tall":
-        print("")
-    elif line.strip() == "BSP":
-        print("")
-    elif line.strip() == "Float":
-        print("")
-    elif line.strip() == "Full":
-        print("")
-    elif line.strip() == "Column":
-        print("")
-    elif line.strip() == "Accordion":
-        print("")
-    else:
-        print(line.strip())
-    p.kill()
-    break
-
-p.wait()
+out = subprocess.run(["xprop", "-root", "-notype", "_XMONAD_LOG"], capture_output=True, text=True).stdout
+layout = out.partition(" = ")[2].strip().strip('"')
+if layout == "Tall":
+    print("")
+elif layout == "BSP":
+    print("")
+elif layout == "Float":
+    print("")
+elif layout == "Full":
+    print("")
+elif layout == "Column":
+    print("")
+elif layout == "Accordion":
+    print("")
+else:
+    print(layout)

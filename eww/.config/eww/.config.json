@@ -2,8 +2,8 @@
   "notify": {
     "limit": 50,
     "interval": 0.5,
-    "cache_path": "$XDG_CACHE_HOME/dunst/notifications.txt",
-    "quote_path": "$XDG_CACHE_HOME/dunst/quotes.txt",
+    "cache_path": "$HOME/.cache/dunst/notifications.txt",
+    "quote_path": "$HOME/.cache/dunst/quotes.txt",
     "default_quote": "",
     "timestamp": "%I:%M",
     "excluded_appnames": ["Volume", "Backlight"]

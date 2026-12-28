@@ -18,6 +18,8 @@
 #
 # Read the complete license here:
 # <https://github.com/dharmx/vile/blob/main/LICENSE.txt>
+#
+# Changed for the XMonad starter kit, 2023 and 2026.
 
 import json
 import os

@@ -1,5 +1,4 @@
 -- import modules in ./lib/Custom/
-import Custom.MyCatppuccin
 import Custom.MyDecorations (myBorderWidth, myFocusedBorderColor, myNormalBorderColor)
 import Custom.MyKeys
 import Custom.MyLayouts (myLayoutHook)
@@ -8,7 +7,7 @@ import Custom.MyMouse (myMouseBindings)
 import Custom.MyPolybar (myPolybar)
 import Custom.MyScreen (rescreenCfg)
 import Custom.MyStartupApps (myStartupHook)
-import Custom.MyWorkspaces (myWorkspaces)
+import Custom.MyTopics (myTopicHistory, myTopics)
 -- given modules from xmonad and xmonad-contrib
 import XMonad
 import XMonad.Hooks.EwmhDesktops
@@ -39,11 +38,11 @@ main =
       . disableEwmhManageDesktopViewport
       . ewmh
     $ def
-      { terminal = "kitty --single instance",
+      { terminal = "kitty",
         focusFollowsMouse = False,
         borderWidth = myBorderWidth,
         modMask = mod4Mask,
-        workspaces = myWorkspaces,
+        workspaces = myTopics,
         normalBorderColor = myNormalBorderColor,
         focusedBorderColor = myFocusedBorderColor,
         keys = myAdditionalKeys,
@@ -51,7 +50,7 @@ main =
         layoutHook = myLayoutHook,
         manageHook = myManageHook,
         handleEventHook = myEventHook,
-        logHook = return (),
+        logHook = myTopicHistory,
         startupHook = myStartupHook
       }
       `additionalKeysP` myKeys

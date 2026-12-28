@@ -17,4 +17,4 @@ while true; do
 done
 
 # Replace the color_sel_bg value with the new color
-sed -i -E "s/color_sel_bg\s*=\s*#[0-9a-f]{6}\s*100/color_sel_bg = ${new_color} 100/" "$file_path"
+sed -i --follow-symlinks -E "s/color_sel_bg\s*=\s*#[0-9a-f]{6}\s*100/color_sel_bg = ${new_color} 100/" "$file_path"

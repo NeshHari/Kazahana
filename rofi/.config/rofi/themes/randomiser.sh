@@ -15,4 +15,4 @@ while true; do
 	fi
 done
 
-sed -i -E "s/randomcolor:\s*#[0-9a-f]{6};/randomcolor: ${new_color};/" "$file_path"
+sed -i --follow-symlinks -E "s/randomcolor:\s*#[0-9a-f]{6};/randomcolor: ${new_color};/" "$file_path"

@@ -10,11 +10,7 @@ if [[ $1 == "--spotify" ]]; then
 fi
 
 if [[ $1 == "--git" ]]; then
-	brave-nightly -e "https://github.com/NeshHari/XMonad#xmonad-starter-kit"
-fi
-
-if [[ $1 == "--edge" ]]; then
-	microsoft-edge-beta
+	xdg-open "https://github.com/NeshHari/XMonad/tree/x11"
 fi
 
 if [[ $1 == "--files" ]]; then
@@ -25,6 +21,6 @@ if [[ $1 == "--discord" ]]; then
 	discord
 fi
 
-if [[ $1 == "--brave" ]]; then
-	brave-nightly
+if [[ $1 == "--browser" ]]; then
+	firefox
 fi

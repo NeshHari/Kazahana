@@ -38,7 +38,7 @@
     sticky_history = yes
     history_length = 6
     dmenu = /usr/bin/dmenu -p dunst:
-    browser =  /usr/bin/microsoft-edge-stable -new-tab
+    browser =  /usr/bin/env xdg-open
     always_run_script = true
     title = Dunst
     class = Dunst

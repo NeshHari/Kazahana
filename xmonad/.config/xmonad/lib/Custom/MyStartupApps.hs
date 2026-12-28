@@ -3,14 +3,17 @@ module Custom.MyStartupApps where
 import XMonad
 import XMonad.Util.SpawnOnce
 
-myWallpaperPath :: String
-myWallpaperPath = "~/wallpapers/out_the_window_darker.png"
+myWallpaper :: String
+myWallpaper = "~/wallpapers/dusk.png"
 
+-- How much darker the wallpaper gets while windows are open, in percent.
+myWallpaperDim :: Int
+myWallpaperDim = 30
+
+-- spawn runs again when xmonad restarts, spawnOnce does not.
 myStartupHook :: X ()
 myStartupHook = do
-  let wallpaperCmd = "feh --bg-scale " ++ myWallpaperPath
-      blurCmd = "~/scripts/feh-blur.sh -s; ~/scripts/feh-blur.sh -d"
-      picomCmd = "killall -9 picom; sleep 2 && picom -b &"
-      easyeffectsCmd = "easyeffects --gapplication-service &"
-      ewwCmd = "~/.config/eww/scripts/startup.sh"
-  sequence_ [spawn wallpaperCmd, spawn blurCmd, spawn picomCmd, spawnOnce easyeffectsCmd, spawn ewwCmd]
+  spawn $ unwords ["~/scripts/wallpaper.sh", myWallpaper, show myWallpaperDim]
+  spawn "killall picom; sleep 2; picom -b"
+  spawnOnce "easyeffects --gapplication-service"
+  spawn "~/.config/eww/scripts/startup.sh"

@@ -3,7 +3,7 @@ set ifs "\n"
 set hidden true
 set scrolloff 8
 set ignorecase true
-set icons true 
+set icons false 
 set preview true
 set cleaner '~/.config/lf/cleaner'
 set previewer '~/.config/lf/scope'

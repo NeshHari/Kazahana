@@ -28,6 +28,8 @@ log file then the list of notifications will be re-rendered again.
 #
 # Read the complete license here:
 # <https://github.com/dharmx/vile/blob/main/LICENSE.txt>
+#
+# Changed for the XMonad starter kit, 2023 and 2026.
 
 # TODO: Utilize JSON instead of YUCK Literals.
 # WARN: This script is under active development and is subject to frequent changes.
@@ -89,13 +91,15 @@ if __name__ == "__main__":
     # Watcher interval; Reflects how fast notifications will be rendered.
     INTERVAL = config["interval"]
 
+    # whichever command runs first makes the files
+    utils.create_parents_file(CACHE_PATH)
+    utils.create_parents_file(QUOTE_PATH)
+
     # handle IndexError
     if len(sys.argv) < 2:
         sys.argv = ("dummy", "dummy")
     match sys.argv[1]:
         case "subscribe":
-            utils.create_parents_file(CACHE_PATH)  # mkdir --parents
-            utils.create_parents_file(QUOTE_PATH)  # mkdir --parents
             utils.watcher(
                 CACHE_PATH,
                 lambda contents: sys.stdout.write(

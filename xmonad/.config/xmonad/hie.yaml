@@ -1,2 +1,18 @@
+# For haskell-language-server. Add your own modules to the list.
 cradle:
-  stack:
+  direct:
+    arguments:
+      - -ilib
+      - xmonad.hs
+      - Custom.MyCatppuccin
+      - Custom.MyDecorations
+      - Custom.MyKeys
+      - Custom.MyLayouts
+      - Custom.MyManagement
+      - Custom.MyManagementPositioning
+      - Custom.MyMouse
+      - Custom.MyPolybar
+      - Custom.MyScratchpads
+      - Custom.MyScreen
+      - Custom.MyStartupApps
+      - Custom.MyTopics
