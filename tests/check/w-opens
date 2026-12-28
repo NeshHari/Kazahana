@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Every panel and widget sets out at once: a key that opens one takes the island's main thread no longer than a picture lasts
+#
+#   w-opens [NAME ...]      only these. Without any: all of them, about a minute and a half
+#   ROUNDS=3 MOST=0         each three times, and only the numbers
+# What counts is the processor time of the main thread for one picture, not the time on the wall: that holds on a machine
+# without a graphics card and beside other work too. Other load only adds to it, so of up to five openings the least counts.
+# The pictures after it may take three times as much: without a card they come so slowly that what is made for three falls into one.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+DESK_ENV="ISLAND_PACE=1 ISLAND_YUTORI=0" begin "${SIZE:-1280x800}"
+made
+all="$*"; [ -n "$all" ] || all="$("$here/contracts" --names widgets) overview files windows clipboard settings size bar emoji keys layouts desktops launcher menu adjust power quit welcome"
+cat >"$out/opens.py" <<'Q'
+import json, os, subprocess, sys, time
+most, rounds = float(os.environ.get("MOST") or 16), int(os.environ.get("ROUNDS") or 1)
+def ipc(*a): return subprocess.run(["qs", "ipc", "-c", "island", "call", *a], capture_output=True, text=True, timeout=30).stdout.strip()
+def rest():
+    calm = 0
+    for _ in range(200):
+        calm = calm + 1 if ipc("island", "moving") == "0" else 0
+        if calm > 2: return
+        time.sleep(0.05)
+    sys.exit("FAILED: it does not come to rest")
+def once(n):
+    ipc("pace", "press", n); time.sleep(0.9); at_key, first = ipc("pace", "told").split()[:2]
+    if ipc("island", "panel") != n: sys.exit(f"FAILED: {n} does not open")
+    w = json.loads(ipc("pace", "end"))["worked"]; ipc("island", "close"); time.sleep(0.3); rest()
+    steps = [b[1] - a[1] for a, b in zip(w, w[1:])]
+    return max(steps[0], max(steps) / 3), steps[0], max(steps), int(at_key), int(first)
+slow = []
+for n in sys.argv[1:]:
+    seen = [once(n) for _ in range(rounds)]
+    while most and min(seen)[0] > most and len(seen) < 5: seen.append(once(n))
+    _, key, picture, *_ = min(seen)
+    print(f"   {n:14} work at the key {key:5.1f} ms, for any picture {picture:5.1f} ms   on the wall, at the key and the first picture:", ", ".join(f"{a} {b}" for *_, a, b in seen), flush=True)
+    if most and min(seen)[0] > most: slow.append(f"{n} {key:.1f} and {picture:.1f} ms")
+if slow: sys.exit(f"FAILED: more than {most:g} ms at the key, or three times that for one picture: " + ", ".join(slow))
+Q
+"$desk" run env MOST="${MOST-16}" ROUNDS="${ROUNDS:-1}" python3 "$out/opens.py" $all || fail "an opening is slow, see above"
+[ "${MOST-16}" = 0 ] || ok "no key that opens a panel takes more than ${MOST-16} ms of the main thread"
+clean

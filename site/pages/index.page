@@ -1,0 +1,94 @@
+title: Kazahana
+seek: Kazahana: xmonad on Wayland, a desktop for Arch Linux
+short: Start
+sign: 風花
+group: Begin
+order: 105
+says: A Wayland desktop for Arch Linux: xmonad on Minato, a compositor written for it, with one shell, one motion engine and living wallpapers. niri and Hyprland run the same setup, and you switch without logging out.
+find: home start xmonad wayland arch desktop what is it requirements
+with: snow perch
+go: ::go Installation > install | XMonad Starter Kit > starter-kit | Try the tiling > index#tiling
+version: yes
+---
+::act dark nagisa
+
+::film
+
+## Switch desktops without logging out
+
+Start a sentence in a terminal editor on xmonad, go on in niri and end it in Hyprland. What runs in a terminal keeps running, and other programs are closed and opened again in their places. The bar, the themes and most keys stay the same. On an RTX 5060 a switch takes 1.6 to 1.8 seconds. [How Watari does it](watari)
+
+::act dark garyu | M-<Return> M-<Space>
+
+## Tiling
+
+New windows are tiled, so nothing overlaps. Open a few, cycle through the layouts, or drag one tile onto another to swap them. This demo runs on the same motion presets as the desktop.
+
+::: piece desk
+The first window takes one half of the screen, the others stack up beside it. [Windows and layouts](windows)
+:::
+
+::act light nagisa | M-p
+
+## The island
+
+One Quickshell process handles the bar, launcher, notifications, widgets and wallpaper chooser, and a second one the lock screen. The island idles as a pill with the clock in it and expands into whatever you open. Escape closes it. [Panels and widgets](widgets)
+
+::: panels
+Launcher | launcher | The launcher: six programs, recent windows, the last copies and the widgets | {M-p} launches programs and finds windows, files and commands. It also evaluates maths.
+Today | today | Today: a drawn sky, the next event, to-dos, weather, a timer, the song and notices | {M-/} opens the day: events, to-dos, weather, timers.
+Control | control | The control centre: switches, volume, the themes, the accents, wallpaper and power | {M-i} has Wi-Fi, Bluetooth, sound, themes and power.
+Workspaces | overview | Five workspaces with small pictures of their windows, one of them empty | {M-o} shows every workspace with its windows. | all
+Lock | lock | The lock screen: a small white bird in the wallpaper, and the time | The lock screen uses your current wallpaper. The bird is Enaga. | all
+:::
+
+
+::act ukiyo-light susuki | M-S-w
+
+## Living wallpapers
+
+{count wallpapers} worlds: four scenes by day and by night, each in the colours of two themes, computed by shaders while you look. They react to what you do and stop rendering within six seconds. The background of this page is one of them. Click a bubble to change it.
+
+::: piece strand
+Nagisa, a shore, and Garyu, a sleeping dragon. Yoake, ridges over a lake, and Susuki, silver grass under the moon.
+:::
+
+::act ukiyo yoake
+
+## The parts
+
+Kazahana has {count parts} parts. Its wallpapers, effects and sounds are [code, made for it](kazahana#made-from-scratch).
+
+::parts
+
+::act dark nagisa
+
+## Key features
+
+- **xmonad on Wayland.** xmonad, xmonad-contrib and xmonad-extras, patched for Wayland and still configured in Haskell. xmonad {version xmonad} with the {count contrib} modules of contrib and the {count extras} of extras; {count nothing} of them do nothing, since Wayland has no equivalent. It also comes alone, as the [XMonad Starter Kit](starter-kit).
+- **Its own engines.** [Minato](minato), a compositor in Rust, draws and moves the windows. [Seseragi](seseragi) makes all of it fluid: windows, panels, drops and bubbles flow, run together and tear.
+- **Four pairs of themes.** Catppuccin, Rosé Pine, Gruvbox Material and [Ukiyo](https://neshhari.github.io/ukiyo/), my own, each dark and light. Programs that are open change with them. [Themes](themes)
+- **Quiet at idle.** The wallpapers stop drawing, and the whole desktop used 0.05% CPU in a VM with four cores. [Measurements](tested#measurements)
+- **niri {version niri} and Hyprland {version Hyprland}** beside it, set up to match. [niri and Hyprland](desktops)
+- **A drop of water for every click.** [Suikin](suikin) computes each sound as you hear it. There are no sound files.
+- **Leave out what you do not need.** Any widget, program or desktop but one. [Leaving parts out](leave-out)
+- **Updates you can take back.** Built next to the old version, on at the next login, undone with one command. [Updates](updates)
+- **No account and no telemetry.** Every network request is listed, with what you can turn off. [Privacy](privacy)
+
+## Requirements
+
+| | |
+| --- | --- |
+| **OS** | Arch Linux or Arch Linux ARM, already installed. `setup.sh` does not support other distributions |
+| **Computer** | ARM or x86_64. 8 GB of memory is comfortable. Laptops, and Intel and AMD graphics, are [not tested yet](tested) |
+| **Disk** | about 10.6 GB, and a 1.3 GB download |
+| **Time** | 20 to 30 minutes on an ordinary PC. It asks everything first, then works alone |
+| **Rollback** | `./setup.sh remove` uninstalls it and lists what is left. [Uninstalling](install#uninstalling) |
+
+[Install it](install), then learn the [eight keys](first-hour) to get around on day one. The [changelog](changelog) has everything in the first release.
+
+::act dark garyu | M-<Escape>
+
+## Status
+
+Version 0.1.0 is the first release. The desktop has run on eight real NVIDIA cards, beside Intel and AMD processors, but not on AMD or Intel graphics yet. Refer to [test coverage](tested) for the details, and to the [installation](install) for what it takes.

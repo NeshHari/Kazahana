@@ -1,0 +1,26 @@
+// Written by themes/build from themes/rose-pine-light.toml. Change that, not this.
+// watari theme copies this to theme.kdl, which config.kdl includes.
+layout {
+    border {
+        active-color "#c96f6b"
+        inactive-color "#dfdad9"
+        urgent-color "#ad546d"
+    }
+    insert-hint {
+        color "#907aa960"
+    }
+    tab-indicator {
+        active-color "#907aa9"
+        inactive-color "#cecacd"
+    }
+    shadow {
+        on
+        softness 24
+        spread 0
+        offset x=0 y=8
+        color "#46426147"
+    }
+}
+overview {
+    backdrop-color "#faf4ed"
+}

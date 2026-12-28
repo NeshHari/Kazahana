@@ -1,0 +1,81 @@
+# A browser shares a screen, then one window, as in a video call: Firefox, the desktop
+# portal, its wlroots backend and PipeWire. A page asks for the picture and says how much of what
+# it gets has which colour. The browser is connected as from a sandbox, so only the portal can
+# give it that.
+. "$MINATO_HERE/checks/common"
+more=$(cd "$MINATO_HERE/.tools" && pwd -P)
+[ -x "$more/libexec/xdg-desktop-portal-wlr" ] || more=$(nix-build "$MINATO_HERE/tools.nix" --no-out-link)
+"$try" start 1280x720,1280x720
+# starts them in order, however busy the machine is
+grep_() { run python3 "$MINATO_HERE/checks/capture.py" list | grep -q " $1$"; }
+"$try" window one '#89b4fa'; until_ grep_ one; "$try" window two '#a6e3a1'; until_ grep_ two; sleep 1
+
+b=$TRY_DIR/bus c=$TRY_DIR/home/.config; rm -rf "$b"; mkdir -p "$b/profile" "$b/services" "$c/xdg-desktop-portal" "$c/xdg-desktop-portal-wlr"
+# The bus starts these, as on a desktop, but none of the services that this machine may have.
+for s in "$more"/share/dbus-1/services/*; do sed '/^SystemdService/d; /^AssumedAppArmorLabel/d' "$s" >"$b/services/${s##*/}"; done
+cat >"$b/bus.conf" <<X
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig><type>session</type><listen>unix:dir=$TRY_DIR/run</listen><servicedir>$b/services</servicedir>
+<policy context="default"><allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/><allow own="*"/></policy></busconfig>
+X
+# the portal for screens, the same as in portals/.config/xdg-desktop-portal/minato-portals.conf
+printf '[preferred]\ndefault=none\norg.freedesktop.impl.portal.ScreenCast=wlr\n' >"$c/xdg-desktop-portal/minato-portals.conf"
+# The backend offers a menu with all screens and windows. Here the menu program takes the line that
+# contains what is written in the file `chosen`.
+printf '[screencast]\nchooser_type=dmenu\nchooser_cmd=tee %s/offered | grep -F -f %s/chosen\n' "$b" "$b" >"$c/xdg-desktop-portal-wlr/config"
+cat >"$b/profile/user.js" <<'J'
+user_pref("media.navigator.permission.disabled", true);
+user_pref("media.webrtc.capture.allow-pipewire", true);
+user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("datareporting.policy.dataSubmissionEnabled", false);
+user_pref("toolkit.telemetry.enabled", false);
+user_pref("app.normandy.enabled", false);
+user_pref("app.update.enabled", false);
+user_pref("extensions.update.enabled", false);
+user_pref("browser.safebrowsing.malware.enabled", false);
+user_pref("browser.safebrowsing.phishing.enabled", false);
+user_pref("browser.safebrowsing.downloads.enabled", false);
+user_pref("network.captive-portal-service.enabled", false);
+user_pref("network.connectivity-service.enabled", false);
+user_pref("services.settings.server", "http://127.0.0.1:9/");
+J
+wait_() { until_ grep -qE "$1" "$b/said"; tail -1 "$b/said"; }
+run python3 "$MINATO_HERE/checks/boxed.py" door "$TRY_DIR/run/door" >"$TRY_DIR/door.log" 2>&1 & until_ grep -q there "$TRY_DIR/door.log"
+# to the browser, on the second screen
+o pointer 1900 300; o key logo+e; sleep 0.5
+DOOR=$TRY_DIR/run/door XDG_CURRENT_DESKTOP=minato XDG_SESSION_TYPE=wayland XDG_DATA_DIRS=$more/share \
+  MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nowhere \
+  "$try" run "$more/bin/dbus-run-session" --config-file="$b/bus.conf" -- python3 "$MINATO_HERE/checks/portal.py" "$b" "$more" >>"$b/said" 2>"$b/errors" 9>&- &
+# ending portal.py ends the bus, and with it what the bus has started
+trap 'pkill -f "^python3 .*portal.py $b " || true; sleep 1; "$try" stop' EXIT
+is "the browser is there" "$(wait_ '^ready')" ready
+sleep 1.5; click() { o pointer 1920 450; sleep 0.2; o press left; o release left; }
+
+echo "HEADLESS-1" >"$b/chosen"; click
+wait_ '^1280x720 blue [34]' >/dev/null; sleep 1; look HEADLESS-1; cp "$TRY_DIR/now.png" "$TRY_DIR/seen.png"
+share() { magick "$TRY_DIR/seen.png" -fuzz 2% -fill white -opaque "$1" -fill black +opaque white -format '%[fx:round(100 * mean)]' info:; }
+is "a screen is shared as it is" "$(tail -1 "$b/said")" "1280x720 blue $(share '#89b4fa') green $(share '#a6e3a1') red 0"
+o pointer 300 300; o key logo+w; sleep 0.3; o key logo+3
+is "and it follows what happens there" "$(wait_ '^1280x720 blue 0 green 0')" "1280x720 blue 0 green 0 red 0"
+o key logo+1; sleep 1; click; wait_ '^stopped' >/dev/null
+
+# one window, which is on no screen while it is shared
+name() { run python3 "$MINATO_HERE/checks/capture.py" list | awk -v t="$1" '$NF == t { print $1 }'; }
+size() { magick identify -format %wx%h "$1"; }
+run grim -T "$(name one)" "$TRY_DIR/one.png"
+echo "Window: one (" >"$b/chosen"; : >"$b/said"; click
+is "a window is shared, by itself" "$(wait_ '^[0-9]+x')" "$(size "$TRY_DIR/one.png") blue 100 green 0 red 0"
+o pointer 300 300; o key logo+w; sleep 0.3; o key logo+3; sleep 1.5
+is "also when it is not to be seen" "$(tail -1 "$b/said")" "$(size "$TRY_DIR/one.png") blue 100 green 0 red 0"
+small=$(size "$TRY_DIR/one.png"); o key logo+1; sleep 0.8
+window 1 | grep -q 'focused true' || o key logo+j; sleep 0.3
+: >"$b/said"; o key logo+f; sleep 1.5; run grim -T "$(name one)" "$TRY_DIR/large.png"; o key logo+f
+large=$(size "$TRY_DIR/large.png"); wait_ "^$small blue 100 " >/dev/null; sleep 0.5
+# While it shrinks, the page now and then sees the small picture within a frame of the large size. That comes
+# from what lies between Minato and the page: checks/films looks at every picture Minato gives away.
+is "and its size changes with it" "$(grep -vE "^$large blue [1-9][0-9]? green 0 red 0$" "$b/said" | uniq | tr '\n' ' ')" "$large blue 100 green 0 red 0 $small blue 100 green 0 red 0 "
+is "and it ends whole" "$(tail -1 "$b/said")" "$small blue 100 green 0 red 0"
+o key logo+shift+c; is "the page is told when the window closes" "$(wait_ '^ended')" ended
+clean

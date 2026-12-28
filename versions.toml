@@ -1,0 +1,70 @@
+# What this version was built and tried with. The site and setup.sh are held to it by tests/check/contracts.
+#
+# version   the release in use, or the one that ours is based on
+# also      what else there is to know about it, such as the commit of a port
+# tried     the day on which it was last built and run here
+# about     what it is
+
+[[wm]]
+name = "xmonad"
+version = "0.18.1"
+also = "the port to Wayland, on upstream as of 13 December 2026, 4bf95005"
+tried = "2026-12-27"
+about = "The window manager of the Starter Kit, written and configured in Haskell. It runs on Minato."
+
+[[wm]]
+name = "Minato"
+version = "0.1.0"
+tried = "2026-12-27"
+about = "Our own Wayland compositor, which xmonad runs on. It draws the windows and speaks River's protocols."
+
+[[wm]]
+name = "niri"
+version = "26.04"
+tried = "2026-12-27"
+about = "A desktop of its own, with windows in a strip that scrolls. It can be added to the kit."
+
+[[wm]]
+name = "Hyprland"
+version = "0.57.2"
+tried = "2026-12-27"
+about = "A desktop of its own. It can be added to the kit."
+
+[[library]]
+name = "xmonad-contrib"
+version = "0.18.2"
+also = "the port to Wayland, on upstream as of 13 December 2026, 56a97e0d"
+tried = "2026-12-27"
+about = "xmonad's library of layouts, actions, hooks and prompts"
+
+[[library]]
+name = "xmonad-extras"
+version = "0.17.3"
+also = "the port to Wayland, on upstream as of 7 March 2026, 680adc28"
+tried = "2026-12-27"
+about = "The modules for xmonad that need more libraries than xmonad-contrib wants"
+
+[[tool]]
+name = "GHC"
+version = "9.12.4"
+also = "one step behind the snapshot's own 9.12.5, because Haskell Language Server 2.15 supports this one"
+tried = "2026-12-27"
+about = "The Haskell compiler that builds xmonad and your config"
+
+[[tool]]
+name = "Stackage"
+version = "lts-25.2"
+tried = "2026-12-27"
+about = "The set of Haskell libraries that are known to work together"
+
+[[tool]]
+name = "Stack"
+version = "3.11.1"
+tried = "2026-12-27"
+about = "Fetches the compiler and the libraries, and builds with them"
+
+[[tool]]
+name = "Quickshell"
+version = "0.3.2"
+tried = "2026-12-27"
+about = "Draws the island, the lock and the login screen"

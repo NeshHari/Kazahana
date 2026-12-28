@@ -1,0 +1,75 @@
+/* The first page is one take: scenes that fill the window, straight on the wallpaper (look/65-acts.js). */
+#desk[data-page=index] { max-width: none; padding: 0; }
+#desk[data-page=index] .tiles { display: block; }
+#desk[data-page=index] :is(.pages, .toc) { display: none; }
+#desk[data-page=index] .text { background: none; box-shadow: none; padding: 0; --side: 0px; }
+#desk[data-page=index] .text > * { max-width: none; margin: 0; }
+#desk[data-page=index] .next { display: flex; justify-content: center; margin: 0 0 clamp(2.5rem, 8vh, 5rem); padding: 0 var(--gap); } #desk[data-page=index] .next span { display: none; } #desk[data-page=index] .next a { flex: 0 1 22rem; text-align: center; }
+#desk[data-page=index] ~ #foot .all { display: grid; }
+#desk[data-page=index] ~ #foot .end { margin-top: 1.4rem; }
+
+/* The title, in the middle of everything. */
+#desk[data-page=index] .hero { min-height: 100svh; display: grid; align-content: center; justify-items: center; text-align: center; padding: calc(var(--under) + 1rem) 1.2rem clamp(1.5rem, 6vh, 4rem); }
+#desk[data-page=index] .hero::before { inset: 0; height: 100%; background: radial-gradient(ellipse 60% 46% at 50% 56%, color-mix(in srgb, var(--ground) 72%, transparent), transparent); }
+/* One line in every font; that of Catppuccin is narrower. */
+:is([data-look=dark], [data-look=light]) { --title: 19.5vw; }
+#desk[data-page=index] .hero h1 { font-size: min(var(--title, 15.4vw), 31svh, 26rem); line-height: 0.95; justify-content: center; }
+#desk[data-page=index] .hero h1 [lang=ja] { flex-basis: 100%; font-size: 0.2em; letter-spacing: 0.35em; margin-right: -0.35em; }
+#desk[data-page=index] .hero .says { max-width: 34em; margin-top: 1.2rem; }
+#desk[data-page=index] .hero .goes_ { justify-content: center; }
+#desk[data-page=index] .hero .perch { position: relative; right: auto; bottom: auto; width: min(24rem, 62vw, 33svh); height: auto; aspect-ratio: 112 / 88; margin-bottom: -1.4rem; }
+
+.act { overflow-x: clip; scroll-margin-top: calc(-1 * (var(--under) + 1.2rem)); min-height: 100svh; display: grid; align-content: center; justify-items: center; gap: clamp(1rem, 2.6vh, 1.8rem); padding: calc(var(--under) + 0.4rem) clamp(var(--gap), 3.4vw, 4.5rem) clamp(2.5rem, 7vh, 5rem); --high: calc(100svh - var(--under) - 0.4rem - clamp(2.5rem, 7vh, 5rem)); }
+.act > * { min-width: 0; }
+.says_ { background: var(--pane); border-radius: 1.4rem; box-shadow: inset 0 0 0 1px var(--rest), var(--shadow); padding: clamp(1.2rem, 2.6vw, 2rem) clamp(1.2rem, 2.8vw, 2.2rem); max-width: 44rem; width: 100%; }
+.says_ > * + * { margin-top: 1rem; }
+.says_ h2 { margin-top: 0 !important; font-size: clamp(1.9rem, 3.4vw, 2.9rem); }
+.says_ .scroll { box-shadow: none; } .says_ th, .says_ td { padding-inline: 0; }
+.shows_ { width: 100%; }
+.shows_ > .film { max-width: 78rem; margin-inline: auto; }
+/* Until its picture is there, the wallpaper stands in the frame. */
+.shows_ > .film .frame { background: var(--raised) var(--far) center / cover; aspect-ratio: 16 / 9; }
+/* The windows stand on the wallpaper itself. */
+/* They have their height before they come alive, so nothing below moves when they do. */
+.act :is([data-piece=desk], [data-piece=strand]) { display: flex; flex-direction: column; justify-content: center; --behind: none; }
+.act [data-piece=desk] { height: clamp(27rem, var(--high), 76rem); }
+.act:has([data-piece=strand]) { align-content: stretch; grid-template-rows: auto minmax(26rem, 1fr); } .act:has([data-piece=strand]) .shows_, .act [data-piece=strand] { height: 100%; min-height: 0; }
+.act :is([data-piece=desk], [data-piece=strand]) > .alive { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.act .alive > :is(.field, .hang) { flex: 1; min-height: 0; } .act .alive > .hang { height: auto; max-height: 50rem; position: relative; } .act .hang canvas { position: absolute; inset: 0; }
+.act .alive > .field { height: auto; max-height: none; box-shadow: none; padding: 0; aspect-ratio: auto; }
+.act [data-piece=strand] { --side: calc(clamp(var(--gap), 3.4vw, 4.5rem) + 0.25rem); }
+.act [data-piece=panels][data-alive] .stack { overflow: visible; }
+.act :is([data-piece=panels], .shows_ > .film) .frame { box-shadow: 0 0 0 1px var(--rest), 0 1.5rem 4rem rgb(0 0 0 / 0.35); }
+.act [data-piece=panels] figcaption, .act .shows_ > figure figcaption { background: var(--pane); width: fit-content; max-width: 100%; margin-inline: auto; padding: 0.3rem 1rem; border-radius: 0.9rem; text-align: center; }
+.act .parts { max-width: min(100%, max(46rem, (100svh - var(--under) - 17.5rem) * 1.714)); margin-inline: auto; }
+.act:has(.parts) { gap: 1rem; padding-bottom: 2.4rem; } .act:has(.parts) .says_ { width: fit-content; padding: 0.9rem 1.7rem 1.1rem; text-align: center; } .act:has(.parts) .says_ p { margin-top: 0.4rem; } .act:has(.parts) .says_ h2 a::after { position: absolute; }
+.act .lit { animation: none; }
+@media (max-width: 62.49em) { .act [data-piece=desk] { height: max(29rem, 66svh); } }
+@media (min-width: 62.5em) {
+	.act:has(> .shows_ [data-piece=desk]) { grid-template-columns: minmax(19rem, 25rem) minmax(0, 1fr); align-items: center; gap: clamp(1.5rem, 3vw, 3.5rem); }
+	.act:has(> .shows_ > :is([data-piece=panels], .film)) { grid-template-columns: minmax(0, 1fr) minmax(19rem, 25rem); align-items: center; gap: clamp(1.5rem, 3vw, 3.5rem); }
+	.act:has(> .shows_ [data-piece=panels]) .shows_ { order: -1; max-width: calc((var(--high) - 8.2rem) * 1.25); justify-self: end; }
+	.act:has(> .says_ + .says_) { grid-template-columns: repeat(2, minmax(0, 40rem)); justify-content: center; align-items: start; }
+}
+/* What a scene has comes up out of the depth, the words first. */
+.plays .act > * { opacity: 0; transform: translateY(3.5rem) scale(0.965); transition: opacity var(--calm-t) var(--still-way), transform 0.9s var(--calm-way); }
+.plays .act > * + * { transition-delay: 0.09s; }
+.plays .act.in > * { opacity: 1; transform: none; }
+:root[data-calm] .plays .act > * { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .plays .act > * { opacity: 1; transform: none; } }
+@media print { .act { min-height: 0; padding: 0; display: block; } .plays .act > * { opacity: 1; transform: none; } .says_ { box-shadow: none; padding: 0; max-width: none; } #pills { display: none; } }
+
+/* The keys, as the film shows them. */
+#pills { position: fixed; z-index: 40; left: max(1.4rem, env(safe-area-inset-left)); bottom: max(1.4rem, env(safe-area-inset-bottom)); display: flex; gap: 0.5rem; pointer-events: none; }
+#pills span { background: var(--lead); color: var(--on); font-weight: var(--bold); font-size: 1rem; line-height: 1.3; padding: 0.42rem 1rem; border-radius: 1.2rem; white-space: nowrap; box-shadow: 0 0.3rem 1.2rem rgb(0 0 0 / 0.3); animation: pill var(--drop-t) var(--drop-way); transition: opacity 0.4s var(--still-way), transform 0.4s var(--still-way); }
+#pills .off { opacity: 0; transform: translateY(0.5rem); }
+@keyframes pill { from { opacity: 0; transform: translateY(1.4rem) scale(0.7); } }
+@media (max-width: 40em) {
+	#desk[data-page=index] .hero { padding-bottom: 4rem; }
+	.says_ tr { padding-inline: 0; }
+}
+/* Where there are no keys, their pills would only lie over what can be touched. */
+@media (max-width: 40em), (pointer: coarse) { #pills { display: none; } }
+/* Without scripts, words stand where the living piece would be. */
+:root:not(.js) .act :is([data-piece=desk], [data-piece=strand]) { height: auto; } :root:not(.js) .act:has([data-piece=strand]) { grid-template-rows: auto auto; align-content: center; }
+:root:not(.js) .act :is([data-piece=desk], [data-piece=strand]) > * { background: var(--pane); border-radius: 1.4rem; padding: 1.2rem 1.6rem; margin-inline: auto; max-width: 44rem; }

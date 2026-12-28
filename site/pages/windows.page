@@ -1,0 +1,88 @@
+title: Windows and layouts
+short: Windows
+group: Every day
+order: 310
+says: Tiling layouts, focus, workspaces, tabs within a tile, and deep focus.
+find: tiling layout tall bsp tabs grid middle pair strip workspace focus fullscreen floating drag minimise minimize swallow deep focus
+first: yes
+---
+! Click the demo, then use the desktop's bindings without Super: Enter opens a window, C closes it, J and K move the focus, Space switches the layout. Dragging works too.
+
+::: piece desk
+Tall gives the main window one half and stacks the others beside it. BSP splits the focused window each time. Tabs shows one window at a time.
+:::
+
+## Layouts
+
+{M-<Space>} cycles through the first three. {M-M1-<Space>} opens a picker with all seven and Maximised, which previews each one with your actual windows.
+
+::: layouts
+Tall | a main window on one half, the rest stacked on the other
+BSP | binary space partitioning: each new window splits the focused one
+Tabs | one window at a time, with a tab bar on top
+Middle | the main window in the centre, with a stack on either side
+Grid | rows and columns of equal size
+Pair | two windows. Any others wait behind the second
+Strip | side by side, extending past the edge of the screen
+:::
+
+::shot layouts | The layout picker: small drawings of the layouts, over the windows they arrange | The picker. The windows behind it are arranged as you choose. | all
+
+On portrait monitors they are rotated. niri uses columns instead of layouts, and Hyprland has its own versions of Tall, BSP and Tabs.
+
+::keys M-<Space> M-S-<Space> M-f M-S-f M-, M-.
+
+## Window Navigation
+
+::keys M-<Tab> M-h M-l M-j M-k M-S-j M-S-k M-S-h M-S-l M-S-<Return> M-S-t M-c
+
+{M-;} toggles between the current and the previously focused window, across workspaces. {M-'} jumps to a window that requested attention.
+
+## Mouse
+
+On xmonad, hold Super and drag a tile. After six pixels it lifts off as a bubble, and an outline shows where it will land. Release it to swap the two windows, or press Escape to cancel. Floating windows are simply moved.
+
+## Positioning Windows
+
+On xmonad, {M-C-<Left>} snaps a window to the left half of the screen. Pressing it again switches to two thirds, then to one third. The other arrow keys do the same for their side.
+
+{M-C-m} moves and resizes with the keyboard, {M-S-v} pins a window to every workspace, {M--} minimises it and {M-=} restores it. [All window bindings](keys)
+
+## Tabs Within a Tile
+
+Any tile can hold several windows as tabs, in any layout. In xmonad terms, these are sublayouts.
+
+::keys Tabs
+
+## Workspaces
+::find move send window virtual desktop
+
+There are five, and you can add named ones. {M-0} goes to the next empty workspace, and {M-S-0} takes the focused window along. On a touchpad, swipe up or down with three fingers.
+
+::keys M-1 M-S-1 M-0 M-S-0 M-o M-C-p M-C-o
+
+On xmonad, {M-C-p} goes to a workspace by name and creates it if needed. {M-C-o} assigns a directory to it and keeps its programs as a project.
+
+## Deep Focus {#deep-focus}
+
+{M-C-f} centres one window at 80% of the screen, hides the others and the bar, and blurs and dims the wallpaper. The same key reverts it.
+
+::shot focus | Deep focus: one window in the middle of the screen, the wallpaper behind it soft, the bar gone | Deep focus. | all
+
+{M-j} and {M-k} switch to the next window without leaving it. The parameters persist:
+
+```sh
+watari focus size 70     # of the screen, 40 to 100
+watari focus blur 40     # of the wallpaper, 0 to 100
+watari focus grain 0     # none
+watari focus reset       # 80, 60, 30
+```
+
+## Crash Recovery
+
+| What crashes | What happens |
+| --- | --- |
+| xmonad | restarts immediately, with every window on its workspace |
+| the island, the clipboard | restart by themselves |
+| the lock screen | the session stays locked, and the lock screen restarts |
+| the compositor | restarts, but open programs are lost. If the session was locked, it comes back locked |

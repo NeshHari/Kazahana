@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# After a change of theme terminals on hidden workspaces come back in the new colours, and the overview shows them so from its first picture on.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+begin 1600x1000; tools=$here/.tools conf=$dir/home/.config
+cp -rL "$repo/ghostty/.config/ghostty" "$conf/ghostty"; rm -f "$conf/ghostty/theme"
+gl=(env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$tools/lib" XDG_STATE_HOME="$dir/home/.local/state")
+space() { key -M logo -k "$1" -m logo; sleep 0.8; }
+ids() { python3 -c 'import json,sys; print(*[w["shot"] for s in json.load(open(sys.argv[1]))["ws"] for w in s["wins"]])' "$dir/run/xmonad/_DESK"; }
+many() { [ "$(ids | wc -w)" = "$1" ]; }
+for n in 1 2 3; do
+  space $((n + 1)); "$desk" run "${gl[@]}" "$repo/scripts/scripts/terminal.sh"
+  for _ in $(seq 150); do many $n && break; sleep 0.1; done
+  many $n || fail "terminal $n did not open"; sleep 1.5
+done
+space 1
+# How bright each window is in the first picture taken of it, one after another as the overview takes them.
+first() { local id; for id in $(ids); do "$desk" run grim -T "$id" "$out/$1-$id.png"; magick "$out/$1-$id.png" -alpha off -format '%[fx:mean>0.5?1:0] ' info:; done; }
+overview() { key -M logo -k o -m logo; opened overview; sleep "$2"; "$desk" shot "$out/overview-$1.png"; key -k Escape; opened ""; }
+paint() { "$desk" run "${gl[@]}" watari theme "$1" >"$out/watari-$1.log" 2>&1 || fail "watari theme $1: $(tail -3 "$out/watari-$1.log")"; sleep 1; }
+overview dark 3
+# Nobody takes a picture of the windows here: they have to have drawn by themselves. The dark ones would
+# darken the light wallpaper as they come in.
+paint ukiyo; paint light; sleep 3; order() { printf '%s\n' "$@" >"$dir/run/minato"; }
+order "key logo+2"; for n in $(seq 24); do order "shot $out/shown-$n.ppm"; sleep 0.02; done; sleep 2
+for n in $(seq 24); do
+  [ -s "$out/shown-$n.ppm" ] || fail "no picture $n"
+  dark=$(magick "$out/shown-$n.ppm" -crop 1500x860+50+90 -colorspace gray -threshold 25% -format '%[fx:mean<0.9?1:0]' info:)
+  [ "$dark" = 0 ] || fail "the terminal comes back in the dark theme (picture $n)"
+done
+ok "a hidden terminal comes back in the new theme"
+space 1; paint dark; paint light
+was=$(first light); [ "$was" = "1 1 1 " ] || fail "the first pictures after the light theme are not all light: $was"
+paint dark
+was=$(first dark); [ "$was" = "0 0 0 " ] || fail "the first pictures after the dark theme are not all dark: $was"
+ok "the first picture of a hidden terminal has the new theme, light and dark"
+paint light
+key -M logo -k o -m logo; opened overview
+for n in $(seq 12); do "$desk" shot "$out/overview-light-$n.png"; sleep 0.15; done; sleep 1; "$desk" shot "$out/overview-light.png"
+! grep 'panels/Overview.qml' "$dir/island.log" || fail "the overview did not load"
+key -k Escape; opened ""
+# The third window goes to the second workspace: both stay hidden, and get half of its width each.
+space 4; key -M logo -M shift -k 2 -m shift -m logo; sleep 0.5; space 1; sleep 1; overview together 3; clean

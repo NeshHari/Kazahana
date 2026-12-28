@@ -1,0 +1,52 @@
+# AMD Radeon HD 6450 (Caicos), the old radeon driver, without atomic commits; Linux 6.6.46
+# from drmdb.emersion.fr, snapshot 11a7d04e18f0 (MIT, the contributors of drmdb)
+driver radeon|ATI Radeon|2 50 0
+cap ADDFB2_MODIFIERS 0
+cap ASYNC_PAGE_FLIP 1
+cap CRTC_IN_VBLANK_EVENT 1
+cap CURSOR_HEIGHT 64
+cap CURSOR_WIDTH 64
+cap DUMB_BUFFER 1
+cap DUMB_PREFERRED_DEPTH 24
+cap DUMB_PREFER_SHADOW 1
+cap PAGE_FLIP_TARGET 1
+cap PRIME 3
+cap SYNCOBJ 0
+cap SYNCOBJ_TIMELINE 0
+cap TIMESTAMP_MONOTONIC 1
+cap VBLANK_HIGH_CRTC 1
+client ASPECT_RATIO 1
+client ATOMIC 0
+client STEREO_3D 1
+client UNIVERSAL_PLANES 1
+client WRITEBACK_CONNECTORS 0
+formats 0 plain 34325258 34325241
+prop 2 8|DPMS|0=On;1=Standby;2=Suspend;3=Off
+prop 1 20|EDID|
+prop 4 20|TILE|
+prop 38 8|audio|0=off;1=on;2=auto
+prop 31 2|coherent|0,1
+prop 39 8|dither|0=off;1=on
+prop 5 8|link-status|0=Good;1=Bad
+prop 6 6|non-desktop|0,1
+prop 40 8|output_csc|0=bypass;1=tvrgb;2=ycbcr601;3=ycbcr709
+prop 33 8|scaling mode|0=None;1=Full;2=Center;3=Full aspect
+prop 35 8|underscan|0=off;1=on;2=auto
+prop 36 2|underscan hborder|0,128
+prop 37 2|underscan vborder|0,128
+prop 32 2|load detection|0,1
+prop 8 12|type|0=Overlay;1=Primary;2=Cursor
+crtc 42 256 
+crtc 44 256 
+crtc 46 256 
+crtc 48 256 
+encoder 49 2 15 0
+encoder 51 2 15 0
+encoder 53 4 15 0
+connector 50 11 49 2=3 1=0 4=0 38=2 31=1 39=0 5=0 6=0 40=0 33=0 35=0 36=0 37=0
+connector 52 3 51 2=3 1=0 4=0 38=2 31=1 39=0 5=0 6=0 40=0 33=0 35=0 36=0 37=0
+connector 54 1 53 2=3 1=0 4=0 5=0 32=1 6=0 40=0 33=0
+plane 41 1 0 8=1
+plane 43 2 0 8=1
+plane 45 4 0 8=1
+plane 47 8 0 8=1

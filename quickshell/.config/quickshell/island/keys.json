@@ -1,0 +1,2451 @@
+{
+ "note": "Written by keys/build from keys/keys.toml. Change that file, then run keys/build.",
+ "keys": [
+  {
+   "keys": [
+    "Super",
+    "Return"
+   ],
+   "group": "Programs",
+   "does": "Terminal",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "B"
+   ],
+   "group": "Programs",
+   "does": "Browser",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "T"
+   ],
+   "group": "Programs",
+   "does": "Quick commands: a small terminal that comes and goes",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "niri: again closes it, with what runs in it."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "N"
+   ],
+   "group": "Programs",
+   "does": "Utakata: a scratchpad for notes and sums; again hides it",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "part": "utakata"
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "Shift",
+    "N"
+   ],
+   "group": "Programs",
+   "does": "Put the selected text in a new Utakata note",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "part": "utakata"
+  },
+  {
+   "keys": [
+    "Print"
+   ],
+   "group": "Programs",
+   "does": "Screenshot: choose a window or part of the screen, draw on it, copy or save it",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "shot"
+  },
+  {
+   "keys": [
+    "Shift",
+    "Print"
+   ],
+   "group": "Programs",
+   "does": "Screenshot of every screen",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Ctrl",
+    "Print"
+   ],
+   "group": "Programs",
+   "does": "Screenshot of a window or part of the screen, saved at once",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "shot save"
+  },
+  {
+   "keys": [
+    "Ctrl",
+    "Shift",
+    "Print"
+   ],
+   "group": "Programs",
+   "does": "Screenshot of the same part as last time, saved at once",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "shot last"
+  },
+  {
+   "keys": [
+    "Super",
+    "Print"
+   ],
+   "group": "Programs",
+   "does": "Record the screen, or a window or part of it; again to stop",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "record"
+  },
+  {
+   "keys": [
+    "Hyper",
+    "B"
+   ],
+   "group": "Hyper",
+   "does": "Go to the browser, or start it; again for its next window, or back",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Hyper",
+    "E"
+   ],
+   "group": "Hyper",
+   "does": "Go to the editor, or start it",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Hyper",
+    "F"
+   ],
+   "group": "Hyper",
+   "does": "Go to the files, or open them",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Hyper",
+    "T"
+   ],
+   "group": "Hyper",
+   "does": "Go to the terminal, or start one",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Hyper",
+    "N"
+   ],
+   "group": "Hyper",
+   "does": "Notes: Utakata; again hides it",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "part": "utakata"
+  },
+  {
+   "keys": [
+    "Hyper",
+    "A"
+   ],
+   "group": "Hyper",
+   "does": "Calendar",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "calendar"
+  },
+  {
+   "keys": [
+    "Hyper",
+    "D"
+   ],
+   "group": "Hyper",
+   "does": "To-dos",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "tasks"
+  },
+  {
+   "keys": [
+    "Hyper",
+    "M"
+   ],
+   "group": "Hyper",
+   "does": "Music",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "music"
+  },
+  {
+   "keys": [
+    "Super",
+    "P"
+   ],
+   "group": "Island",
+   "does": "Open anything: programs, windows, files, sums, emoji, commands and panels",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "launcher"
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "P"
+   ],
+   "group": "Island",
+   "does": "Emoji: find one by name and copy it",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "emoji"
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "B"
+   ],
+   "group": "Island",
+   "does": "Move the bar between the top and left edges",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "side"
+  },
+  {
+   "keys": [
+    "Super",
+    "Alt",
+    "B"
+   ],
+   "group": "Island",
+   "does": "Bar: bring out what is tucked away; again, or Escape, puts it back",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "unfold"
+  },
+  {
+   "keys": [
+    "Super",
+    "/"
+   ],
+   "group": "Island",
+   "does": "Today: your day at a glance; Tab goes on through all the widgets",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "today"
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "A"
+   ],
+   "group": "Island",
+   "does": "Calendar, and what is on",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "calendar"
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "D"
+   ],
+   "group": "Island",
+   "does": "To-dos and quick notes",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "tasks"
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "M"
+   ],
+   "group": "Island",
+   "does": "Music: what is playing, and its controls",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "music"
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "R"
+   ],
+   "group": "Island",
+   "does": "Uneri, the visualiser: what you hear as a ring of oil; again hides it",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "S"
+   ],
+   "group": "Island",
+   "does": "Sound: every program, speaker and microphone",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "sound"
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "I"
+   ],
+   "group": "Island",
+   "does": "System: processor, memory, network and battery",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "monitor"
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "C"
+   ],
+   "group": "Island",
+   "does": "Connections: Wi-Fi, Bluetooth and VPN",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "links"
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "U"
+   ],
+   "group": "Island",
+   "does": "Clock: timers, alarms, stopwatch and world clock",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "clock"
+  },
+  {
+   "keys": [
+    "Super",
+    "U"
+   ],
+   "group": "Island",
+   "does": "Weather: by the hour and by the day",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "weather"
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "V"
+   ],
+   "group": "Island",
+   "does": "Sums, units and currencies",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "convert"
+  },
+  {
+   "keys": [
+    "Super",
+    "V"
+   ],
+   "group": "Island",
+   "does": "Files: find them by initials, folder or type",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "files"
+  },
+  {
+   "keys": [
+    "Super",
+    "Y"
+   ],
+   "group": "Island",
+   "does": "Clipboard: what you copied",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "clipboard"
+  },
+  {
+   "keys": [
+    "Alt",
+    "Tab"
+   ],
+   "group": "Island",
+   "does": "Windows: pick one",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "windows"
+  },
+  {
+   "keys": [
+    "Super",
+    "O"
+   ],
+   "group": "Island",
+   "does": "Overview: all workspaces; drag a window to another",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "overview"
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "O"
+   ],
+   "group": "Island",
+   "does": "The desktop's own overview",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "niri only. xmonad and Hyprland have none of their own, so the island's opens there.",
+   "island": "overview"
+  },
+  {
+   "keys": [
+    "Super",
+    "I"
+   ],
+   "group": "Island",
+   "does": "Control centre: switches, light, sound, theme, accent and power",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "control"
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "Z"
+   ],
+   "group": "Island",
+   "does": "Keep awake: the screen stays on and does not lock; again to stop",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "awake"
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "/"
+   ],
+   "group": "Island",
+   "does": "This list of keys",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "keys"
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "W"
+   ],
+   "group": "Island",
+   "does": "Wallpapers",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "wallpapers"
+  },
+  {
+   "keys": [
+    "Super",
+    "Alt",
+    ","
+   ],
+   "group": "Island",
+   "does": "Settings: size, theme, fonts, sounds, currency and more",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "settings"
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "W"
+   ],
+   "group": "Island",
+   "does": "Change to the next wallpaper",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "Shift",
+    "W"
+   ],
+   "group": "Island",
+   "does": "Turn living wallpapers on or off",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "living",
+   "part": "living-wallpapers"
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "T"
+   ],
+   "group": "Island",
+   "does": "Switch between dark and light",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "Shift",
+    "T"
+   ],
+   "group": "Island",
+   "does": "Turn the fluid while typing on or off",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "water"
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "Shift",
+    "S"
+   ],
+   "group": "Island",
+   "does": "Change the sounds of the buttons: dew, drop, cream or off",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "sounds"
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "Shift",
+    "P"
+   ],
+   "group": "Island",
+   "does": "Change the pointer: round arrow, drop, feather or glass",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "A"
+   ],
+   "group": "Island",
+   "does": "Change to the next accent colour",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "accent next"
+  },
+  {
+   "keys": [
+    "Super",
+    "N"
+   ],
+   "group": "Island",
+   "does": "Put the notice away",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "dismiss"
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "N"
+   ],
+   "group": "Island",
+   "does": "Notices: every notice, by program",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "notifications"
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "Space"
+   ],
+   "group": "Island",
+   "does": "Show or hide the bar",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "hide"
+  },
+  {
+   "keys": [
+    "Super",
+    "Esc"
+   ],
+   "group": "Island",
+   "does": "Lock, sleep, log out, restart or shut down",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "power"
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "Q"
+   ],
+   "group": "Island",
+   "does": "Log out, after asking",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "quit"
+  },
+  {
+   "keys": [
+    "Super",
+    "C"
+   ],
+   "group": "Windows",
+   "does": "Close the window",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "C"
+   ],
+   "group": "Windows",
+   "does": "Close every window on this workspace",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "H"
+   ],
+   "group": "Windows",
+   "does": "Focus the window on the left",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "L"
+   ],
+   "group": "Windows",
+   "does": "Focus the window on the right",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "J"
+   ],
+   "group": "Windows",
+   "does": "Focus the next window",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "niri: stops at the last one."
+  },
+  {
+   "keys": [
+    "Super",
+    "K"
+   ],
+   "group": "Windows",
+   "does": "Focus the previous window",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "niri: stops at the first one."
+  },
+  {
+   "keys": [
+    "Super",
+    "Tab"
+   ],
+   "group": "Windows",
+   "does": "Focus the next window",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "niri: stops at the last one."
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "Tab"
+   ],
+   "group": "Windows",
+   "does": "Focus the previous window",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "niri: stops at the first one."
+  },
+  {
+   "keys": [
+    "Super",
+    ";"
+   ],
+   "group": "Windows",
+   "does": "Focus the window you used last, on any workspace; again to go back",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "'"
+   ],
+   "group": "Windows",
+   "does": "Focus the window that asks for attention",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "−"
+   ],
+   "group": "Windows",
+   "does": "Put the window away; it stays open, and the others take its room",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "="
+   ],
+   "group": "Windows",
+   "does": "Bring back the window you put away last",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "M"
+   ],
+   "group": "Windows",
+   "does": "Focus the main window",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "niri: the first column. Hyprland: in BSP and Tabs, the first window."
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "Return"
+   ],
+   "group": "Windows",
+   "does": "Make this the main window",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "xmonad: again to give the place back. niri: moves the column to the front. Hyprland: in BSP and Tabs, swaps with the first window."
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "J"
+   ],
+   "group": "Windows",
+   "does": "Swap with the next window",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "niri: moves the whole column."
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "K"
+   ],
+   "group": "Windows",
+   "does": "Swap with the previous window",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "niri: moves the whole column."
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "H"
+   ],
+   "group": "Windows",
+   "does": "Make the window narrower",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "L"
+   ],
+   "group": "Windows",
+   "does": "Make the window wider",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "A"
+   ],
+   "group": "Windows",
+   "does": "Make the window shorter",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Z"
+   ],
+   "group": "Windows",
+   "does": "Make the window taller",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "T"
+   ],
+   "group": "Windows",
+   "does": "Float the window, or put it back in the tiles",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "G"
+   ],
+   "group": "Windows",
+   "does": "Jump to a window by its letter",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "X"
+   ],
+   "group": "Windows",
+   "does": "Close a window by its letter",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Space"
+   ],
+   "group": "Layouts",
+   "does": "Change to the next layout: Tall, BSP, Tabs",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "niri has columns, not layouts: the column turns into tabs and back."
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "Space"
+   ],
+   "group": "Layouts",
+   "does": "Go back to the first layout and its original sizes",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "niri: the column goes back to half the screen."
+  },
+  {
+   "keys": [
+    "Super",
+    "F"
+   ],
+   "group": "Layouts",
+   "does": "Maximise the window; again to go back",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "F"
+   ],
+   "group": "Layouts",
+   "does": "Make the window fullscreen, over the bar too; again to go back",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "F"
+   ],
+   "group": "Layouts",
+   "does": "Deep focus: the window alone in the middle, the rest away; again to go back",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "Shift",
+    "F"
+   ],
+   "group": "Layouts",
+   "does": "Adjust deep focus",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "adjust"
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "="
+   ],
+   "group": "Layouts",
+   "does": "Make deep focus bigger",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "−"
+   ],
+   "group": "Layouts",
+   "does": "Make deep focus smaller",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    ","
+   ],
+   "group": "Layouts",
+   "does": "Add a window to the main area",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "niri: the window joins the column on its left, or leaves its own. Hyprland: in Tall only."
+  },
+  {
+   "keys": [
+    "Super",
+    "."
+   ],
+   "group": "Layouts",
+   "does": "Take a window out of the main area",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "niri: the window leaves its column to the right. Hyprland: in Tall only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "B"
+   ],
+   "group": "Layouts",
+   "does": "Show or hide the borders",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "Shift",
+    "K"
+   ],
+   "group": "Layouts",
+   "does": "Widen the gap at the screen's edges",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "Shift",
+    "J"
+   ],
+   "group": "Layouts",
+   "does": "Narrow the gap at the screen's edges",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "Shift",
+    "L"
+   ],
+   "group": "Layouts",
+   "does": "Widen the gaps between windows",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "Shift",
+    "H"
+   ],
+   "group": "Layouts",
+   "does": "Narrow the gaps between windows",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Alt",
+    "Space"
+   ],
+   "group": "Layouts",
+   "does": "Choose a layout, each drawn with these windows",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only.",
+   "island": "layouts"
+  },
+  {
+   "keys": [
+    "Super",
+    "Alt",
+    "="
+   ],
+   "group": "Layouts",
+   "does": "Make all sizes even again",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "H"
+   ],
+   "group": "Tabs",
+   "does": "Make tabs with the window on the left",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "niri: moves into the column on the left, or out of its own."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "L"
+   ],
+   "group": "Tabs",
+   "does": "Make tabs with the window on the right",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "niri: moves into the column on the right, or out of its own."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "K"
+   ],
+   "group": "Tabs",
+   "does": "Make tabs with the window above",
+   "on": [
+    "xmonad",
+    "hyprland"
+   ],
+   "near": "Not in niri, whose columns already stack windows."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "J"
+   ],
+   "group": "Tabs",
+   "does": "Make tabs with the window below",
+   "on": [
+    "xmonad",
+    "hyprland"
+   ],
+   "near": "Not in niri, whose columns already stack windows."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "U"
+   ],
+   "group": "Tabs",
+   "does": "Take the window out of its tabs",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "."
+   ],
+   "group": "Tabs",
+   "does": "Focus the next tab",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    ","
+   ],
+   "group": "Tabs",
+   "does": "Focus the previous tab",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "Shift",
+    "U"
+   ],
+   "group": "Tabs",
+   "does": "Take every window on this workspace out of its tabs",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "Shift",
+    "M"
+   ],
+   "group": "Tabs",
+   "does": "Put every window on this workspace into tabs",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "I"
+   ],
+   "group": "Tabs",
+   "does": "Make tabs with the nearest window",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Alt",
+    "←"
+   ],
+   "group": "BSP",
+   "does": "Move the split left",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only. In Hyprland, Super+Shift+H and Super+Shift+L move the split in BSP."
+  },
+  {
+   "keys": [
+    "Super",
+    "Alt",
+    "→"
+   ],
+   "group": "BSP",
+   "does": "Move the split right",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Alt",
+    "↑"
+   ],
+   "group": "BSP",
+   "does": "Move the split up",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Alt",
+    "↓"
+   ],
+   "group": "BSP",
+   "does": "Move the split down",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Alt",
+    "Return"
+   ],
+   "group": "BSP",
+   "does": "Swap the sides of the layout; in BSP, of the split",
+   "on": [
+    "xmonad",
+    "hyprland"
+   ],
+   "near": "niri has no splits to swap. Hyprland: in BSP only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Alt",
+    "R"
+   ],
+   "group": "BSP",
+   "does": "Turn the layout; in BSP, the split",
+   "on": [
+    "xmonad",
+    "hyprland"
+   ],
+   "near": "niri has no splits to turn. Hyprland: in BSP only."
+  },
+  {
+   "keys": [
+    "Super",
+    "1–5"
+   ],
+   "group": "Workspaces",
+   "does": "Go to workspace 1 to 5",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "1–5"
+   ],
+   "group": "Workspaces",
+   "does": "Send the window to workspace 1 to 5",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "6"
+   ],
+   "group": "Workspaces",
+   "does": "Go to workspace 6",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "xmonad: the ones you named, after the first five."
+  },
+  {
+   "keys": [
+    "Super",
+    "7"
+   ],
+   "group": "Workspaces",
+   "does": "Go to workspace 7",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "xmonad: the ones you named, after the first five."
+  },
+  {
+   "keys": [
+    "Super",
+    "8"
+   ],
+   "group": "Workspaces",
+   "does": "Go to workspace 8",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "xmonad: the ones you named, after the first five."
+  },
+  {
+   "keys": [
+    "Super",
+    "9"
+   ],
+   "group": "Workspaces",
+   "does": "Go to workspace 9",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "xmonad: the ones you named, after the first five."
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "6"
+   ],
+   "group": "Workspaces",
+   "does": "Send the window to workspace 6",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "7"
+   ],
+   "group": "Workspaces",
+   "does": "Send the window to workspace 7",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "8"
+   ],
+   "group": "Workspaces",
+   "does": "Send the window to workspace 8",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "9"
+   ],
+   "group": "Workspaces",
+   "does": "Send the window to workspace 9",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "↓"
+   ],
+   "group": "Workspaces",
+   "does": "Go to the next workspace",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "↑"
+   ],
+   "group": "Workspaces",
+   "does": "Go to the previous workspace",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "↓"
+   ],
+   "group": "Workspaces",
+   "does": "Take the window to the next workspace",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "↑"
+   ],
+   "group": "Workspaces",
+   "does": "Take the window to the previous workspace",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "Z"
+   ],
+   "group": "Workspaces",
+   "does": "Go back to the workspace you were on",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "0"
+   ],
+   "group": "Workspaces",
+   "does": "Go to the next empty workspace",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "0"
+   ],
+   "group": "Workspaces",
+   "does": "Take the window to the next empty workspace",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "→"
+   ],
+   "group": "Workspaces",
+   "does": "Go to the next screen",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "←"
+   ],
+   "group": "Workspaces",
+   "does": "Go to the previous screen",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "→"
+   ],
+   "group": "Workspaces",
+   "does": "Take the window to the next screen",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "←"
+   ],
+   "group": "Workspaces",
+   "does": "Take the window to the previous screen",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "W"
+   ],
+   "group": "Workspaces",
+   "does": "Go to screen 1",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "E"
+   ],
+   "group": "Workspaces",
+   "does": "Go to screen 2",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "R"
+   ],
+   "group": "Workspaces",
+   "does": "Go to screen 3",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "E"
+   ],
+   "group": "Workspaces",
+   "does": "Send the window to screen 2",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "R"
+   ],
+   "group": "Workspaces",
+   "does": "Send the window to screen 3",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "D"
+   ],
+   "group": "Desktops",
+   "does": "Desktops: xmonad, niri and Hyprland",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "desktops"
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "1"
+   ],
+   "group": "Desktops",
+   "does": "Move to xmonad, with the windows",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "part": "xmonad"
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "2"
+   ],
+   "group": "Desktops",
+   "does": "Move to niri, with the windows",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "part": "niri"
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "3"
+   ],
+   "group": "Desktops",
+   "does": "Move to Hyprland, with the windows",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "part": "hyprland"
+  },
+  {
+   "keys": [
+    "Super",
+    "`"
+   ],
+   "group": "Desktops",
+   "does": "Show niri live over this desktop; again hides it",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "On niri it shows xmonad. Inside a live desktop, it goes back to the one around it.",
+   "part": "niri"
+  },
+  {
+   "keys": [
+    "Super",
+    "Q"
+   ],
+   "group": "Desktops",
+   "does": "Restart the window manager with its new settings",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "niri: reads its settings again by itself; this says whether they were fine."
+  },
+  {
+   "keys": [
+    "Volume down"
+   ],
+   "group": "Sound and light",
+   "does": "Turn the volume down",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "volume -1"
+  },
+  {
+   "keys": [
+    "Volume up"
+   ],
+   "group": "Sound and light",
+   "does": "Turn the volume up",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "volume +1"
+  },
+  {
+   "keys": [
+    "Mute"
+   ],
+   "group": "Sound and light",
+   "does": "Turn the sound off or on",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "mute"
+  },
+  {
+   "keys": [
+    "Play"
+   ],
+   "group": "Sound and light",
+   "does": "Play or pause",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "play"
+  },
+  {
+   "keys": [
+    "Next"
+   ],
+   "group": "Sound and light",
+   "does": "Go to the next song",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "next"
+  },
+  {
+   "keys": [
+    "Previous"
+   ],
+   "group": "Sound and light",
+   "does": "Go to the previous song",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "previous"
+  },
+  {
+   "keys": [
+    "Brightness up"
+   ],
+   "group": "Sound and light",
+   "does": "Make the screen brighter",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "brightness +5"
+  },
+  {
+   "keys": [
+    "Brightness down"
+   ],
+   "group": "Sound and light",
+   "does": "Make the screen darker",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": "",
+   "island": "brightness -5"
+  },
+  {
+   "keys": [
+    "Super",
+    "Alt",
+    "M"
+   ],
+   "group": "xmonad",
+   "does": "Read a manual page",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Alt",
+    "X"
+   ],
+   "group": "xmonad",
+   "does": "Run any xmonad command by name",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "S"
+   ],
+   "group": "xmonad",
+   "does": "Search the web: then a Arch wiki, g Google, h Hoogle, i IMDb, p AUR, s Stack Overflow, w Wikipedia, y YouTube",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only. Elsewhere the launcher (Super+P) searches the web."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "S"
+   ],
+   "group": "Moves",
+   "does": "Show or hide a scratchpad: then t terminal, n notes (Utakata), f files, m system, c sums, p music; s makes this window one, Space shows or hides it",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only. The terminal is Super+T everywhere."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "G"
+   ],
+   "group": "Moves",
+   "does": "Go to a program, or start it: then b browser, e editor, t terminal, f files; again for its next window",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "P"
+   ],
+   "group": "Moves",
+   "does": "Go to a workspace or project by name, or make one; Shift+Enter takes the window along",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "O"
+   ],
+   "group": "Moves",
+   "does": "Change this workspace: then n name it, f choose its folder, k keep it with its programs, x forget that, 1 to 9 swap places",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "M"
+   ],
+   "group": "Moves",
+   "does": "Move and size the window: h j k l move it, with Shift size it, arrows go to the next edge, c to the middle; Escape ends it",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "←"
+   ],
+   "group": "Moves",
+   "does": "Put the window on the left half of the screen; again for two thirds, then a third, or a second arrow for a quarter",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "→"
+   ],
+   "group": "Moves",
+   "does": "Put the window on the right half of the screen; again for two thirds, then a third, or a second arrow for a quarter",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "↑"
+   ],
+   "group": "Moves",
+   "does": "Put the window on the upper half of the screen; again for two thirds, then a third, or a second arrow for a quarter",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "↓"
+   ],
+   "group": "Moves",
+   "does": "Put the window on the lower half of the screen; again for two thirds, then a third, or a second arrow for a quarter",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Ctrl",
+    "Return"
+   ],
+   "group": "Moves",
+   "does": "Move the window to the middle",
+   "on": [
+    "xmonad",
+    "niri",
+    "hyprland"
+   ],
+   "near": ""
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "V"
+   ],
+   "group": "Moves",
+   "does": "Show the window on every workspace, or only here",
+   "on": [
+    "xmonad",
+    "hyprland"
+   ],
+   "near": "Not in niri. Hyprland: only a window that floats."
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "X"
+   ],
+   "group": "Moves",
+   "does": "Choose what to do with the window from a list",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    ";"
+   ],
+   "group": "Moves",
+   "does": "Move the focus between tiled and floating windows",
+   "on": [
+    "xmonad",
+    "niri"
+   ],
+   "near": "Not in Hyprland, where Super+J goes through both."
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    "."
+   ],
+   "group": "Moves",
+   "does": "Move every window but the main one on by one place",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  },
+  {
+   "keys": [
+    "Super",
+    "Shift",
+    ","
+   ],
+   "group": "Moves",
+   "does": "Move every window but the main one back by one place",
+   "on": [
+    "xmonad"
+   ],
+   "near": "xmonad only."
+  }
+ ]
+}

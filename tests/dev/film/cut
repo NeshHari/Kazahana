@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# From the take to what is posted. Written over it: the keys that are pressed and what they do, the pointer's presses, the
+# take's own time (notes.py), and at the end the name. Nothing is cut out, sped up, brought nearer or invented.
+#
+#   cut PLAY            PLAY.mkv and PLAY.marks of `film` (same $CHECK_OUT) become PLAY.mp4, PLAY-silent.mp4,
+#                       PLAY-small.mp4 (under 25 MB), PLAY-poster.jpg and PLAY-sheet.jpg (a picture for every second)
+#   WAY="..."           the last line of the card: how one gets to the repository
+#   LOUD=file.wav       another sound than the film's own
+#   NOTES=0             without what is written into the picture; SIGN="live, real time" only for a take that was that
+#
+# "mark card" in the play is where the name comes; it goes just before the end, so that the last picture is the first one.
+set -eu
+me=$(cd "$(dirname "$0")" && pwd) here=$(cd "$(dirname "$0")/../../check" && pwd); out=${CHECK_OUT:?}/film name=$1 way=${WAY:-link in the comments}
+tools=$(readlink -f "$here/.tools"); PATH="$tools/bin:$PATH"
+face=$(find -L "$tools/share/fonts" -name 'MPLUSRounded1c-ExtraBold.ttf' 2>/dev/null | head -1); soft=${face%ExtraBold.ttf}Medium.ttf
+[ -e "$face" ] || { echo "FAILED: M PLUS Rounded 1c is not there"; exit 1; }
+cd "$out"; [ -s "$name.mkv" ] || { echo "FAILED: there is no $name.mkv, film it first"; exit 1; }
+sum() { awk "BEGIN {print $1}"; }
+at() { awk -v w="$1" '$1 == w {print $2; exit}' "$name.marks"; }
+long=$(at end); [ -n "$long" ] || { echo "FAILED: the take has no end"; exit 1; }
+IFS=, read -r wide high < <(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 "$name.mkv")
+
+words=
+[ "${NOTES:-1}" = 0 ] || { python3 "$me/notes.py" "$me/plays/$name.play" "$name.ass" "$wide" "$high" "$long" "${SIGN:-one take}"; words+=",subtitles=$name.ass:fontsdir=${face%/*}"; }
+line() { # file, size, face, x, y, from, until, colour: comes in softly and goes again
+  printf ",drawtext=fontfile='%s':textfile='%s':fontsize=%s:fontcolor=%s:x=%s:y=%s:alpha='clip((t-%s)/0.45,0,1)*clip((%s-t)/0.35,0,1)':enable='between(t,%s,%s)'" \
+    "$3" "$1" "$2" "$8" "$4" "$5" "$6" "$7" "$6" "$7"
+}
+part() { sum "int($high * $1)"; }
+card=$(at card)
+if [ -n "$card" ]; then
+  gone=$(sum "$long - 0.15"); x="w*0.68-text_w/2"
+  printf 'Kazahana' >card1.txt; printf '風花' >card2.txt; printf 'real xmonad, on its own Wayland compositor' >card3.txt; printf '%s' "$way" >card4.txt
+  words+=$(line card1.txt "$(part 0.115)" "$face" "$x" "$(part 0.23)" "$card" "$gone" 0xf2e8c9)
+  words+=$(line card2.txt "$(part 0.042)" "$soft" "$x" "$(part 0.385)" "$(sum "$card + 0.15")" "$gone" 0xecd386)
+  words+=$(line card3.txt "$(part 0.033)" "$soft" "$x" "$(part 0.465)" "$(sum "$card + 0.25")" "$gone" 0xd6dcf0)
+  words+=$(line card4.txt "$(part 0.033)" "$soft" "$x" "$(part 0.520)" "$(sum "$card + 0.4")" "$gone" 0xecd386)
+fi
+
+# The sound is "Slow Honey", made of nothing but sums (song.rs): nobody else has a right to it. The play says at which second
+# of the song it begins ("sound song:15.0"), and goes by its bars. Where its player is wound, it says so again.
+parts=() mixed= n=0
+while read -r second heard next; do
+  parts+=(-i song.wav); d=$(sum "$next - $heard + 0.012")
+  mixed+="[$n:a]atrim=start=$second:duration=$d,asetpts=PTS-STARTPTS,afade=t=in:d=0.012,afade=t=out:st=$(sum "$d - 0.012"):d=0.012,adelay=$(sum "int($heard * 48000)")S:all=1[s$n];"; n=$((n + 1))
+done < <(sed -n 's/^~song:\([0-9.]*\) \([0-9.]*\)$/\1 \2/p' "$name.marks" | awk -v long="$long" 'NR > 1 {print s, h, $2} {s = $1; h = $2} END {if (NR) print s, h, long}')
+if [ -z "${LOUD:-}" ] && [ $n -gt 0 ]; then
+  ffmpeg -nostdin -v error -y "${parts[@]}" -filter_complex "$mixed$(for i in $(seq 0 $((n - 1))); do printf '[s%s]' "$i"; done)amix=inputs=$n:normalize=0,afade=t=in:d=0.12,afade=t=out:st=$(sum "$long - 1.6"):d=1.6" -t "$long" "$name.wav"
+  LOUD=$out/$name.wav
+fi
+if [ -n "${LOUD:-}" ]; then loud=(-i "$LOUD" -map 0:v -map 1:a -af loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000 -c:a aac -b:a 192k); else loud=(-an); fi
+
+# 60 pictures a second, square 4:2:0, the colours said: what Reddit takes without having to guess. It makes its own
+# smaller ones from this, so this one is better than it needs to be.
+ffmpeg -nostdin -v error -y -t "$long" -i "$name.mkv" "${loud[@]}" -vf "null$words,scale=out_color_matrix=bt709:out_range=tv:flags=lanczos+accurate_rnd,format=yuv420p" -t "$long" \
+  -c:v libx264 -profile:v high -level 5.1 -preset "${PRESET:-slow}" -crf 15 -maxrate 45M -bufsize 60M -g 60 -r 60 -color_primaries bt709 -color_trc bt709 -colorspace bt709 -movflags +faststart "$name.mp4"
+ffmpeg -nostdin -v error -y -i "$name.mp4" -an -c:v copy -movflags +faststart "$name-silent.mp4"
+rate=$(sum "int(23 * 8 * 1000 / $long) - 150"); [ "$rate" -lt 4000 ] || rate=4000
+ffmpeg -nostdin -v error -y -i "$name.mp4" -vf scale=1280:-2:flags=lanczos -c:a copy -c:v libx264 -preset medium -crf 22 -maxrate "${rate}k" -bufsize "$((rate * 2))k" -pix_fmt yuv420p -movflags +faststart "$name-small.mp4"
+ffmpeg -nostdin -v error -y -ss "$(sum "${card:-0} + 1.6")" -i "$name.mp4" -frames:v 1 -q:v 2 "$name-poster.jpg"
+ffmpeg -nostdin -v error -y -i "$name.mp4" -vf "fps=${EACH:-1},scale=480:-2,tile=8x$(sum "int(($long * ${EACH:-1} + 7.99) / 8)"):padding=4" -frames:v 1 -q:v 3 "$name-sheet.jpg"
+echo "ok: $name.mp4, $(ffprobe -v error -select_streams v -show_entries stream=width,height,r_frame_rate,nb_frames -of csv=p=0 "$name.mp4"), $long s, $(du -h "$name.mp4" | cut -f1); small $(du -h "$name-small.mp4" | cut -f1)"

@@ -1,0 +1,17 @@
+title: Modules
+seek: Which xmonad-contrib modules work on Wayland
+group: XMonad Starter Kit
+order: 155
+toc: no
+says: Every module of xmonad {version xmonad}, xmonad-contrib {version xmonad-contrib} and xmonad-extras {version xmonad-extras}, and whether it works on Wayland.
+find: contrib extras core module list works compatible supported wayland river layout hook action prompt util import
+---
+! {count works} modules work as documented, {count differs} work with a difference that is written here, and {count nothing} do nothing, because Wayland has no such thing. The others are helpers, examples and documentation. [What each state means](#states)
+
+::modules
+
+## The States {#states}
+
+::states
+
+The names lead to the documentation on Hackage, which describes X11. Modules that only the port has are in no package, so they have no link.

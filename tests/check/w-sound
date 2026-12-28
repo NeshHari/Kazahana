@@ -1,0 +1,146 @@
+#!/usr/bin/env bash
+# Music: next and previous, seek, volume, shuffle, repeat and two players; speakers, microphones and programs by keys.
+#
+# The player is tests/dev/live/player.py; what reached it is read over the bus. The
+# sound is a real PipeWire with virtual speakers (tests/check/sound-server), read
+# with pw-dump.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+desk=$here/desk dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}/w-sound pw=$dir-sound
+PATH="$here/.tools/bin:${SOUND_TOOLS:+$SOUND_TOOLS:}$PATH"
+rm -rf "$out"; mkdir -p "$out"
+trap 'kill "${player:-}" "${web:-}" 2>/dev/null || true; "$desk" stop; "$here/sound-server" stop "$pw"' EXIT
+fail() { echo "FAILED: $*"; "$desk" shot "$out/failed.png" 2>/dev/null || true; exit 1; }
+"$here/sound-server" start "$pw" || { echo "pipewire, wireplumber and pw-play are needed (tests/check/tools.nix, or SOUND_TOOLS)"; exit 1; }
+stand=$(mktemp -d); export DESK_PATH=$stand
+DESK_ENV="PIPEWIRE_RUNTIME_DIR=$pw" "$desk" start 1280x800 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+ask() { timeout 10 "$desk" run qs ipc -c island call island "$@"; }
+key() { "$desk" key "$@"; }
+rest() { for _ in $(seq 100); do [ "$(ask moving)" = 0 ] && return; sleep 0.05; done; fail "it does not come to rest"; }
+# until_ WANT COMMAND...: waits up to three seconds until the command prints that.
+until_() { local want=$1 got=; shift; for _ in $(seq 60); do got=$("$@" 2>/dev/null || true); [[ $got == $want ]] && return; sleep 0.05; done; fail "$*: '$got', not '$want'"; }
+# Waits until the highlight (Honey.qml) rests under the chosen thing: a Python expression with s, the widget's state.
+lies() {
+  for _ in $(seq 60); do ask stream | python3 -c "import json,sys; s=json.load(sys.stdin)['says']; sys.exit(0 if s.get('still',True) and ($1) else 1)" 2>/dev/null && return; sleep 0.05; done
+  fail "the highlight does not rest where $1: $(ask stream | cut -c1-400)"
+}
+
+# Without a player the keys must cause no error.
+ask open music; rest; "$desk" shot "$out/music-empty.png"; key -k space -k n -k 1 -k Left; until_ music ask panel
+
+for i in 1 2 3; do magick -size 400x400 "gradient:$(cut -d' ' -f$i <<<'#d3523f-#f2cf9d #2f6fb0-#1a2440 #4f9a63-#e9dc8c')" "$out/cover$i.png"; done
+# The second song's cover comes from the network: a stand-in for curl has it, and redirects "moved" to this
+# machine. The third song's cover is at an address of this machine, where a real server would answer.
+python3 -u -m http.server 0 --bind 127.0.0.1 -d "$out" >"$out/web.log" 2>&1 & web=$!
+for _ in $(seq 50); do port=$(sed -n 's/.* port \([0-9]*\) .*/\1/p' "$out/web.log"); [ -n "$port" ] && break; sleep 0.1; done
+cat >"$stand/curl" <<E
+#!/bin/sh
+echo "\$*" >>"$out/curl.log"; eval "for last; do :; done"
+while [ "\$1" != --output ]; do shift; done
+case \$last in http://93.184.216.34/cover2.png) cp "$out/cover2.png" "\$2"; printf "200 " ;; */moved) printf "302 http://127.0.0.1:$port/cover3.png" ;; *) exit 7 ;; esac
+E
+chmod +x "$stand/curl"
+PLAYERS=2 "$desk" run desk-python "$repo/tests/dev/live/player.py" "$out/cover1.png" "http://93.184.216.34/cover2.png" "http://127.0.0.1:$port/cover3.png" >"$out/player.log" 2>&1 & player=$!
+of() { "$desk" run busctl --user get-property "org.mpris.MediaPlayer2.${2:-test}" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player "$1" | cut -d' ' -f2- | tr -d '"'; }
+song() { of Metadata | grep -o 'xesam:title s [^/]*' | cut -c15-25; }
+second() { echo $(($(of Position) / 1000000)); }
+until_ Playing of PlaybackStatus
+sleep 0.8; rest; "$desk" shot "$out/music.png"
+
+key -k space; until_ Paused of PlaybackStatus; rest
+a=$(second); key -k Right -k Right; sleep 0.4; b=$(second); [ $((b - a)) = 10 ] || fail "Right twice went from $a to $b s"
+key -k Left; sleep 0.4; [ $((b - $(second))) = 5 ] || fail "Left did not go back 5 s"
+# The player's own volume is not the computer's, and the widget says which one it shows.
+lies "s['volume']=='Only this player' and 'this player' in s['aloud'] and abs(s['loud']-0.8)<0.01 and s['everything']!=s['loud']"
+key -k Up; until_ 0.85 of Volume; key -k Down -k Down; until_ 0.75 of Volume
+key -k s; until_ true of Shuffle; key -k s; until_ false of Shuffle
+key -k r; until_ Playlist of LoopStatus; key -k r; until_ Track of LoopStatus; key -k r; until_ None of LoopStatus
+echo "ok: Space, Left and Right, Up and Down, S and R do what they say"
+
+first=$(song); ask speed 0.15; key -k n; sleep 0.7; "$desk" shot "$out/flow-1.png"; [ "$(song)" != "$first" ] || fail "N did not go to the next song"
+key -k p; sleep 0.5; "$desk" shot "$out/flow-2.png"; until_ "$first" song
+for _ in 1 2 3 4 5; do key -k n; sleep 0.15; done; sleep 0.3; "$desk" shot "$out/flow-3.png"; ask speed 1; rest
+key -k p -k p; sleep 0.3; rest; until_ "$first" song
+"$desk" shot "$out/music-back.png"
+echo "ok: the next and the previous song, turned round halfway and in a hurry"
+got=$(grep -c 'cover2.png' "$out/curl.log"); [ "$got" = 1 ] || fail "the cover on the network was fetched $got times"
+[ "$(find "$dir/home" -path '*/xw/covers/*' -type f | wc -l)" = 1 ] || fail "the cover was not cached"
+[ "$(stat -c %a "$dir/home/.cache/xw/covers" "$dir"/home/.cache/xw/covers/* | tr '\n' ' ')" = "700 600 " ] || fail "other users can see which covers are cached"
+grep -q -- '--connect-to ::93.184.216.34: ' "$out/curl.log" || fail "curl is not bound to the address that was checked: $(cat "$out/curl.log")"
+! "$desk" run watari cover http://93.184.216.34/moved "$out/moved" 2>"$out/moved.log" || fail "it followed a redirect to this machine"
+! grep -q GET "$out/web.log" || fail "a web page can make it send requests to this machine: $(grep GET "$out/web.log")"
+echo "ok: a cover on the network is fetched once and cached for its user only, and none is fetched from this machine, not even by a redirect"
+
+# The seek line, from x=381 to x=899 on this screen. The song must only move when the
+# pointer lets go.
+a=$(second)
+{ printf 'm 480 310 1280 800\ns 60\nb 272 1\n'; for x in $(seq 500 20 700); do printf 'm %s 310 1280 800\ns 20\n' "$x"; done; printf 's 2000\nb 272 0\n'; } >"$dir/kin"
+sleep 0.6; [ "$(second)" = "$a" ] || fail "the song moved before the pointer let go"; "$desk" shot "$out/seeking.png"
+sleep 2.6; b=$(second); [ "$b" -ge 125 ] && [ "$b" -le 145 ] || fail "dragged to 700, it is at $b s"
+echo "ok: the seek line follows the pointer, and the song follows when it lets go"
+
+key -k 2; sleep 0.3; key -k space; until_ Playing of PlaybackStatus video; [ "$(of PlaybackStatus)" = Paused ] || fail "the first player took the second one's key"
+rest; "$desk" shot "$out/music-second.png"
+key -k 1; sleep 0.3; key -k space; until_ Playing of PlaybackStatus; until_ Playing of PlaybackStatus video
+key -k space; until_ Paused of PlaybackStatus; key -k 2; sleep 0.2; key -k space; until_ Paused of PlaybackStatus video
+key -k 1; sleep 0.2; key -k Return; until_ "" ask panel; until_ "raised Test" grep raised "$out/player.log"; ask open music; rest
+echo "ok: a number chooses a player, the keys go to that one, and Enter opens its window"
+
+node() { PIPEWIRE_RUNTIME_DIR=$pw pw-dump | python3 -c '
+import json, sys
+name, what = sys.argv[1:]; all_ = json.load(sys.stdin)
+if what.startswith("default"):
+    for o in all_:
+        for m in o.get("metadata", []):
+            if m["key"] == "default." + what[8:]: print(m["value"]["name"])
+    sys.exit()
+n = next(o for o in all_ if o["type"].endswith("Node") and o["info"]["props"].get("node.name") == name)
+if what == "to":
+    to = {o["info"]["input-node-id"] for o in all_ if o["type"].endswith("Link") and o["info"]["output-node-id"] == n["id"]}
+    print(*sorted(o["info"]["props"]["node.name"] for o in all_ if o["id"] in to and "node.name" in o["info"]["props"] and "Sink" in o["info"]["props"].get("media.class", "")))
+else:
+    p = next(p for p in n["info"]["params"]["Props"] if "channelVolumes" in p)
+    print(p["mute"] if what == "mute" else round(p["channelVolumes"][0] ** (1 / 3) * 100))' "$@"; }
+key -k Tab; until_ sound ask panel; rest; sleep 0.3; "$desk" shot "$out/sound.png"
+until_ speakers node - default-audio.sink
+was=$(node speakers volume)
+key -k Left -k Left; until_ $((was - 10)) node speakers volume
+key -k m; until_ True node speakers mute; key -k m; until_ False node speakers mute
+for _ in 1 2; do key -k Right; done; until_ "$was" node speakers volume
+for _ in $(seq $(((104 - was) / 5))); do key -k Right; sleep 0.06; done; until_ 100 node speakers volume
+key -k Right -k Right; until_ 110 node speakers volume; rest; "$desk" shot "$out/sound-over.png"
+key -k Left -k Left -k Left; until_ 95 node speakers volume
+echo "ok: the speaker by keys: quieter, muted, up to 100 % and beyond"
+
+# Programs are listed in the order they came, so the test finds out which one is first, below the speaker.
+play=(spotify firefox signal); before=(); for p in "${play[@]}"; do before+=("$(node $p volume)"); done
+key -k Down -k Left; lies "s['light']==s['chosen']!=''"; sleep 0.4; changed=; for i in 0 1 2; do [ "$(node "${play[$i]}" volume)" = "${before[$i]}" ] || changed+=${play[$i]}; done
+[[ " ${play[*]} " == *" $changed "* && -n $changed ]] || fail "Left on a program changed '$changed'"
+key -k m; until_ True node "$changed" mute; [ "$(node speakers mute)" = False ] || fail "the speaker was muted too"; key -k m; until_ False node "$changed" mute
+until_ speakers node "$changed" to
+key -k Return; sleep 0.3; rest; "$desk" shot "$out/sound-move.png"
+key -k Escape; sleep 0.2; until_ sound ask panel
+key -k Return -k Up -k Up -k Down; key -k Return; sleep 0.3
+to=$(node "$changed" to); [ -n "$to" ] && [ "$to" != speakers ] || fail "$changed still plays on '$to'"
+echo "ok: a program is turned down, muted and moved to $to; Escape leaves it where it is"
+
+# On to the microphone, then the list of speakers.
+key -k Down -k Down -k Down; lies "s['light']==(s['chosen'] if s['kind'] in ('program','device') else '')"; was=$(node deskmic volume)$(node headset volume); key -k Left; sleep 0.4
+[ "$(node deskmic volume)$(node headset volume)" != "$was" ] || fail "the microphone did not change"
+key -k Up -k Up -k Up -k Up -k Up -k Return; sleep 0.2; key -k Down; sleep 0.1; "$desk" shot "$out/sound-choose.png"; key -k Return; sleep 0.5
+now=$(node - default-audio.sink); [ "$now" != speakers ] || { key -k Up -k Return; sleep 0.5; now=$(node - default-audio.sink); }
+[ "$now" != speakers ] || fail "it did not switch to another speaker"
+for _ in 1 2 3 4 5 6; do key -k Down; done; mic=$(node - default-audio.source); key -k Return; sleep 0.4; new=$(node - default-audio.source)
+[ "$new" != "$mic" ] || { key -k Up -k Return; sleep 0.4; new=$(node - default-audio.source); }
+[ "$new" != "$mic" ] || fail "it did not switch to another microphone"
+echo "ok: another speaker ($now) and another microphone ($new) chosen"
+
+# The level meters listen only while they are visible.
+ears() { PIPEWIRE_RUNTIME_DIR=$pw pw-dump | python3 -c 'import json,sys; print(sum(o["type"].endswith("Node") and "quickshell" in str(o["info"]["props"]).lower() and o["info"]["props"].get("media.class") == "Stream/Input/Audio" for o in json.load(sys.stdin)))'; }
+[ "$(ears)" -ge 1 ] || fail "nothing listens for the level meters"
+key -k Escape; until_ "" ask panel; until_ 0 ears
+echo "ok: once it is closed, nothing listens"
+cp "$dir/island.log" "$out/island.log"
+if grep -E 'stream/(Player|Mixer)|/(Audio|Music)\.qml|parts/(Cover|Slide)' "$out/island.log" | grep -v 'Cannot open file:///:' || grep -Ei 'binding loop|TypeError|ReferenceError|spring was dropped' "$out/island.log"; then echo "FAILED: errors in island.log"; exit 1; fi

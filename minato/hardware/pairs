@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Two stand-ins for graphics cards in one computer: which one Minato takes, and what happens to the
+# screens on the other. The first of a pair is the one in the processor, with the built-in screen.
+#
+#   minato/hardware/pairs                      every case on the pairs below
+#   minato/hardware/pairs PAIR [CASE...]       PAIR is CARD+CARD; the cases are in `case_` below
+#
+# JOBS=2: how many desktops run at once. The functions come from minato/hardware/faults. The cases
+# that Minato cannot handle yet are listed in README.md: they say NOT ok each time.
+set -u
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/faults"
+pairs="amd-vega-apu+nvidia-rtx4060 intel-gen12+nvidia-gtx1050 intel-uhd630+nvidia-rtx4060 amd-vega-apu+amd-rdna2"
+IN='1920x1080@60|' # only the built-in screen
+c1() { c on 1 "$@"; }
+count1() { c1 stats; sleep 0.2; grep '^on 1: stats' "$TRY_DIR/card.log" | tail -1 | sed 's/^on 1: stats//' | tr ';' '\n' | sed -n "s/^ *$1=//p"; }
+taken() { sed -n 's/^minato: the graphics card is //p' "$TRY_DIR/minato.log" | tail -1; }
+# begin SCREENS: starts Minato and waits for its card. NUMBERS, BOOT, AWAY, FAULTS and CHOOSE go before it.
+begin() { "$card" start "$pair" "$1" >/dev/null 2>&1 </dev/null; heard '^minato: \(screen\|the graphics card is\)' 80 >/dev/null; sleep 0.5; }
+windows() { "$card" window one '#30a050' >/dev/null; "$card" window two '#3050a0' >/dev/null; sleep 1; }
+# seen WHAT CARD: is there a picture on the first connector of that card?
+seen() { local n p="$TRY_DIR/seen.png"; rm -f "$p"; for n in 1 2 3 4 5 6; do timeout 6 "$card" photo "$p" 0 "$2" >/dev/null; [ -s "$p" ] && break; sleep 0.5; done; ok "$1 has a picture" "$([ -s "$p" ] && echo yes || echo no)" yes; }
+
+# Minato has to name a screen that it cannot light, or somebody looks for the fault in the cable
+says_so() { ok "it says that there is such a screen" "$(heard 'stay dark.* on /dev/dri/card1' 20)" yes; }
+
+case_builtin() { BOOT='1|0' begin "$IN"; windows; ok "it took the card with the screen" "$(taken)" /dev/dri/card0; well; }
+case_any_order() { # the kernel may number them either way
+  local n; for n in '0|1' '1|0' '0|1' '1|0'; do NUMBERS=$n BOOT='1|0' begin "$IN"; ok "numbered $n, it took the one that the computer started on" "$(taken)" "/dev/dri/card${n%|*}"; seen "the built-in screen" 0; done; }
+case_unmarked() { # neither is a VGA device, so nothing says which was first
+  NUMBERS='0|1' BOOT='-|-' begin "$IN"; seen "numbered 0|1, the built-in screen" 0; NUMBERS='1|0' BOOT='-|-' begin "$IN"; seen "numbered 1|0, the built-in screen" 0; }
+case_wrong_mark() { # the processor's own is class 0380 and has no boot_vga; the other one is 0300 and says 1
+  BOOT='-d|1' begin "$IN"; ok "it took the card with the screen" "$(taken)" /dev/dri/card0; seen "the built-in screen" 0; ok "it answers" "$(answers)" yes; }
+case_other_plug() { BOOT='1|0' begin '1920x1080@60|1280x720@60'; windows; well; seen "the screen on the other card" 1
+  says_so; }
+case_other_plugged() { BOOT='1|0' begin "$IN"; windows; c1 plug 0 1280x720; sleep 2; well; says_so; seen "the screen on the other card" 1; }
+case_asleep() { local t=$SECONDS; BOOT='1|0' FAULTS='|wake 6000 always' begin "$IN"; ok "it did not wait for the sleeping card" "$([ $((SECONDS - t)) -lt 9 ] && echo yes || echo no)" yes
+  windows; well; ok "it let the other card sleep" "$(count1 'times it was opened')" ""; ok "it reports no dark screen, as there is none" "$(grep -c 'stay dark' "$TRY_DIR/minato.log")" 0; }
+case_slow_first() { BOOT='1|0' FAULTS='wake 3000|' begin "$IN"; ok "Minato starts" "$(heard '^minato: screen' 80)" yes; windows; ok "it opened that card" "$(count 'times it was opened')" 1; well; }
+case_first_broken() { BOOT='1|0' FAULTS='open ENODEV always|' begin '1920x1080@60|1920x1080@60'; ok "Minato starts on the other one" "$(heard '^minato: screen' 40)" yes; tail -2 "$TRY_DIR/minato.log" | cut -c1-200 | sed 's/^/   it said: /'; }
+case_other_gone() { BOOT='1|0' begin "$IN"; windows; c1 gone; sleep 1; well; }
+case_together() { # consoles and sleep, with both cards there
+  BOOT='1|0' begin "$IN"; windows; c away; sleep 0.5; c back; well 1.5; c1 forget; c sleep 600; well 2.5; } # AMD and Intel keep their memory
+case_switched() { # a laptop that can give its built-in screen to the other card does so
+  BOOT='1|0' begin "$IN"; windows; c unplug 0; c1 plug 0 1920x1080; sleep 2; ok "it answers" "$(answers)" yes; seen "the screen, now on the other card," 1; c1 unplug 0; c plug 0 1920x1080; well 2; }
+case_no_screen() { # a computer with two cards whose only monitor is off at the login; later it is switched on, off and on
+  BOOT='1|0' begin '|'; ok "Minato lives without a screen" "$(alive)" yes; c plug 0 1920x1080; sleep 2; windows; well; c unplug 0; sleep 1; c plug 0 1920x1080; well 2; }
+# an external card, as over Thunderbolt
+case_arrives() { BOOT='1|0' AWAY='|1' begin '1920x1080@60|2560x1440@60'; windows; well; c1 arrive; sleep 2; well; says_so; seen "the screen on the card that came" 1; c1 gone; well; }
+case_in_and_out() { local n; BOOT='1|0' AWAY='|1' begin '1920x1080@60|2560x1440@60'; windows; for n in $(seq 12); do c1 arrive; sleep 0.1; c1 gone; sleep 0.1; done; well; }
+case_leaves() { # Minato was told to use the external card; then somebody unplugs it
+  BOOT='1|0' CHOOSE=/dev/dri/card1 begin '1920x1080@60|1920x1080@60'; windows; ok "it took the one it was told" "$(taken)" /dev/dri/card1; ON=1 well; c1 gone; sleep 3
+  ok "Minato lives" "$(alive)" yes; ok "it answers" "$(answers)" yes; seen "the built-in screen" 0; }
+case_leaves_unsaid() { # the same, but a frame fails before udev says that the card is gone
+  BOOT='1|0' CHOOSE=/dev/dri/card1 begin '1920x1080@60|1920x1080@60'; windows; echo gone >"$TRY_DIR/run/minato-faults"; sleep 1; c1 gone; sleep 3
+  ok "it answers" "$(answers)" yes; seen "the built-in screen" 0; }
+case_leaves_and_comes() { BOOT='1|0' CHOOSE=/dev/dri/card1 begin '1920x1080@60|1920x1080@60'; windows; c1 gone; sleep 2; c1 arrive; sleep 2; local n; n=$(taken); ON=${n#/dev/dri/card} well 2; }
+# A card without connectors, like many small NVIDIA ones in laptops. It takes the place of the second.
+case_no_plugs() { pair=${pair%+*}+nvidia-rtx4050-no-plugs; BOOT='1|-' begin "$IN"; windows; ok "it took the card with the screen" "$(taken)" /dev/dri/card0; well; }
+case_no_plugs_first() { pair=${pair%+*}+nvidia-rtx4050-no-plugs; NUMBERS='1|0' BOOT='-|-' begin "$IN"; ok "it took the card with the screen" "$(taken)" /dev/dri/card1; seen "the built-in screen" 0; }
+
+one() { # PAIR CASE
+  pair=$1 name="$2 on $1"; export TRY_DIR=$base/$2-$1; mkdir -p "$TRY_DIR"
+  rm -f "$TRY_DIR/card.png" "$TRY_DIR/minato.png"; "case_$2"
+  grep -v '^MESA-LOADER' "$TRY_DIR/minato.log" | grep -E 'panicked|failed|could not|cannot|not taken|never said' | sed -E 's/[0-9]{4,}/N/g' | sort | uniq -c | sort -rn | head -3 | cut -c1-200 | sed "s/^/   it said: /"
+  timeout 5 "$card" stop
+}
+[ "${1:-}" = one ] && { shift; one "$@"; exit; }
+[ $# = 0 ] || { pairs=$1; shift; }
+cases=${*:-$(sed -n 's/^case_\([a-z_]*\)().*/\1/p' "$0")}
+for p in $pairs; do for t in $cases; do echo "$p $t"; done; done | xargs -P "${JOBS:-2}" -L1 bash -c 'r=$("$0" one "$@" 2>&1); printf "%s\n" "$r"' "$0" | tee "$base/pairs.said"
+! grep -q '^NOT ok' "$base/pairs.said"

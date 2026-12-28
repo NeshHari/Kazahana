@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# xmonad live over niri: it covers the screen, gets every key but the one that puts it away, and gives them back.
+#
+# niri runs in a window of Minato, and xmonad in a window of that niri, on a second Minato.
+set -eu
+trap 'echo "FAILED at line $LINENO of ${0##*/}: $BASH_COMMAND"' ERR
+here=$(cd "$(dirname "$0")" && pwd) repo=$(cd "$(dirname "$0")/../.." && pwd)
+out=${CHECK_OUT:-$(mktemp -d)}/w-live-niri dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}-live
+built=${DESK_BUILT:-${DESK_DIR:-/tmp/xmonad-wayland-desk}-built} release=${CARGO_TARGET_DIR:-$repo/watari/target}/release
+tools=$(readlink -f "$here/.tools") h=$dir/home rt=$dir/run around= fp=
+PATH=$tools/bin:$PATH
+rm -rf "$out" "$dir"; mkdir -p "$out" "$dir/bin" "$dir/outer" "$rt" "$h/.config/watari" "$h/.local/state/xw" "$h/.local/share"; chmod 700 "$dir/outer" "$rt"
+fail() { echo "FAILED: $*"; grab "$out/failed.png" || true; tail -n 6 "$out/watari.log"; exit 1; }
+ok() { echo "ok: $1"; }
+until_() { for _ in $(seq 300); do "$@" && return; sleep 0.1; done; return 1; }
+finish() {
+  for p in "$fp" ${around:+"-$around"}; do [ -z "$p" ] || kill -- "$p" 2>/dev/null || true; sleep 0.3; done
+  for p in $(grep -lzsxF "XDG_RUNTIME_DIR=$rt" /proc/[0-9]*/environ | cut -d/ -f3 | grep -vx -e $$); do kill -9 "$p" 2>/dev/null || true; done
+  rm -rf "${dir:?}"
+}
+trap finish EXIT
+(cd "$repo/watari" && cargo build -q --release); minato=$("$here/build-minato"); "$here/build-xmonad" "$built"
+ln -s "$(readlink -f "$minato")" "$dir/bin/minato"
+# Under any other name xmonad would build itself again.
+cp "$built/xmonad" "$dir/xmonad-$(uname -m)-linux"; printf '#!/bin/sh\nexec "%s"\n' "$dir/xmonad-$(uname -m)-linux" >"$dir/bin/xmonad"; chmod +x "$dir/bin/xmonad"
+printf 'import XMonad\nmain = xmonad def {borderWidth = 0, layoutHook = Full}\n' >"$dir/around.hs"
+mkdir -p "$built"; cmp -s "$dir/around.hs" "$built/around.hs" || cp "$dir/around.hs" "$built/"
+ghc --make "$built/around.hs" -outputdir "$built/around.o" -o "$built/around" -O0 >"$out/ghc.log" 2>&1 || { tail -20 "$out/ghc.log"; exit 1; }
+printf '#!/bin/sh\necho "$WAYLAND_DISPLAY" >"%s"\nHOME=%s exec "%s"\n' "$dir/display" "$dir" "$built/around" >"$dir/init"; chmod +x "$dir/init"
+export __EGL_VENDOR_LIBRARY_DIRS=$tools/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$tools/lib LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+XDG_RUNTIME_DIR=$dir/outer MINATO_SIZE=1280x800 setsid "$minato" --headless -c "exec '$dir/init'" >"$out/around.log" 2>&1 & around=$!
+until_ test -s "$dir/display" || { echo "FAILED: Minato did not start"; exit 1; }; sleep 0.5
+for p in quickshell fontconfig river xmonad; do ln -s "$repo/$p/.config/$p" "$h/.config/$p"; done
+cp -rL "$repo/niri/.config/niri" "$h/.config/niri"
+printf 'binds {\n    Mod+F9 { spawn "touch" "%s"; }\n}\n' "$dir/own-key" >"$h/.config/niri/own.kdl"
+ln -s "$repo/wallpapers/wallpapers" "$h/wallpapers"; ln -s "$repo/scripts/scripts" "$h/scripts"; ln -s "$tools/share/fonts" "$h/.local/share/fonts"
+echo 'winit = 1' >"$h/.config/watari/screens"; echo '{}' >"$h/.local/state/island.json"
+ln -s "$dir/outer/$(cat "$dir/display")" "$rt/host"
+export HOME=$h XDG_CONFIG_HOME=$h/.config XDG_STATE_HOME=$h/.local/state XDG_DATA_HOME=$h/.local/share XDG_CACHE_HOME=$h/.cache XDG_RUNTIME_DIR=$rt PATH=$dir/bin:$release:$PATH WATARI_SLOW=3
+WAYLAND_DISPLAY=host watari run niri >"$out/watari.log" 2>&1 & fp=$!
+until_ grep -aq "^watari: niri is ready, " "$out/watari.log" || { echo "FAILED: niri was not ready in time"; tail -5 "$out/watari.log"; exit 1; }
+inner=$(for s in "$rt"/wayland-*; do [ -S "$s" ] && echo "${s##*/}"; done | head -1) NIRI_SOCKET=$(echo "$rt"/niri.*.sock); export NIRI_SOCKET WAYLAND_DISPLAY=$inner WATARI_DESK=niri
+grab() { grim "$1"; }
+# The keys are sent to the desktop around niri: niri's own shortcuts ignore a virtual keyboard.
+mkfifo "$rt/kin"; XDG_RUNTIME_DIR=$dir/outer WAYLAND_DISPLAY=$(cat "$dir/display") setsid sh -c 'exec 3<>"$1"; exec vinput <&3' x "$rt/kin" >/dev/null 2>&1 </dev/null &
+sleep 0.5
+declare -A codes=([super]=125 [shift]=42 [esc]=1 [2]=3 [3]=4 [F9]=67)
+chord() { local k all=("$@"); { for k in "$@"; do printf 'd %s\ns 40\n' "${codes[$k]}"; done; for ((i = ${#all[@]} - 1; i >= 0; i--)); do printf 'u %s\ns 40\n' "${codes[${all[i]}]}"; done; } >"$rt/kin"; }
+says() { python3 -c 'import json,subprocess,sys
+ask=lambda w: json.loads(subprocess.run(["niri","msg","-j",w],capture_output=True,text=True).stdout or "[]")
+w=[x for x in ask("windows") if x["app_id"]=="minato"]; s=[x for x in ask("workspaces") if x["is_focused"]]
+f=ask("focused-output")["logical"]
+print(eval(sys.argv[1]))' "$1" 2>/dev/null; }
+is() { [ "$(says "$1")" = "$2" ]; }
+at() { s=$(says 's[0]["name"]'); [ "$s" = "$1" ]; }
+within() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["screens"][d["focus"]]["ws"])' "$rt/xmonad/_DESK" 2>/dev/null; }
+
+chord super 2; until_ at two || fail "niri does not get its own keys at first: $(says s)"
+watari show xmonad || fail "watari does not show xmonad"
+until_ is 'len(w) and w[0]["is_focused"]' True || fail "xmonad's window does not come to the front: $(says w)"
+until_ test -s "$rt/xmonad/_DESK" || fail "xmonad does not start in it"
+is '[w[0]["layout"]["window_size"][0], w[0]["layout"]["window_size"][1]] == [f["width"], f["height"]]' True || fail "it does not cover the screen: $(says w)"
+here_=$(says 's[0]["id"]'); first=$(within)
+sleep 1; chord super 3; inside() { [ "$(within)" != "$first" ] && [ -n "$(within)" ]; }
+until_ inside || fail "xmonad does not get Super+3: it is at $(within), as before"
+is 's[0]["id"]' "$here_" || fail "niri got Super+3 as well"
+chord super F9; sleep 0.6; [ ! -e "$dir/own-key" ] || fail "niri still gets a key from own.kdl"
+grab "$out/shown.png"
+ok "xmonad covers niri's screen and gets the keys"
+id=$(says 'w[0]["id"]')
+. "$here/own-pids.sh"; [ -n "$(own_pids "$rt" "watari live xmonad")" ] || fail "there is no process \"watari live xmonad\""
+chord super shift esc; until_ at two || fail "Super+Shift+Escape does not put it away: $(says s)"
+until_ is 'w[0]["is_focused"]' False || fail "xmonad is still in front"
+sleep 0.5; chord super 3; until_ at three || fail "niri's own keys are not back"
+chord super F9; until_ test -e "$dir/own-key" || fail "the key from own.kdl is not back"
+ok "Super+Shift+Escape puts it away, and niri has its keys again"
+s=$(date +%s%3N); watari show xmonad; until_ is 'w[0]["is_focused"]' True || fail "xmonad does not come back"
+echo "   back after $(($(date +%s%3N) - s)) ms"
+is 'w[0]["id"]' "$id" || fail "this is a new window, not the one that kept running"
+sleep 0.6; now=$(within); chord super 2; moved() { [ "$(within)" != "$now" ]; }; until_ moved || fail "xmonad does not get the keys the second time"
+ok "it comes back as it was left"
+kill "$(says 'w[0]["pid"]')"; until_ is 'len(w)' 0 || fail "xmonad does not end"
+until_ at three || fail "niri stays on the empty workspace: $(says s)"
+sleep 0.5; chord super 2; until_ at two || fail "niri has no keys after xmonad ended"
+[ -z "$(own_pids "$rt" "watari live xmonad")" ] || fail "\"watari live xmonad\" keeps running"
+ok "when it ends, niri is back where it was, with its keys"

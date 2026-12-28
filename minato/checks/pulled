@@ -1,0 +1,22 @@
+# Something is dragged with the pointer when the lock comes, or a switch to another console. The drag
+# is cancelled, and nothing is dropped on the window below.
+. "$MINATO_HERE/checks/common"; . "$MINATO_HERE/heard"
+"$try" start 1200x800
+tell one '#89b4fa' pull; until_ windows 1; tell two '#a6e3a1' drop; until_ windows 2; sleep 1.2
+read -r x1 y1 _ _ <<<"$(box 1)"; read -r x2 y2 _ _ <<<"$(box 2)"
+HEARS='drag|source'
+drags() { o pointer $((x1 + 100)) $((y1 + 100)); sleep 0.3; forget one two; o press left; sleep 0.4; o pointer $((x2 + 90)) $((y2 + 80)); o pointer $((x2 + 100)) $((y2 + 90)); sleep 0.5; }
+drags; o release left
+NOT='/leaves/d' hears "let go of, it is dropped" two "drag enters 90 80;drag is dropped;"
+NOT='/^drag/d' hears "and who gave it is told" one "source dropped;"
+drags; o lost
+hears "another console takes the mouse: it is not dropped" two "drag enters 90 80;drag leaves;"
+NOT='/^drag/d' hears "and who gave it keeps it" one "source cancelled;"
+drags; run setsid python3 "$MINATO_HERE/checks/locker.py" cba6f7 >"$TRY_DIR/lock.log" 2>&1 < <(sleep 4; echo open; sleep 2) & until_ grep -q locked "$TRY_DIR/lock.log"
+hears "the lock comes: it is not dropped" two "drag enters 90 80;drag leaves;"
+NOT='/^drag/d' hears "and who gave it keeps it" one "source cancelled;"
+o release left; sleep 0.4; hears "the button comes up at the lock, and still nothing falls" two ""
+unlocked() { "$try" log | grep -q '^minato: unlocked'; }; until_ unlocked; sleep 0.5
+drags; o release left
+NOT='/leaves/d' hears "after it one can drag again" two "drag enters 90 80;drag is dropped;"
+clean

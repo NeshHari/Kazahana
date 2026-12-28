@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Enaga on the desktop: shown where there is nothing to do, gone with the first thing to do, one to a screen, asleep in do not disturb, none when switched off, no frame at rest.
+#
+#   LOOK=dark,light SIZE=1600x1000 w-enaga     pictures of each place instead; SNOW=1 with snow
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+rm -rf "$out"; mkdir -p "$out"; home=$(mktemp -d); trap '"$desk" stop; rm -rf "$home"' EXIT
+export TZ=Europe/Berlin DESK_HOME=$home DESK_ENV="TZ=Europe/Berlin ISLAND_LIVING_HOUR=12 ISLAND_ENAGA_FRAMES=1"
+# weather CODE HOURS FILE: writes a forecast that is so many hours old.
+weather() {
+  python3 - "$1" "$2" "$3" <<'PY'
+import json, sys, time
+code, ago = int(sys.argv[1]), float(sys.argv[2]); at = time.time() - ago * 3600
+json.dump({"47.38,8.54": {"got": int(at * 1000), "weather": {"code": code, "temperature": -2, "feels": -4, "wind": 5, "humidity": 90, "night": False, "offset": 0, "time": time.strftime("%Y-%m-%dT%H:%M", time.gmtime(at))}}}, open(sys.argv[3], "w"))
+PY
+}
+mkdir -p "$home/.local/state"; weather "$([ -n "${SNOW:-}" ] && echo 73 || echo 3)" 0 "$home/.local/state/weather.json"
+printf '{"weather":{"lat":47.38,"lon":8.54,"label":"Somewhere"}}' >"$home/seed.json"; export DESK_STATE=$home/seed.json
+"$desk" start "${SIZE:-1600x1000}" >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+made
+ipc() { timeout 10 "$desk" run qs ipc -c island call "$@"; }
+send() { "$desk" run busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify susssasa{sv}i Signal 0 "" "$1" "" 0 0 100 >/dev/null; }
+
+if [ -n "${LOOK:-}" ]; then
+  for t in ${LOOK//,/ }; do
+    theme "$t"
+    ask open notifications; shown notifications; sleep 2.5; shot calm
+    key -k d; sleep 3.5; shot quiet; key -k d; sleep 2.5
+    ask open calendar; shown calendar; sleep 2.5; shot calendar
+    ask open tasks; shown tasks; sleep 2.5; shot tasks
+    ipc todo add "Water the plants"; ipc todo add "Ring Ana"; sleep 0.8
+    key -k space; sleep 1.2; key -k space; sleep 3; shot done
+    key -k c; sleep 0.2; key -k c; sleep 1.5; ask close; sleep 0.8
+  done
+  clean; exit 0
+fi
+
+# birds EXPRESSION: python, with b for the birds there are and s for all that Enaga says.
+_birds() { ipc enaga state | python3 -c 'import json,sys; s=json.load(sys.stdin); b=s["birds"]; sys.exit(0 if eval(sys.argv[1]) else 1)' "$1" 2>/dev/null; }
+birds() { wait_ _birds "$1" || fail "this does not hold: $1: $(ipc enaga state)"; }
+none="b==[]" one="len(b)==1 and b[0]['seen'] and not b[0]['moving']"
+again() { rest; sleep 0.6; ask again || true; sleep 1; for _ in $(seq 60); do ask panel >/dev/null 2>&1 && break; sleep 0.25; done; risen; made; }
+# No frame in six seconds at rest, but not across a full minute, when a clock may change. The frames counted are those
+# of the whole window, so the monitor is left out meanwhile: beside the widget in sight it is read anew every 15 seconds
+# (StreamView.qml), so that its figures are there on arrival, and that takes two frames.
+still() {
+  local a b; rest; [ "$(date +%-S)" -lt 48 ] || { sleep 14; rest; }
+  sleep 1; a=$(ipc enaga state); sleep 6; b=$(ipc enaga state)
+  python3 -c 'import json,sys; a,b=(json.loads(x)["birds"][0]["frames"] for x in sys.argv[1:]); print(f"   {b-a} frames in 6 s, {b} before"); sys.exit(b!=a or not b)' "$a" "$b" || fail "$1: frames are drawn at rest"
+}
+
+birds "$none and not s['snows']"
+ok "the bird is not loaded before one of its places is shown"
+
+# --- Notifications.
+mkdir -p "$dir/home/.config/watari"; echo widget-monitor >"$dir/home/.config/watari/without"
+has() { ipc without state | python3 -c 'import json,sys; sys.exit(0 if ("monitor" in json.load(sys.stdin)["widgets"]) == (sys.argv[1] == "yes") else 1)' "$1"; }
+wait_ has no || fail "the monitor is not left out"
+ask open notifications; shown notifications; birds "$one and not b[0]['asleep'] and b[0]['snow']==0"; still "caught up"
+send Ana; says "s['count']==1"; birds "$none"
+key -M ctrl -k Delete -k Delete -m ctrl; says "s['calm']"; birds "$one"
+ok "it sits at the water, goes with the first notice and is back after the last; no frame at rest"
+key -k d; says "s['quiet']"; birds "$one and b[0]['asleep'] and b[0]['wake']==0"
+# The Undo button goes after some seconds, and moves as it does.
+for _ in 1 2 3; do ! wait_ _says "not s['undo']" || break; done; says "not s['undo']"; still "asleep"
+key -k d; birds "$one and not b[0]['asleep'] and b[0]['wake']==1"
+ok "asleep in do not disturb, and awake after it"
+
+# --- From one of its places to the next and back, slowly: never two birds.
+ask speed 0.3
+for w in tasks calendar notifications calendar; do
+  ask open "$w"; for _ in $(seq 25); do _birds "len([x for x in b if x['seen']])<2 and len(b)<2" || fail "two birds at once on the way to $w: $(ipc enaga state)"; done
+done
+ask speed 1; shown calendar; birds "$one"; still "a day with nothing on"
+ok "never two on a screen, also on the way from one place to the next"
+rm "$dir/home/.config/watari/without"; wait_ has yes || fail "the monitor does not come back"
+
+# --- Calendar and to-dos.
+key -k n; "$desk" keyed calendar || true; key "Dinner today 23:58"; key -k Return; says "s['events']==1"; birds "$none"
+ok "gone from a day with something on"
+ask open tasks; shown tasks; birds "$one"
+ipc todo add "Water the plants"; ipc todo add "Ring Ana"; birds "$none"
+key -k space; sleep 1; birds "$none"; key -k space; says "s['rows']==2"; birds "$one"; still "all done"
+ipc todo add "One more"; birds "$none"; key -k Escape; opened ""
+ok "there with nothing to do, gone with the first to-do, back when the last is ticked off"
+
+# --- With the panel closed there is no bird.
+ask open notifications; shown notifications; birds "$one"; key -k Escape; opened ""; birds "$none"
+ok "it goes when the panel closes"
+
+# --- The switch.
+ask open settings; opened settings; for _ in $(seq 12); do ipc settings state | grep -q '"at":"enaga"' && break; key -k Down; sleep 0.1; done
+key -k Left; birds "not s['on']"; key -k Escape; opened ""
+for w in notifications tasks; do ask open $w; shown $w; sleep 1.5; birds "$none"; done; key -k Escape; opened ""
+wait_ grep -q '"enaga":false' "$dir/home/.local/state/island.json" || fail "the choice is not kept"
+"$desk" say launcher; "$desk" keyed launcher; key ">enaga on the desktop"; sleep 0.6; key -k Return; birds "s['on']"; opened ""
+ok "switched off in the settings there is none, and the launcher brings it back"
+
+# --- Less motion.
+"$desk" say launcher; "$desk" keyed launcher; key ">less motion"; sleep 0.6; key -k Return; opened ""
+ask open notifications; shown notifications; birds "$one"; [ "$(ask moving)" = 0 ] || fail "it moves with less motion: $(ask movers)"
+key -k d; birds "$one and b[0]['asleep']"; [ "$(ask moving)" = 0 ] || fail "it falls asleep slowly with less motion"; key -k d; key -k Escape; opened ""
+ok "with less motion it is there at once"
+
+# --- Snow: only if it snows now, not from a forecast some hours old.
+weather 73 0 "$dir/home/.local/state/weather.json"; again
+birds "s['snows']"; ask open notifications; shown notifications; birds "$one and b[0]['snow']==1"; key -k Escape; opened ""
+weather 73 5 "$dir/home/.local/state/weather.json"; again
+birds "not s['snows']"; ask open notifications; shown notifications; birds "$one and b[0]['snow']==0"
+ok "a cap of snow while it snows, and none from an old forecast"
+clean
+
+# --- A machine that cannot keep up: Yutori then leaves out what costs most, and the bird does not move as it comes,
+# falls asleep and wakes. In slow motion, so that a movement is not missed; level 0 shows that one would be seen. Only
+# "moving" twice in a row counts: a spring that was just set to its goal still reports one moving step.
+moved() { local a=; for _ in $(seq 25); do a+=$(ipc enaga state | python3 -c 'import json,sys; print("".join("1" if x["moving"] else "0" for x in json.load(sys.stdin)["birds"]), end="")'); done; echo "$a"; }
+for level in 0 2; do
+  "$desk" stop; DESK_ENV="$DESK_ENV ISLAND_YUTORI=$level" "$desk" start "${SIZE:-1600x1000}" >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+  made; ask speed 0.3; ask open notifications; all=$(moved); key -k d; all+=$(moved); ask speed 1; birds "$one and b[0]['asleep']"
+  ask speed 0.3; key -k d; all+=$(moved); ask speed 1; birds "$one and not b[0]['asleep']"
+  case $level:$all in 0:*11*) ;; 2:*11*) fail "on a machine that cannot keep up the bird moves: $all" ;; 2:*0*) ;; *) fail "level $level: nothing was seen of the bird: '$all'" ;; esac
+  clean
+done
+ok "on a machine that cannot keep up the bird is still there, but does not move"

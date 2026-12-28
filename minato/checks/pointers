@@ -1,0 +1,97 @@
+# Pointers that programs move, as tests/check's vinput, watari and remote desktops do: they act like a
+# mouse. Two screens, the second at a scale of 1.5.
+. "$MINATO_HERE/checks/common"; . "$MINATO_HERE/heard"
+HEARS='button|scroll|steps|pointer|error|Traceback'
+"$try" start 1280x720,1920x1080@1.5
+feet=(); trap 'kill "${feet[@]}" 2>/dev/null || true; "$try" stop' EXIT; rm -f "$TRY_DIR"/*.in
+# pipe NAME PROGRAM...: it reads what is written to NAME.in; `v` and `p` write to them
+pipe() { local n=$1; shift; mkfifo "$TRY_DIR/$n.in"; sleep 300 >"$TRY_DIR/$n.in" & feet+=($!); "$try" run "$@" <"$TRY_DIR/$n.in" >"$TRY_DIR/$n.log" 2>&1 & foot=$!; feet+=($foot); }
+v() { echo "$*" >"$TRY_DIR/vinput.in"; }
+p() { local n; n=$(grep -c done "$TRY_DIR/point.log" || true); echo "$*" >"$TRY_DIR/point.in"; for _ in $(seq 40); do [ "$(grep -c done "$TRY_DIR/point.log")" -gt "$n" ] && return; sleep 0.05; done; }
+# pixel SCALE X Y: the pixel under the pointer, on the screen of that scale whose corner is at X Y
+pixel() { ask where | sed -E 's/.*x: ([-0-9.]+), y: ([-0-9.]+).*/\1 \2/' | awk -v s="$1" -v x="$2" -v y="$3" '{ printf "%d %d", ($1 - x) * s + 0.01, ($2 - y) * s + 0.01 }'; }
+pipe vinput vinput; hand=$foot; pipe point python3 "$MINATO_HERE/checks/point.py"
+
+# Both screens together are 2560 by 720 units, or 3840 by 1080 of the second one's pixels.
+v m 301 203 2560 720; comes "it is put on a pixel of the first screen" "301 203" pixel 1 0 0
+v m $((1920 + 301)) 203 3840 1080; comes "and on one of the second, at one and a half" "301 203" pixel 1.5 1280 0
+v m 0 0 2560 720; comes "into the corner" "0 0" pixel 1 0 0
+v m 2560 720 2560 720; comes "and into the other: it stays on the screen" "1918 1078" pixel 1.5 1280 0
+p to 100 100 2560 720; p by 20.5 -10; is "further by so much" "$(ask where | sed -E 's/.*x: ([-0-9.]+), y: ([-0-9.]+).*/\1 \2/')" "120.5 90.0"
+p on HEADLESS-2; p to 333 777 1920 1080; is "one that is for the second screen has only that" "$(pixel 1.5 1280 0)" "333 777"
+p on HEADLESS-1; p to 1279 719 1280 720; is "and one for the first" "$(pixel 1 0 0)" "1279 719"
+
+tell one '#89b4fa'; until_ windows 1; tell two '#a6e3a1'; until_ windows 2; sleep 1.2
+read -r x1 y1 w1 h1 <<<"$(box 1)"; read -r x2 y2 _ _ <<<"$(box 2)"
+at_() { v m "$1" "$2" 2560 720; }
+at_ 2000 500; forget one two; at_ $((x1 + 100)) $((y1 + 50)); hears "over a window it is where it is" one "pointer enters 100 50;"
+v b 272 1; v b 272 0; hears "a click is one" one "button 0x110 1;button 0x110 0;"
+comes "and gives the window the keyboard" 1 focused
+v w 0 1; hears "a notch of the wheel counts once" one "steps 0 1;scroll 0 15;"
+v w -1 -2; hears "two up and one to the left, in one go" one "steps 1 -1;steps 0 -2;scroll 1 -15;scroll 0 -30;"
+v f 0 7; v e; hears "two fingers, and they are lifted" one "scroll 0 7;scroll 1 stops;scroll 0 stops;"
+
+# What opens under a still pointer gets `enter` at once, also if it asks for its wl_pointer later.
+x=$((x1 + 200)) y=$((y1 + 150)); at_ $x $y; sleep 0.3
+is "what opens under it has it" "$(run python3 "$MINATO_HERE/checks/still.py")" "pointer $x $y"
+forget one two; is "and is told so when it asks later" "$(run python3 "$MINATO_HERE/checks/still.py" late)" "pointer $x $y"
+NOT="/leaves/d" hears "gone again, what was below has it" one "pointer enters 200 150;"
+
+# xmonad drags a window with it while the logo key is held on a keyboard.
+o key logo+shift+t; sleep 1.2; read -r x y w h <<<"$(box 1)"
+at_ $((x + 50)) $((y + 60)); o hold logo; v b 272 1; sleep 0.4
+for k in 1 2 3 4 5; do at_ $((x + 50 + 12 * k)) $((y + 60 + 6 * k)); v s 10; done
+v b 272 0; sleep 0.8; o let logo
+is "a floating window goes with it" "$(box 1)" "$((x + 60)) $((y + 30)) $w $h "
+# The virtual pointer goes with its button down. The window must not stick to whatever moves next.
+o hold logo; v b 272 1; sleep 0.4; at_ $((x + 110 + 24)) $((y + 90)); sleep 0.4
+kill "$hand"; sleep 0.6; o let logo; now=$(box 1); o pointer 900 600; sleep 0.6
+is "its program is gone in the middle of that: the window is let go" "$(box 1)" "$now"
+pipe again vinput; hand=$foot; v() { echo "$*" >"$TRY_DIR/again.in"; }
+read -r x y w h <<<"$(box 1)"; at_ $((x + 100)) $((y + 100)); sleep 0.3; forget one; v b 272 1; hears "a button is held" one "button 0x110 1;"
+kill "$hand"; hears "and let go when its program is gone" one "button 0x110 0;"
+
+# While only keys are used the cursor is hidden, and no program is told.
+pipe keys vinput; v() { echo "$*" >"$TRY_DIR/keys.in"; }
+near() { look; magick "$TRY_DIR/now.png" -crop "40x40+$((x + 90))+$((y + 90))" +repage txt:- | sha256sum; }
+read -r x y w h <<<"$(box 1)"; at_ $((x + 100)) $((y + 100)); comes "moved, it is seen" "the pointer is seen" ask seen
+with=$(near); forget one; o key a; comes "somebody types: it is away" "the pointer is away" ask seen
+without=$(near); is "and not in the picture" "$([ "$with" != "$without" ] && echo gone)" gone
+at_ $((x + 101)) $((y + 100)); comes "the first movement brings it back" "the pointer is seen" ask seen
+is "from where it was" "$(pixel 1 0 0)" "$((x + 101)) $((y + 100))"; hears "the window never lost it" one ""
+o key a; o key a; comes "away again" "the pointer is away" ask seen; v b 273 1; v b 273 0; comes "a click brings it back, too" "the pointer is seen" ask seen
+at_ $((x + 102)) $((y + 100)); o key logo+j; o key logo+j; is "a key of the desktop's own leaves it for a moment" "$(ask seen)" "the pointer is seen"
+sleep 1.2; at_ $((x + 100)) $((y + 100)); sleep 1.2; is "moved meanwhile, it stays" "$(ask seen)" "the pointer is seen"
+o key logo+j; o key logo+j; comes "left alone it goes" "the pointer is away" ask seen
+at_ $((x + 102)) $((y + 100)); o hold shift; o let shift; sleep 2.3; is "Shift by itself is no key" "$(ask seen)" "the pointer is seen"
+v b 272 1; o key a; sleep 0.3; is "held down, as when one draws, it stays" "$(ask seen)" "the pointer is seen"; v b 272 0
+
+# Moving it counts as activity.
+if command -v swayidle >/dev/null; then
+  rm -f "$TRY_DIR/idle"; run swayidle timeout 1 "echo away >>$TRY_DIR/idle" resume "echo back >>$TRY_DIR/idle" & feet+=($!)
+  until_ grep -q away "$TRY_DIR/idle"; p by 3 3; until_ grep -q back "$TRY_DIR/idle"
+  is "it counts as somebody being there" "$(head -2 "$TRY_DIR/idle" | tr '\n' ' ')" "away back "
+else echo "skipped: swayidle is missing (nix-build minato/tools.nix -o minato/.tools)"; fi
+
+# Behind the lock no window hears of it.
+cat >"$TRY_DIR/lock.qml" <<'Q'
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+ShellRoot { WlSessionLock { locked: true; WlSessionLockSurface { color: "#cba6f7"
+	MouseArea { anchors.fill: parent; onClicked: console.log("clicked"); onWheel: console.log("wheeled") } } } }
+Q
+p on HEADLESS-1; p to $((x + 100)) $((y + 100)) 1280 720; before=$(box 1)
+"$try" run qs -p "$TRY_DIR/lock.qml" --no-color >"$TRY_DIR/lock.log" 2>&1 &
+until_ grep -q '^minato: locked' "$TRY_DIR/minato.log"; sleep 1; forget one two
+pipe third vinput; v() { echo "$*" >"$TRY_DIR/third.in"; }
+o hold logo; p press; p by 40 40; p release; o let logo; p press; p release; v w 0 1; v b 273 1; v b 273 0
+hears "behind the lock no window hears of it" one ""; hears "nor the other" two ""
+is "and xmonad moves none" "$(box 1)" "$before"
+is "the lock hears it" "$(grep -c clicked "$TRY_DIR/lock.log" | awk '{ print ($1 > 0) }') $(grep -c wheeled "$TRY_DIR/lock.log")" "1 1"
+
+# What the protocol forbids is an error for that program, and harms no other.
+p wrong axis; is "an axis that does not exist" "$(tail -1 "$TRY_DIR/point.log")" "error 0"
+pipe wrong python3 "$MINATO_HERE/checks/point.py"; echo "wrong source" >"$TRY_DIR/wrong.in"
+comes "a source that does not exist" "error 1" tail -n 1 "$TRY_DIR/wrong.log"
+is "nothing went wrong on the way" "$("$try" log | grep -vE 'zwlr_virtual_pointer_v1' | grep -cE 'panicked|broke the protocol|failed|could not')" 0

@@ -1,0 +1,6 @@
+# For editors: how a language server finds the compiler, the packages and our own modules.
+# "cradle: stack" would need a cabal file, which `build` does without.
+cradle:
+  bios:
+    program: ./for-editors
+    with-ghc: ./for-editors

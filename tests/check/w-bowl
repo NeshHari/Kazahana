@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Time as water in a round glass (seseragi/effects/Bowl.qml): it moves only while a timer or a session runs and is in sight, and at rest, paused, in the bar or with less motion nothing is drawn.
+#
+#   w-bowl                          the live widgets: pictures drawn a second in each state
+#   LARGE=2 THEMES=dark,light FILMS="clock-pour tide-in" STEP=4 w-bowl table
+#                      every size at rest in one picture, and a sheet of pictures of each movement (w-bowl.qml)
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+parts=("$@"); [ $# -gt 0 ] || parts=(live)
+begin "${SIZE:-1600x1000}"
+island=$repo/quickshell/.config/quickshell/island
+gl=(env __EGL_VENDOR_LIBRARY_DIRS="$here/.tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$here/.tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe)
+
+table() {
+  local t f n themes=${THEMES:-$("$here/contracts" --names themes)} films=${FILMS-clock-runs clock-pour clock-last clock-over clock-pause tide-in tide-runs pool-drop}
+  films=${films//,/ }; rm -rf "$out/table"; cp -rL "$island" "$out/table"; cp "$here/w-bowl.qml" "$out/table/bowl-table.qml"
+  for t in ${themes//,/ }; do
+    f=$out/$t; mkdir -p "$f/state/xw"; echo "$t" >"$f/state/xw/theme"
+    "$desk" run "${gl[@]}" OUT="$f" FILMS="$films" STEP="${STEP:-6}" LARGE="${LARGE:-2}" XDG_STATE_HOME="$f/state" timeout 90 qs -p "$out/table/bowl-table.qml" --no-color >"$f/log" 2>&1 || true
+    grep -q "bowl END" "$f/log" || { tail -20 "$f/log"; fail "the pictures in $t did not come to an end"; }
+    if grep -Ei 'binding loop|TypeError|ReferenceError|is not a type|Cannot assign|Unable to assign|ShaderEffect.*(fail|error)|seseragi:' "$f/log" | sort -u | head -5 | grep .; then fail "errors in the log in $t"; fi
+    cp "$f/all.png" "$out/all-$t.png"
+    for n in $films; do magick montage "$f/$n"-*.png -tile "${TILE:-6x}" -geometry +3+3 "$out/$n-$t.png"; done
+  done
+  ok "pictures of all sizes and movements"
+}
+frames() { timeout 10 "$desk" run qs ipc -c island call activities frames; }
+# drawn FROM TO WHAT: how many pictures in four seconds, which has to lie between the two.
+drawn() { local a b; a=$(frames); sleep 4; b=$(($(frames) - a)); [ "$b" -ge "$1" ] && [ "$b" -le "$2" ] || fail "$3: $b pictures in four seconds, not $1 to $2"; echo "   $3: $b pictures in four seconds"; }
+# rests WHAT: three seconds without a picture, within thirty. The minute may change meanwhile, or the island make a widget
+# ahead; what goes on by itself never leaves three such seconds.
+rests() { local a b n; for n in $(seq 10); do a=$(frames); sleep 3; b=$(($(frames) - a)); [ "$b" -gt 0 ] || { echo "   $1: nothing is drawn"; return 0; }; done; fail "$1: $b pictures in three seconds. $(ask movers)"; }
+live() {
+  _quiet; ahead
+  ask open session; shown session; rest; rests "a session that has not begun"; shot ready
+  key -k space; sleep 2.5; drawn 20 110 "a session that runs"; "$desk" shot "$out/runs.png"
+  key -k space; sleep 3; rest; rests "a paused one"; shot paused
+  key -k space; sleep 1; ask close; sleep 1.5; rests "a session in the bar"
+  # Under half a minute each second is a step of its own, and flows as often as the screen can: that one is for the pictures of its end.
+  ask open clock; shown clock; "$desk" keyed clock; key -k n; "$desk" key "90s tea"; key -k Return; sleep 2
+  drawn 20 110 "a timer in its widget"; key -k n; "$desk" key "12s egg"; key -k Return; sleep 1; "$desk" shot "$out/timer.png"; ask close; sleep 1
+  for i in 1 2 3 4 5 6 7 8; do "$desk" shot "$out/bar-$i.png"; sleep 1.2; done
+  ok "it moves while it runs and somebody looks, and at rest nothing is drawn"
+}
+for p in "${parts[@]}"; do "$p"; done
+clean

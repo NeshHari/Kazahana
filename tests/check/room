@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Every layout keeps clear of the island's strip, on a short and a tall screen,
+# while the tiles move and once they have settled.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+PATH="$here/.tools/bin:$PATH"
+mkdir -p "$out"
+strip=46
+trap '"$desk" stop' EXIT
+layout() {
+  python3 - "$dir/run/xmonad/_DESK" <<'PY'
+import json,sys
+ws=json.load(open(sys.argv[1]))['ws'][0]
+print(ws['layout'], ' '.join(f"{w['title']}:{w['y']}" for w in ws['wins']))
+PY
+}
+# M-Space reaches the first three; the others are asked for by name, as the picker does.
+next() {
+  case $1 in Tall|BSP|Tabs) "$desk" key -M logo -k space -m logo ;; *) python3 - "$dir/run" "$1" <<'PY'
+import glob, socket, sys
+s = socket.socket(socket.AF_UNIX); s.connect(glob.glob(sys.argv[1] + "/xmonad-river-*.sock")[0])
+s.sendall(f"command _ISLAND_LAYOUT go {sys.argv[2]}\n".encode()); s.recv(100)
+PY
+  esac
+}
+for size in 1280x800 2560x1440; do
+  "$desk" start "$size" >"$out/room.log" 2>&1 || { tail -20 "$out/room.log"; exit 1; }
+  for c in "#f9e2af three" "#a6e3a1 two" "#89b4fa one"; do
+    set -- $c
+    QT_QUICK_BACKEND=software WINDOW_COLOUR=$1 WINDOW_TITLE=$2 "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+    sleep 0.6
+  done
+  sleep 1
+  seen=""
+  for to in BSP Tabs Middle Grid Pair Strip Tall; do
+    next $to
+    # While they move, the rows just above the strip's lower end must never show a
+    # tile, nor the lavender of the focused tab.
+    for t in 1 2 3 4 5; do
+      sleep 0.06
+      "$desk" shot "$out/room-$t.png"
+      over=0
+      for c in '#89b4fa' '#a6e3a1' '#f9e2af' '#b4befe'; do
+        f=$(magick "$out/room-$t.png" -crop "${size%x*}x6+0+$((strip - 6))" +repage -fuzz 3% -transparent "$c" -alpha extract -negate -format '%[fx:mean]' info:)
+        over=$(awk -v a="$over" -v b="$f" 'BEGIN {print a + b}')
+      done
+      awk -v o="$over" 'BEGIN {exit !(o < 0.01)}' || { echo "FAILED: a tile is under the strip at $size while it moves ($over)"; exit 1; }
+    done
+    sleep 0.8
+    read -r name ys <<<"$(layout)"
+    for w in $ys; do
+      y=${w#*:}
+      (( y >= strip )) || { echo "FAILED: $name at $size puts ${w%%:*} at y=$y, under the strip"; exit 1; }
+    done
+    "$desk" shot "$out/room-$name-$size.png"
+    over=$(magick "$out/room-$name-$size.png" -crop "${size%x*}x6+0+$((strip - 6))" +repage -fuzz 3% -transparent '#b4befe' -alpha extract -negate -format '%[fx:mean]' info:)
+    awk -v o="$over" 'BEGIN {exit !(o < 0.01)}' || { echo "FAILED: $name at $size has its tabs under the strip ($over)"; exit 1; }
+    [ "$name" = $to ] || { echo "FAILED: $to did not come, it is $name"; exit 1; }
+    seen="$seen $name"
+  done
+  echo "ok: at $size,$seen all keep clear of the strip"
+  "$desk" key -M logo -M shift -k b -m shift -m logo
+  sleep 1
+  for theme in dark light; do
+    echo "$theme" >"$dir/home/.local/state/xw/theme"
+    "$desk" say theme "$theme"; sleep 0.6
+    "$desk" say control; sleep 0.65
+    "$desk" shot "$out/left-$theme-$size.png"
+    "$desk" key -k Escape; sleep 0.45
+  done
+  for to in BSP Tabs Middle Grid Pair Strip Tall; do
+    next $to
+    sleep 0.75
+    python3 - "$dir/run/xmonad/_DESK" <<'PYTHON'
+import json,sys
+ws=json.load(open(sys.argv[1]))['ws'][0]
+tiles=[w for w in ws['wins'] if w.get('w')]
+assert tiles and all(w['x'] >= 46 for w in tiles), ws
+PYTHON
+  done
+  grep -q '"side":"left"' "$dir/home/.local/state/island.json"
+  "$desk" key -M logo -M shift -k b -m shift -m logo
+  sleep 1
+  read -r name ys <<<"$(layout)"
+  for w in $ys; do (( ${w#*:} >= strip )) || exit 1; done
+  echo "ok: top to left and back, all layouts at $size"
+  "$desk" stop
+done

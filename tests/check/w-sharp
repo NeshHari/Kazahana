@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+# What xmonad draws is as sharp as the screen, also at scale 1.25, 1.5 and 2, and follows when the scale changes.
+#
+# One desktop, 1280x720 in logical pixels, at scale 1, 1.25, 1.5 and 2, changed while it
+# runs. The front tab, its title and a letter of Super+G must keep their place and size,
+# and their edges must stay as steep: the compositor enlarges a buffer with too few
+# pixels, which blurs its edges. Back at scale 1 everything is as it was, no buffer is
+# left over, and xmonad does nothing at rest. With two screens each gets its own scale.
+import glob, json, os, re, socket, subprocess, sys, time
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+desk = here / "desk"
+home = Path(os.environ.get("DESK_DIR", "/tmp/xmonad-wayland-desk"))
+out = Path(os.environ.get("CHECK_OUT", "/tmp")) / "sharp"
+out.mkdir(parents=True, exist_ok=True)
+os.environ["PATH"] = f"{here}/.tools/bin:" + os.environ["PATH"]
+W, H, BAR = 1280, 720, 38
+TAB = (0xcb, 0xa6, 0xf7)  # the dark theme's accent
+bad = 0
+
+
+def run(*words, **more):
+    return subprocess.run([str(desk), *map(str, words)], **more)
+
+
+def key(*mods_and_key):
+    *mods, k = mods_and_key
+    run("key", *[w for m in mods for w in ("-M", m)], "-k", k, *[w for m in mods for w in ("-m", m)])
+    time.sleep(0.8)
+
+
+def send(text):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect(glob.glob(f"{home}/run/xmonad-river-*.sock")[0])
+    s.sendall(f"command {text}\n".encode())
+    s.recv(100)
+    s.close()
+
+
+def told():
+    for _ in range(40):
+        try:
+            return json.loads((home / "run/xmonad/_DESK").read_text())
+        except (OSError, ValueError):
+            time.sleep(0.05)
+    sys.exit("FAILED: xmonad does not say what is on the desktop")
+
+
+def tiles():
+    d = told()
+    return [w for s in d["screens"] for w in d["ws"][s["ws"]]["wins"]]
+
+
+def scale(s, output="HEADLESS-1"):
+    run("run", "wlr-randr", "--output", output, "--custom-mode", f"{int(W * s)}x{int(H * s)}", "--scale", s, check=True)
+    time.sleep(1.5)
+
+
+def shot(name, output="HEADLESS-1"):
+    run("run", "grim", "-o", output, out / f"{name}.png", check=True)
+
+
+def pixels(name, s, box):
+    """That part of a screenshot, given in logical pixels, as rows of colours."""
+    x, y, w, h = (round(v * s) for v in box)
+    raw = subprocess.check_output(["magick", out / f"{name}.png", "-crop", f"{w}x{h}+{x}+{y}", "+repage", "-depth", "8", "rgb:-"])
+    return [[raw[i:i + 3] for i in range(r * w * 3, (r + 1) * w * 3, 3)] for r in range(h)]
+
+
+def is_tab(p):
+    return max(abs(a - b) for a, b in zip(p, TAB)) < 20  # the border of the window is not far from it
+
+
+def bounds(rows, s, box, want):
+    """Where the wanted colour is, in logical pixels: x, y, width, height."""
+    ys = [i for i, r in enumerate(rows) if any(map(want, r))]
+    xs = [i for i, c in enumerate(zip(*rows)) if any(map(want, c))]
+    if not ys:
+        sys.exit(f"FAILED: the colour of the tabs is not in {box} at {s}")
+    return box[0] + xs[0] / s, box[1] + ys[0] / s, (xs[-1] + 1 - xs[0]) / s, (ys[-1] + 1 - ys[0]) / s
+
+
+def steep(rows):
+    """How sharp the edges are: the share of the full contrast that one pixel covers, on average."""
+    steps = [abs(a[1] - b[1]) for r in rows for a, b in zip(r, r[1:])]
+    return sum(v * v for v in steps) / sum(steps) / 255
+
+
+def look(name, s, output="HEADLESS-1", left=0):
+    """The front tab, its title and a letter: where each is, and how steep its edges are."""
+    front = next(w for w in tiles() if w.get("focus"))
+    front["x"] -= left
+    bar = (front["x"], front["y"] - BAR, front["w"], BAR - 2)  # the border below it has the same colour
+    middle = (front["x"] + front["w"] // 2 - 60, front["y"] + front["h"] // 2 - 60, 120, 120)
+    shot(name, output)
+    key("logo", "g")
+    shot(name + "-letters", output)
+    key("Escape")
+    tab = bounds(pixels(name, s, bar), s, bar, is_tab)
+    inside = (round(tab[0]) + 16, round(tab[1]) + 4, round(tab[2]) - 32, round(tab[3]) - 8)  # between its round ends
+    rows = pixels(name, s, inside)
+    title = bounds(rows, s, inside, lambda p: not is_tab(p))
+    letter = bounds(pixels(name + "-letters", s, middle), s, middle, is_tab)
+    around = tuple(map(round, (letter[0] - 3, letter[1] - 3, letter[2] + 6, letter[3] + 6)))
+    return {"the tab": (tab, None), "its title": (title, steep(rows)), "a letter": (letter, steep(pixels(name + "-letters", s, around)))}
+
+
+def say(good, what):
+    global bad
+    bad |= not good
+    print(("ok: " if good else "FAILED: ") + what, flush=True)
+
+
+def compare(one, many, s):
+    for what, (place, edge) in many.items():
+        there, before = one[what]
+        size = max(abs(a - b) for a, b in zip(place[2:], there[2:]))
+        middle = max(abs(place[i] + place[i + 2] / 2 - there[i] - there[i + 2] / 2) for i in (0, 1))
+        # Pango rounds the width of the spaces beside a title too, so the word between them varies more.
+        say(middle <= 1.5 and size <= (3 if what == "its title" else 1.6), f"{what} at {s}: in its place ({middle:.1f} off) and as large as at 1 ({size:.1f} off)")
+        if edge:
+            say(edge >= 0.8 * before, f"{what} at {s}: edges as steep as at 1 ({edge:.2f}, at 1 {before:.2f})")
+
+
+def xmonad():
+    for p in Path("/proc").glob("[0-9]*"):
+        try:
+            if os.readlink(p / "exe").startswith(str(home) + "/xmonad-"):
+                return p
+        except OSError:
+            pass
+    sys.exit("FAILED: xmonad does not run")
+
+
+def buffers():
+    return (xmonad() / "maps").read_text().count("memfd:xmonad-river")
+
+
+def work():
+    """How often xmonad has woken so far."""
+    return sum(int(re.search(r"^voluntary_ctxt_switches:\s*(\d+)", (t / "status").read_text(), re.M)[1]) for t in (xmonad() / "task").iterdir())
+
+
+os.environ["DESK_SECOND"] = f"{W}x{H}"
+if run("start", f"{W}x{H}", stdout=open(out / "desk.log", "w"), stderr=subprocess.STDOUT).returncode:
+    sys.exit((out / "desk.log").read_text()[-3000:])
+try:
+    for colour, title in (("#89b4fa", "Reading"), ("#a6e3a1", "Wellington"), ("#f9e2af", "Mountains")):
+        had = len(tiles())
+        subprocess.Popen([str(desk), "run", "setsid", "qs", "-p", str(here / "window.qml")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         env={**os.environ, "QT_QUICK_BACKEND": "software", "WINDOW_COLOUR": colour, "WINDOW_TITLE": title})
+        for _ in range(100):
+            if len(tiles()) > had:
+                break
+            time.sleep(0.1)
+    time.sleep(1)
+    key("logo", "ctrl", "h")  # the last two in a group of tabs
+    one = look("1", 1)
+    before = buffers()
+    for s in (1.25, 1.5, 2):
+        scale(s)
+        compare(one, look(str(s), s), s)
+    scale(1)
+    say(look("again", 1) == one, "back at 1 everything is as it was")
+    for s in (2, 1.5, 1.25) * 3 + (1,):
+        scale(s)
+    say(buffers() == before, f"no buffer is left over: {before} before, {buffers()} after")
+    before = work()
+    time.sleep(3)
+    say(work() - before <= 3, f"at rest xmonad woke {work() - before} times in 3 s")
+    # The first screen is dense, the second is not: the workspace moves over and back.
+    scale(2)
+    window = next(w for w in tiles() if w.get("focus"))["id"]
+    for name, *there in (("second", 1, "HEADLESS-2", W), ("first", 2)):
+        key("logo", "2")  # the empty workspace and this one change places
+        send(f"_NET_ACTIVE_WINDOW {window}")
+        time.sleep(0.8)
+        print(f"moved to the {name} screen:")
+        compare(one, look(name, *there), there[0])
+finally:
+    if not os.environ.get("KEEP"):
+        run("stop")
+sys.exit(bad)

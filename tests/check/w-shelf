@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# The shelf and the recorder, by keys: files arrive, are copied, thrown away and put back, edited and dragged out, and the screen is recorded.
+#
+# With real files in a temporary home. Only xdg-open is a stand-in, which writes down
+# what it was asked to open.
+#   PART="files", "drag" or "record" runs only that part.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}/shelf
+PATH="$here/.tools/bin:$PATH"
+rm -rf "$out"; mkdir -p "$out/bin"
+trap '"$desk" stop' EXIT
+ipc() { timeout 10 "$desk" run qs ipc -c island call "$@" 2>/dev/null; }
+state() { ipc shelf state; }
+film() { ipc recorder state; }
+fail() { echo "FAILED: $*"; "$desk" shot "$out/failed.png"; state | cut -c1-1500; echo; film; echo; tail -5 "$dir/island.log"; exit 1; }
+key() { "$desk" key "$@"; sleep 0.15; }
+# is "what" EXPRESSION COMMAND...: repeats the command until the python expression is true of its JSON, s.
+is() {
+  local name=$1 e=$2 n=${LONG:-80}; shift 2
+  for _ in $(seq "$n"); do "$@" | python3 -c "import json,sys; s=json.load(sys.stdin); sys.exit(0 if ($e) else 1)" 2>/dev/null && return; sleep 0.1; done
+  fail "this does not hold: $name"
+}
+calm() { for _ in $(seq 60); do [ "$(ipc island moving)" = 0 ] && break; sleep 0.1; done; }
+# Whether a recorder still runs on this desktop.
+filming() { local p; for p in $(pgrep -x wf-recorder; pgrep -f 'watari record'); do tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null | grep -q "^XDG_RUNTIME_DIR=$dir/" && return; done; return 1; }
+part() { [ -z "${PART:-}" ] || [[ " $PART " == *" $1 "* ]]; }
+size() { magick identify -format '%wx%h' "$1"; }
+printf '#!/bin/sh\necho "$@" >>"%s/opened"\n' "$out" >"$out/bin/xdg-open"; chmod +x "$out/bin/xdg-open"; : >"$out/opened"
+DESK_PATH=$out/bin DESK_ENV="TZ=Europe/Berlin ${MORE:-}" "$desk" start 1600x1000 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+export TZ=Europe/Berlin; . "$here/alive.sh"
+h=$dir/home
+is "it starts empty" "s['ready'] and not s['items']" state
+QT_QUICK_BACKEND=software WINDOW_COLOUR="#a6da95" WINDOW_TITLE="a window" "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 & sleep 1.2
+
+if part files; then
+"$here/shelf-files" "$h" >"$out/files.log" 2>&1 || { cat "$out/files.log"; fail "the files could not be made"; }
+is "all of them are noticed, with their pictures" "len(s['items'])==11 and sum(i['picture'] for i in s['items'])==7" state
+is "and their shapes" "[(i['w'],i['h']) for i in s['items'] if i['kind']=='shot'][:2]==[(1920,1080),(900,1100)]" state
+"$desk" say shelf; sleep 1; key -k 2
+is "2 is screenshots" "s['filter']=='shot' and s['shown']==4 and s['row']==0" state
+is "and the highlight is under it" "str(s['light'])=='2' and s['still']" state
+key -k Right; is "the arrow goes on" "s['row']==1" state
+key -k space; is "Space makes it large, and sharp" "s['large'] and s['sharp'] and s['wide']<=744" state
+key -k Right; is "and on from there" "s['row']==2 and s['large'] and s['sharp']" state
+key -k Escape; is "Escape makes it small first" "not s['large'] and s['filter']=='shot'" state
+name=$(state | python3 -c 'import json,sys; print(json.load(sys.stdin)["chosen"])')
+key -k c; sleep 0.5
+"$desk" run timeout 3 wl-paste -t image/png >"$out/copied.png" || fail "nothing was copied"
+[ "$(magick compare -metric AE "$h/Pictures/$name" "$out/copied.png" null: 2>&1 | cut -d' ' -f1)" = 0 ] || fail "C did not copy the picture pixel for pixel"
+sleep 0.8; closed || fail "it does not close after copying"
+"$desk" say shelf; sleep 0.6; key -k 2; key -M shift -k c -m shift; sleep 0.5
+[[ $("$desk" run timeout 3 wl-paste -t text/uri-list) == file:///*.png* ]] || fail "Shift C did not copy the file"
+echo "ok: files are noticed, filtered, shown large in place, and copied as a picture and as a file"
+
+"$desk" say shelf; sleep 0.8; key -k 4; is "4 is downloads" "s['filter']=='download' and s['shown']==6" state
+"$desk" run sh -c ': >"$HOME/Downloads/big film.mkv"; head -c 3000000 /dev/zero >"$HOME/Downloads/big film.mkv.part"'
+is "a download in progress is shown" "[i for i in s['items'] if i['name']=='big film.mkv' and i['coming']] and len(s['items'])==12" state
+key -k d; key -k d; [ -e "$h/Downloads/big film.mkv.part" ] || fail "D threw away a download in progress"
+printf "to the last word" >>"$h/Downloads/big film.mkv.part"; film_=$(cksum <"$h/Downloads/big film.mkv.part")
+mv "$h/Downloads/big film.mkv.part" "$h/Downloads/big film.mkv"
+# The bin already has a file of that name: it has to stay as it is.
+mkdir -p "$h/.local/share/Trash/"{files,info}; echo older >"$h/.local/share/Trash/files/big film.mkv"; printf "[Trash Info]\nPath=/elsewhere/big%%20film.mkv\nDeletionDate=2026-01-01T10:00:00\n" >"$h/.local/share/Trash/info/big film.mkv.trashinfo"
+is "and shown as finished" "[i for i in s['items'] if i['name']=='big film.mkv' and not i['coming']] and len(s['items'])==12" state
+key -k Home; is "it is the newest" "s['chosen']=='big film.mkv' and s['row']==0" state
+key -k d; is "one press only asks" "s['armed']" state; [ -e "$h/Downloads/big film.mkv" ] || fail "gone at the first press"
+key -k d; is "the second puts it into the bin" "len(s['items'])==11 and not s['armed']" state
+older() { [ "$(cat "$h/.local/share/Trash/files/big film.mkv")" = older ] && grep -qx 'Path=/elsewhere/big%20film.mkv' "$h/.local/share/Trash/info/big film.mkv.trashinfo"; }
+[ ! -e "$h/Downloads/big film.mkv" ] && [ "$(cksum <"$h/.local/share/Trash/files/big film 2.mkv")" = "$film_" ] && grep -qx "Path=$h/Downloads/big%20film.mkv" "$h/.local/share/Trash/info/big film 2.mkv.trashinfo" || fail "it is not in the bin as it was: $(ls "$h"/.local/share/Trash/*)"
+older || fail "it replaced another file in the bin"
+key -k u; is "U puts it back" "len(s['items'])==12 and s['chosen']=='big film.mkv'" state
+[ "$(cksum <"$h/Downloads/big film.mkv")" = "$film_" ] && older && [ "$(ls "$h/.local/share/Trash/files" "$h/.local/share/Trash/info" | grep -c film)" = 2 ] || fail "it is not back as it was, or something is left in the bin: $(ls "$h"/.local/share/Trash/*)"
+key -k Return; sleep 0.4; [ "$(tail -1 "$out/opened")" = "$h/Downloads/big film.mkv" ] || fail "Enter opened $(tail -1 "$out/opened")"
+"$desk" say shelf; sleep 0.6; key -k o; sleep 0.4; [ "$(tail -1 "$out/opened")" = "$h/Downloads" ] || fail "O opened $(tail -1 "$out/opened")"
+echo "ok: a download is shown while it comes, goes to the bin at the second press and back, and it and its folder are opened"
+
+# A new screenshot comes first in the list while the shelf is closed. Then it is drawn on.
+"$desk" say "shot save"; sleep 1; key -k Return
+is "a new screenshot comes by itself" "len(s['items'])==13 and s['items'][0]['kind']=='shot' and s['items'][0]['picture']" state
+"$desk" say shelf; sleep 0.8; key -k 2; key -k Home; before=$(ls "$h/Pictures" | wc -l)
+want=$(state | python3 -c 'import json,sys; i=json.load(sys.stdin)["items"][0]; print("%dx%d" % (i["w"], i["h"]))')
+key -k e
+is "E opens the editor on exactly that picture" "s['part'][2:]==[int(x) for x in '$want'.split('x')] and not s['choosing']" ipc shots state
+"$desk" shot "$out/edit.png"
+key -k b; key -k Return; key -M ctrl -k s -m ctrl
+for _ in $(seq 40); do [ "$(ls "$h/Pictures" | wc -l)" = $((before + 1)) ] && break; sleep 0.1; done
+[ "$(ls "$h/Pictures" | wc -l)" = $((before + 1)) ] || fail "the drawing was not saved beside it"
+is "what was drawn on is a new one, of the same size" "len(s['items'])==14 and '%dx%d' % (s['items'][0]['w'], s['items'][0]['h'])=='$want'" state
+# The temporary picture goes once the island has read it.
+for _ in $(seq 30); do [ -n "$(ls "$dir"/run/shot-* 2>/dev/null)" ] || break; sleep 0.1; done
+[ -z "$(ls "$dir"/run/shot-* 2>/dev/null)" ] || fail "a temporary picture was left behind"
+echo "ok: a screenshot is taken, found, and drawn on again"
+fi
+
+if part drag; then
+[ -e "$h/Downloads" ] && [ -n "$(ls "$h/Pictures" 2>/dev/null)" ] || { "$here/shelf-files" "$h" >/dev/null 2>&1; is "files" "len(s['items'])>=11 and sum(i['picture'] for i in s['items'])>=7" state; }
+"$desk" run setsid desk-python "$here/files-portal.py" >"$out/portal.log" 2>&1 &
+QT_QUICK_BACKEND=software DROP_FILE="$out/dropped" "$desk" run setsid qs -p "$here/shelf-drop.qml" >"$out/drop.log" 2>&1 & sleep 1.5
+"$desk" say shelf; sleep 1; key -k 2; key -k Home; calm; sleep 0.5
+vin() { echo "$*" >"$dir/kin"; sleep 0.12; }
+# The large picture is at the left of the widget, the window to drop it on is on the right.
+read -r x y < <(ipc shelf state | python3 -c 'import json,sys; p=json.load(sys.stdin)["at"]; print(*map(round,p))')
+vin "m $x $y 1600 1000"; vin "b 272 1"; for i in 4 9 16 30 60; do vin "m $((x + i)) $((y + i)) 1600 1000"; done; sleep 0.7
+for p in "900 600" "1100 640" "1200 660" "1210 665"; do vin "m $p 1600 1000"; done; sleep 0.4; "$desk" shot "$out/drag.png"; vin "b 272 0"; sleep 0.6
+grep -q '^file:///.*Pictures/.*png' "$out/dropped" || fail "nothing was dropped: $(cat "$out/dropped" 2>/dev/null)"
+closed || fail "the island stays open, in the way of the drag"
+echo "ok: a file is dragged out of the shelf into a window"
+fi
+
+if part record; then
+key -M logo -k Print -m logo
+is "Super Print asks" "s['asking'] and not s['on']" film
+key -k 1; is "1 is the screen" "s['kind']=='screen'" film
+[ "$(film | python3 -c 'import json,sys; print(json.load(sys.stdin)["sound"])')" = none ] || fail "sound without being asked"
+sleep 0.5; key -k Return; is "it counts down" "s['step']=='count'" film; sleep 0.5; "$desk" shot "$out/count.png"
+key -k Escape; is "Escape cancels it" "s['step']=='' and not s['on']" film; [ -z "$(ls -A "$h/Videos" 2>/dev/null | grep -v '^Recording .*mp4$')" ] || fail "a recording was begun"
+films() { ls "$h/Videos" 2>/dev/null | grep -c '^Recording.*\.mp4$' || true; }
+had=$(films); sleep 1; "$desk" shot "$out/plain.png"
+key -M logo -k Print -m logo; is "asked again" "s['asking']" film; sleep 0.4; key -k Return
+is "it runs" "s['on'] and s['since']>0" film; filming || fail "the check does not see the recorder"; began=$(date +%s%3N); sleep 2.2
+"$desk" shot "$out/runs.png"
+key -M logo -k Print -m logo; ended=$(date +%s%3N)
+is "Super Print stops it" "not s['on'] and s['step']==''" film
+[ "$(films)" = $((had + 1)) ] || fail "no film was saved"
+newest=$(ls -t "$h/Videos/"Recording*.mp4 | head -1)
+probe() { ffprobe -v error -select_streams v -show_entries "$1" -of csv=p=0 "$newest"; }
+[ "$(probe stream=width,height,codec_name)" = h264,1600,1000 ] || fail "it is $(probe stream=width,height,codec_name)"
+python3 -c 'import sys; d,b,e=map(float,sys.argv[1:]); print("    the film is %.2f s, it ran for %.2f s" % (d,(e-b)/1000)); sys.exit(abs(d-(e-b)/1000)>0.9 or d<2)' "$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$newest")" "$began" "$ended" || fail "its length is wrong"
+ffmpeg -nostdin -v error -i "$newest" -f rawvideo - 2>"$out/decode.log" >/dev/null; [ ! -s "$out/decode.log" ] || fail "it cannot be played: $(head -3 "$out/decode.log")"
+ffmpeg -nostdin -v error -y -i "$newest" -frames:v 1 "$out/first.png"; echo "    first picture of the film: $out/first.png"
+# The dimming, the countdown and its ring have to be gone before the first frame.
+off=$(magick compare -metric RMSE "$out/plain.png" "$out/first.png" null: 2>&1 | sed 's/.*(\(.*\))/\1/' || true)
+python3 -c 'import sys; print("    it differs from the plain screen by", sys.argv[1]); sys.exit(float(sys.argv[1]) > 0.03)' "$off" || fail "the countdown is still in the film"
+is "it comes to the shelf with its picture" "s['items'][0]['kind']=='recording' and s['items'][0]['picture']" state
+for _ in $(seq 40); do [[ $(ipc island notices) == *Recorder:1* ]] && break; sleep 0.1; done; [[ $(ipc island notices) == *Recorder:1* ]] || fail "no notice of the recording"
+sleep 0.5; "$desk" shot "$out/notice.png"
+"$desk" say dismiss
+echo "ok: a recording is asked for, cancelled, counted down, as long as it ran, and on the shelf"
+
+# A part of the screen, chosen by keys, with an odd width.
+key -M logo -k Print -m logo; sleep 0.8; key -k 3; key -k Return
+is "a part is chosen first" "s['step']=='choose'" film; sleep 0.4
+key -k Right -k Down; key -M ctrl -M shift -k Right -m shift -m ctrl
+is "the arrows move it, with Shift they size it" "s['area']==[330,210,961,600]" film
+"$desk" shot "$out/choose.png"; key -k Return; is "then it counts down" "s['step']=='count'" film; key -k Return
+is "Enter skips the countdown" "s['on']" film; sleep 1.5; "$desk" shot "$out/edge.png"
+key -M logo -k Print -m logo; is "and it stops" "s['step']==''" film
+newest=$(ls -t "$h/Videos/"Recording*.mp4 | head -1); [ "$(probe stream=width,height)" = 960,600 ] || fail "the part is $(probe stream=width,height)"
+"$desk" say dismiss
+# The island ends during a recording: the film is kept, and no recorder stays behind.
+had=$(films); key -M logo -k Print -m logo; sleep 0.8; key -k 1; key -k Return -k Return; sleep 0.5; key -k Return
+is "a third one runs" "s['on']" film; sleep 1.5
+# Kills its keeper, which would otherwise start another island.
+kill "$(cat "$dir/run/island/keeper")"; for _ in $(seq 60); do [ "$(films)" = $((had + 1)) ] && ! filming && break; sleep 0.1; done
+[ "$(films)" = $((had + 1)) ] || { echo "FAILED: the film was lost with the island: $(ls -A "$h/Videos")"; exit 1; }
+[ -z "$(ls -A "$h/Videos" | grep '^\.recording')" ] && ! filming || { echo "FAILED: left over: $(ls -A "$h/Videos"; pgrep -af wf-recorder)"; exit 1; }
+newest=$(ls -t "$h/Videos/"Recording*.mp4 | head -1); ffmpeg -nostdin -v error -i "$newest" -f rawvideo - 2>"$out/decode.log" >/dev/null; [ ! -s "$out/decode.log" ] || { echo "FAILED: that film cannot be played"; exit 1; }
+echo "ok: a part with an odd width is recorded, and a film survives the end of the island"
+fi
+if grep -Ei 'binding loop|TypeError|ReferenceError|failed to load|Unable to assign|is not a type|WARN.*(shelf|Kept|Recorder|Shot)' "$dir/island.log"; then echo "FAILED: errors in island.log"; exit 1; fi
+echo "ok: no error in the log"

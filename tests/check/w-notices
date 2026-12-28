@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# Notices by keys: opened, answered, read, put away and taken back, and what their programs are told.
+#
+# bus.py sends them, and logs what the island tells the programs. LOOK="dark light" makes
+# pictures instead of checking, at SIZE; the icons come from the programs in .tools.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+size=${SIZE:-1600x1000}
+rm -rf "$out"; mkdir -p "$out"
+if [ -z "${LOOK:-}" ]; then
+  node --input-type=module - "$repo/quickshell/.config/quickshell/island/notices/said.mjs" <<'JS'
+import assert from "node:assert/strict";
+const S = await import("file://" + encodeURI(process.argv[2]));
+const at = (d, h, m = 0) => new Date(2026, 11, d, h, m).getTime(), now = at(23, 15);
+for (const [t, say] of [[now - 20000, "just now"], [now - 70000, "a minute ago"], [now - 120000, "2 minutes ago"], [at(23, 13, 50), "an hour ago"], [at(23, 9), "6 hours ago"], [at(22, 23), "yesterday"], [at(19, 9), "on Saturday"], [at(4, 9), "on 4 December"], [new Date(2025, 5, 1).getTime(), "on 1 June 2025"]]) assert.equal(S.ago(t, now), say);
+assert.equal(S.ago(at(22, 23, 40), at(23, 0, 30)), "50 minutes ago");
+assert.equal(S.tidy('Hi <b>you &amp; me</b> <a href="x">here</a> 1 < 2 & 3\n\nnew <img src="q"/>line'), "Hi <b>you &amp; me</b> here 1 &lt; 2 &amp; 3<br/>new line");
+const text = "Hi <b>dear reader, of</b> foo<i>bar</i> &amp; 今日", p = S.places(text, true), cuts = p.ends.map((_, i) => S.cut(p, i + 1, true));
+assert.deepEqual(cuts.slice(0, 5), ["Hi…", "Hi <b>dear…</b>", "Hi <b>dear reader…</b>", "Hi <b>dear reader, of…</b>", "Hi <b>dear reader, of</b> foo<i>bar…</i>"]);
+assert.ok(cuts.includes("Hi <b>dear reader, of</b> foo<i>bar</i> &amp; 今…") && cuts.includes("Hi <b>dear reader, of</b> foo<i>bar</i> &amp;…"));
+assert.equal(S.uri("/a b/#1.png"), "file:///a%20b/%231.png"); assert.equal(S.uri("image://icon/mail"), ""); assert.equal(S.uri("image://icon//a/b.png"), "file:///a/b.png"); assert.equal(S.tidy("/a/b c/shot 1.png"), "shot 1.png"); assert.equal(S.tidy("and/or this"), "and/or this"); assert.equal(S.icon("image://icon/mail"), "mail");
+assert.ok(S.patience("a", "", false) === 5000 && S.patience("a", "b".repeat(400), false) > 9000 && S.patience("a", "", true) === 2500);
+JS
+  ok "times in words, and texts cut between words"
+fi
+
+share=$out/share/icons/hicolor; mkdir -p "$share"
+printf '[Icon Theme]\nName=hicolor\nComment=for the check\nDirectories=48x48/apps,128x128/apps\n\n[48x48/apps]\nSize=48\nType=Fixed\n\n[128x128/apps]\nSize=128\nType=Scalable\nMinSize=16\nMaxSize=256\n' >"$share/index.theme"
+for s in 48x48 128x128; do mkdir -p "$share/$s"; cp -rL "$here/.tools/share/icons/hicolor/$s/apps" "$share/$s/"; chmod -R u+w "$share/$s"; done
+magick "$repo/wallpapers/wallpapers/ukiyo-light/susuki.png" -resize 900x "$out/wide.png"
+magick "$repo/wallpapers/wallpapers/ukiyo/yoake.png" -resize 300x300^ -gravity center -extent 300x300 "$out/face.png"
+echo "no picture" >"$out/broken.png"
+# '[{"app": …}, …]' sends these and prints the id of each. listen prints every signal to the programs, one a line.
+cat >"$out/bus.py" <<'PY'
+import dbus, json, sys
+if sys.argv[1] == 'listen':
+    from dbus.mainloop.glib import DBusGMainLoop
+    from gi.repository import GLib
+    DBusGMainLoop(set_as_default=True)
+    def heard(*a, member=None): print(member, *a, flush=True)
+    dbus.SessionBus().add_signal_receiver(heard, dbus_interface='org.freedesktop.Notifications', member_keyword='member')
+    print('listening', flush=True); GLib.MainLoop().run()
+bus = dbus.Interface(dbus.SessionBus().get_object('org.freedesktop.Notifications', '/org/freedesktop/Notifications'), 'org.freedesktop.Notifications')
+for m in json.loads(sys.argv[1]):
+    if 'close' in m: bus.CloseNotification(dbus.UInt32(m['close'])); continue
+    h = {k: v if isinstance(v, str) else dbus.Int32(v) for k, v in m.get('hints', {}).items()}
+    if 'urgency' in m: h['urgency'] = dbus.Byte(m['urgency'])
+    print(int(bus.Notify(m['app'], dbus.UInt32(m.get('id', 0)), m.get('icon', ''), m['title'], m.get('body', ''), dbus.Array(m.get('actions', []), signature='s'), dbus.Dictionary(h, signature='sv'), m.get('for', -1))))
+PY
+export DESK_ENV="ISLAND_LIVING_HOUR=12 TZ=Europe/Berlin XDG_DATA_DIRS=$out/share:$here/.tools/share"
+trap '"$desk" stop' EXIT
+"$desk" start "$size" >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+send() { "$desk" run desk-python "$out/bus.py" "$1"; }
+"$desk" run desk-python "$out/bus.py" listen >"$out/heard" 2>&1 &
+wait_ grep -q listening "$out/heard" || fail "the bus cannot be heard"
+heard() { wait_ grep -qE "$1" "$out/heard" || fail "no program was told '$1': $(tail -5 "$out/heard")"; }
+unheard() { ! grep -qE "$1" "$out/heard" || fail "a program was told '$1' already"; }
+have() { answers "$1" notices; }
+notices() { wait_ have "$1" || fail "not '$1' but '$(ask notices)'"; }
+nothing_hangs() { [ "$(timeout 10 "$desk" run qs ipc -c island call activities state | python3 -c 'import json,sys; print(json.load(sys.stdin)["hangs"])')" = "${1:-}" ]; }
+
+many='[
+ {"app": "System", "title": "Battery low", "body": "10% left. Plug in soon.", "urgency": 2, "icon": "battery-caution"},
+ {"app": "Calendar", "title": "Dinner with Ana", "body": "In ten minutes, at Luigi’s", "actions": ["later", "In 5 minutes"]},
+ {"app": "Files", "title": "Copying photos", "body": "1204 of 1880, about 3 minutes left", "hints": {"value": 64}},
+ {"app": "firefox", "title": "Download finished", "body": "report-2026.pdf is in Downloads", "actions": ["default", "Open", "folder", "Show the folder"], "hints": {"desktop-entry": "firefox"}},
+ {"app": "Mail", "title": "Notes from the meeting on the new conservatory, the garden and everything else", "body": "Hello all,\n\nhere are <b>the notes</b> from today. We agreed that the hedge stays until the spring, that the roof is to be looked at before the first snow falls, and that somebody has to ask the neighbours about the wall between the two gardens before anybody starts to dig there.", "actions": ["archive", "Archive", "answer", "Mark as read"]},
+ {"app": "Mail", "title": "Your parcel is on its way", "body": "It arrives tomorrow between 10 and 12."},
+ {"app": "Screenshot", "title": "Screenshot saved", "body": "'"$out"'/wide.png", "icon": "'"$out"'/wide.png"},
+ {"app": "Signal", "title": "Tom", "body": "Sent a photo", "hints": {"image-path": "'"$out"'/wide.png"}, "actions": ["inline-reply", "Reply"]},
+ {"app": "Signal", "title": "Sam", "body": "Did you see the moon?", "hints": {"image-path": "'"$out"'/broken.png"}, "actions": ["inline-reply", "Reply"]},
+ {"app": "Signal", "title": "Ana", "body": "Are we still on for dinner tonight? I can bring the dessert.", "hints": {"image-path": "'"$out"'/face.png"}, "actions": ["inline-reply", "Reply", "read", "Mark as read"]}
+]'
+
+# Many programs: some without a text, one without a name, and an address longer than any line.
+crowd=$(python3 -c 'import json; print(json.dumps([{"app": a, "title": t, "body": b} for a, t, b in [("btop", "Processor busy", ""), ("nvim", "Written", "Bar.qml"), ("notify-send", "Done", "The backup has come to its end."), ("Thunderbird", "Four new letters", ""), ("Discord", "general", "Somebody wrote 14 messages"), ("Backup of the old laptop in the cellar", "Finished", "0 errors"), ("watari", "On the way", "to Hyprland"), ("Clock", "Tea", "3 minutes are over"), ("ニュース", "今日の天気は晴れ、山沿いでは夕方から雪になるところもあるでしょう、お出かけの際はお気をつけください", "東京地方は北の風が強く、日中の最高気温は八度の見込みです。夜は冷え込みが厳しくなり、路面の凍結に注意が必要です。" * 2), ("com.mitchellh.ghostty", "make finished", "https://example.org/" + "a-very-long-address-without-any-space-in-it/" * 5), ("", "No name at all", "1 < 2 && 3 > 2, <u>underlined</u>")]]))')
+
+if [ -n "${LOOK:-}" ]; then
+  want() { [ -z "${ONLY:-}" ] || [[ " $ONLY " == *" $1 "* ]]; }
+  hangs() { for _ in $(seq 30); do nothing_hangs && return; "$desk" say dismiss; sleep 0.15; done; }
+  for t in $LOOK; do
+    theme "$t"
+    one() { want "$1" || return 0; hangs; send "$2" >/dev/null; sleep 1; rest; shot "$1"; }
+    one drop '[{"app": "Signal", "title": "Ana", "body": "Are we still on for dinner tonight? I can bring the dessert.", "hints": {"image-path": "'"$out"'/face.png"}, "actions": ["inline-reply", "Reply", "read", "Mark as read"], "for": 60000}]'
+    one drop-plain '[{"app": "firefox", "title": "Download finished", "body": "report-2026.pdf is in Downloads", "for": 60000}, {"app": "Mail", "title": "x"}, {"app": "Mail", "title": "y"}]'
+    one drop-long '[{"app": "Mail", "title": "Notes from the meeting on the new conservatory, the garden and everything else there was", "body": "Hello all, here are <b>the notes</b> from today. We agreed that the hedge stays until the spring, that the roof is to be looked at before the first snow falls, and that somebody has to ask the neighbours about the wall between the two gardens before anybody starts to dig there.", "for": 60000}]'
+    one drop-progress '[{"app": "Files", "title": "Copying photos", "body": "1204 of 1880, about 3 minutes left", "hints": {"value": 64}, "for": 60000}]'
+    one drop-urgent '[{"app": "System", "title": "Battery low", "body": "10% left. Plug in soon.", "urgency": 2, "actions": ["save", "Save power"]}]'
+    one drop-urgent-more '[{"app": "Mail", "title": "x"}, {"app": "lock", "title": "The screen cannot be locked", "body": "There is no password to open it with.", "urgency": 2}]'
+    hangs
+    ask open notifications; shown notifications; key -M ctrl -k Delete -k Delete -m ctrl; sleep 1.5
+    want empty && shot empty
+    key -k d; sleep 0.8; want quiet && shot quiet; key -k d
+    send "$many" >/dev/null; sleep 1.2
+    key -k Home; want full && shot full
+    # The control centre while notices wait.
+    if want control; then ask open control; sleep 1.2; shot control; ask open notifications; shown notifications; fi
+    key -k Right -k Down; sleep 0.8; want open && shot open
+    key -k Up; key -k r; sleep 0.5; want reply && shot reply; key -k Escape
+    key -k Left -k Down; key -k space; sleep 0.8; want picture && shot picture; key -k Down -k Right -k Down -k space; sleep 0.8; want read && shot read; key -k Left -k Left
+    key -k Delete; sleep 0.8; want undo && shot undo
+    key -k End; sleep 0.8; want end && shot end
+    if want few; then key -M ctrl -k Delete -k Delete -m ctrl; sleep 6.5; send '[{"app": "firefox", "title": "Download finished", "body": "report-2026.pdf is in Downloads"}, {"app": "Mail", "title": "A letter", "body": "It is raining here."}]' >/dev/null; sleep 1.5; shot few; fi
+    if want crowd; then key -M ctrl -k Delete -k Delete -m ctrl; sleep 0.8; send "$crowd" >/dev/null; sleep 1; key -k Home; sleep 0.6; shot crowd; key -k Down -k Right; key -M ctrl -k Delete -m ctrl; sleep 0.6; shot crowd-armed; key -M ctrl -k Delete -m ctrl; sleep 0.4; fi
+    ask close; sleep 0.6
+  done
+  clean; exit 0
+fi
+
+# --- As they arrive: one goes by itself, an urgent one stays, and new progress does not show it again.
+send '[{"app": "Files", "title": "Copying", "hints": {"value": 10}, "for": 900}]' >"$out/id"
+wait_ nothing_hangs notice || fail "a notice does not show itself"
+wait_ nothing_hangs || fail "it does not go by itself"
+notices "Files:1"
+send '[{"app": "Files", "title": "Copying", "id": '"$(cat "$out/id")"', "hints": {"value": 80}}]' >/dev/null; sleep 0.4
+nothing_hangs || fail "each step of the progress shows the notice again"
+send '[{"app": "Files", "title": "Copied", "id": '"$(cat "$out/id")"', "for": 900}]' >/dev/null
+wait_ nothing_hangs notice || fail "the same notice with a new title does not show itself"
+wait_ nothing_hangs || fail "it stays"
+notices "Files:1"
+send '[{"app": "System", "title": "Battery low", "urgency": 2, "for": 500}]' >/dev/null; sleep 1.6
+nothing_hangs notice || fail "an urgent one went by itself"
+"$desk" say dismiss; wait_ nothing_hangs || fail "Super+N does not put it away"
+heard "NotificationClosed [0-9]+ 2"; notices "Files:1"
+ok "a notice goes by itself, an urgent one stays until it is put away, progress does not nag"
+
+# --- The list: by program, the newest first.
+: >"$out/heard"
+send "$many" >"$out/ids"
+ask open notifications; shown notifications
+notices "Signal:3 Screenshot:1 Mail:2 firefox:1 Files:2 Calendar:1 System:1"
+says "s['count']==11 and s['rows']==7 and s['chosen']=='Ana' and not s['open'] and not s['calm']"
+key -k Right; says "s['open']==['Signal'] and s['rows']==9"
+key -k Down; says "s['chosen']==s['light']=='Sam' and s['still']"
+rest; says "all(b[0]>=a[0]+a[1]-1 for a,b in zip(s['places'], s['places'][1:]))"
+key -k Left; says "not s['open'] and s['chosen']==s['light']=='Ana' and s['still'] and s['rows']==7"
+ok "by program, newest first; a stack opens and closes, and nothing overlaps"
+
+# --- Answered.
+key -k r; says "s['writing']"; key "Yes, at eight"; key -k Escape; says "not s['writing']"
+shown notifications; key -k r; says "s['writing']"; key "Yes, at eight"; key -k Return
+heard "NotificationReplied $(tail -1 "$out/ids") Yes, at eight"
+says "not s['writing'] and s['told']=='Sent to Ana' and s['chosen']=='Sam'"
+notices "Signal:2 Screenshot:1 Mail:2 firefox:1 Files:2 Calendar:1 System:1"
+ok "R answers, Escape first leaves the line, and then the program's next notice is chosen"
+
+# --- Read in full, and its buttons by number.
+key -k Down -k Down; says "s['chosen'].startswith('Your parcel') or s['chosen'].startswith('Notes')"
+key -k Right -k Down; says "s['chosen'].startswith('Notes') and s['open']==['Mail']"; rest
+low=$(ask stream | python3 -c 'import json,sys; s=json.load(sys.stdin)["says"]; print(s["places"][3][1])')
+key -k space; says "s['whole'] and s['places'][3][1]>$low+30"
+key -k Escape; says "not s['whole'] and s['places'][3][1]==$low"; shown notifications
+key -k 1; heard "ActionInvoked $(sed -n 5p "$out/ids") archive"
+notices "Signal:2 Screenshot:1 Mail:1 firefox:1 Files:2 Calendar:1 System:1"; shown notifications
+ok "Space shows the whole text and folds it again, a number presses that button"
+
+# --- Away, and back: the program is told only when it can no longer be taken back.
+key -k Home; says "s['chosen']=='Sam'"; id=$(sed -n 9p "$out/ids")
+key -k Delete; notices "Signal:1 Screenshot:1 Mail:1 firefox:1 Files:2 Calendar:1 System:1"
+says "s['chosen']=='Tom' and s['undo']=='Signal put away'"; unheard "NotificationClosed $id "
+key -k u; notices "Signal:2 Screenshot:1 Mail:1 firefox:1 Files:2 Calendar:1 System:1"; says "s['chosen']==s['light']=='Sam' and s['still'] and not s['undo']"
+key -M shift -k Delete -m shift; notices "Screenshot:1 Mail:1 firefox:1 Files:2 Calendar:1 System:1"; says "s['undo']=='2 from Signal put away'"
+key -k Delete; notices "Mail:1 firefox:1 Files:2 Calendar:1 System:1"
+key -k u; key -k u; notices "Signal:2 Screenshot:1 Mail:1 firefox:1 Files:2 Calendar:1 System:1"
+key -k Home; key -k Delete; notices "Signal:1 Screenshot:1 Mail:1 firefox:1 Files:2 Calendar:1 System:1"
+for _ in $(seq 90); do grep -q "NotificationClosed $id 2" "$out/heard" && break; sleep 0.1; done; heard "NotificationClosed $id 2"
+says "not s['undo']"
+ok "Delete for one, Shift Delete for a program, U takes back, step by step"
+
+# --- Do not disturb: they wait, urgent ones come.
+key -k d; says "s['quiet']"; key -k minus; says "s['hushed'].endswith(' 07:00')"; key -k plus; says "s['quiet'] and not s['hushed']"; key -k Escape; opened ""
+wait_ nothing_hangs notice || fail "the urgent one is gone, though it was not put away"; "$desk" say dismiss; wait_ nothing_hangs || fail "it stays"
+send '[{"app": "Mail", "title": "Quietly"}]' >/dev/null; sleep 0.8; nothing_hangs || fail "it shows itself in spite of Do not disturb"
+send '[{"app": "System", "title": "Very low", "urgency": 2}]' >/dev/null; wait_ nothing_hangs notice || fail "an urgent one does not come through"
+"$desk" say dismiss; ask open notifications; shown notifications; says "s['chosen']=='Quietly'"
+key -k d; says "not s['quiet']"
+ok "with D for Do not disturb they wait in the list, and urgent ones come through"
+
+# --- Enter: what the program offers.
+key -k Home; for _ in $(seq 12); do _says "s['chosen']=='Download finished'" && break; key -k Down; sleep 0.1; done
+says "s['chosen']=='Download finished'"; key -k Return
+heard "ActionInvoked $(sed -n 4p "$out/ids") default"; opened ""
+notices "Mail:2 Signal:1 Screenshot:1 Files:2 Calendar:1"
+# A notice of the island itself opens its widget.
+ask open notifications; shown notifications; for _ in $(seq 12); do _says "s['chosen']=='Dinner with Ana'" && break; key -k Down; sleep 0.1; done
+key -k Return; shown calendar
+ok "Enter opens it, and a notice of the island itself opens its widget"
+
+# --- All of them: at the second press, and they can be taken back.
+ask open notifications; shown notifications
+key -M ctrl -k Delete -m ctrl; says "s['armed'] and s['count']==7"; key -k Escape; says "not s['armed']"; shown notifications
+key -M ctrl -k Delete -k Delete -m ctrl; notices ""; says "s['calm'] and s['undo']"
+key -k u; wait_ _says "s['count']==7 and not s['calm']" || fail "all of them do not come back: $(ask stream)"
+key -M ctrl -k Delete -k Delete -m ctrl; notices ""; rest
+sleep 1; [ "$(ask moving)" = 0 ] || fail "something moves although there are no notices"
+key -k Escape; opened ""
+heard "NotificationClosed $(tail -2 "$out/ids" | head -1 | xargs -I{} expr {} - 1) 2"
+ok "all put away at the second press, taken back, and nothing moves in the empty list"
+# One that comes while the list is open leaves the keys where they are, also once it has gone.
+ask open notifications; shown notifications; send '[{"app": "Mail", "title": "A letter"}]' >/dev/null; notices "Mail:1"
+key -k d; says "s['quiet']"; key -k d; says "not s['quiet']"; key -k Delete; notices ""
+key -k d; says "s['quiet']"; key -k d; says "not s['quiet']"; key -k u; notices "Mail:1"
+key -M ctrl -k Delete -k Delete -m ctrl; notices ""; key -k Escape; opened ""
+ok "the keys stay with the list when a notice comes into it and goes again"
+
+# Opened as soon as one has come, the keys are on that one, and not on the one that was the first before it.
+# The list has to be made ahead by then, and to have heard of the old one: made as it is opened, it knows them all.
+send '[{"app": "Mail", "title": "An old letter", "for": 900}]' >/dev/null; wait_ nothing_hangs notice; wait_ nothing_hangs; made; sleep 1
+send '[{"app": "Chat", "title": "Just now"}]' >/dev/null; ask open notifications; shown notifications; says "s['chosen']=='Just now' and s['count']==2"
+key -M ctrl -k Delete -k Delete -m ctrl; notices ""; key -k Escape; opened ""
+ok "the list opened right after a notice came begins with that one"
+
+# --- By the pointer: Reply on a notice that hangs opens the list with its line ready.
+W=${size%x*} H=${size#*x}
+vin() { echo "$*" >"$dir/kin"; }
+to() { vin "m $1 $2 $W $H"; sleep 0.05; }
+press() { to "$1" "$2"; sleep 0.15; vin "b 272 1"; sleep 0.05; vin "b 272 0"; }
+spot() { ask stream | python3 -c 'import json,sys; s=json.load(sys.stdin)["says"]; print(*eval(sys.argv[1]))' "$1"; }
+mia='{"app": "Signal", "title": "Mia", "body": "Hello?", "actions": ["inline-reply", "Reply"], "for": 15000}'
+id=$(send "[$mia]"); wait_ nothing_hangs notice || fail "Mia does not show herself"; rest
+press $((W / 2 - 111)) 145; shown notifications; says "s['chosen']=='Mia' and s['writing']"
+key "Hello!"; key -k Return; heard "NotificationReplied $id Hello!"; notices ""
+key -k Escape; opened ""; to 5 $((H - 5))
+# In the list: a click on the number of a stack opens it, and a swipe puts one away.
+send "[$mia, {\"app\": \"Signal\", \"title\": \"Leo\"}, {\"app\": \"Mail\", \"title\": \"A letter\"}]" >/dev/null
+ask open notifications; shown notifications; notices "Mail:1 Signal:2"; rest
+read -r x y <<<"$(spot "[round(s['at'][0]+460*s['at'][2]), round(s['at'][1]+(s['places'][1][0]+20)*s['at'][2])]")"; press "$x" "$y"; says "s['open']==['Signal'] and s['rows']==3"; rest
+read -r x y <<<"$(spot "[round(s['at'][0]+200*s['at'][2]), round(s['at'][1]+30*s['at'][2])]")"; to "$x" "$y"; vin "b 272 1"; for i in 3 6 9 12 15 20 40 80 120 160 200 230; do to $((x + i)) "$y"; done; vin "b 272 0"
+notices "Signal:2"; says "s['undo']=='Mail put away'"; key -k u; notices "Mail:1 Signal:2"
+key -M ctrl -k Delete -k Delete -m ctrl; notices ""; key -k Escape; opened ""
+ok "by the pointer: Reply on a notice that hangs, a stack opened, one swiped away"
+
+# --- A notice that its program takes back while it is read.
+id=$(send '[{"app": "Mail", "title": "A letter", "body": "'"$(printf 'Hello, are you there? %.0s' {1..12})"'"}]')
+ask open notifications; shown notifications; says "s['chosen']=='A letter'"; key -k space; says "s['whole']"
+send '[{"close": '"$id"'}]' >/dev/null; notices ""; says "s['count']==0 and s['chosen']=='' and s['calm']"
+key -k Escape; opened ""
+clean
+ok "a notice that its program takes back goes; no error in the log"

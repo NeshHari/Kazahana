@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Runs every case of `faults` on every card you name and makes a table of the results. This takes
+# hours; you can stop it at any time and it goes on where it was.
+#
+#   minato/hardware/matrix run SECONDS CARD[:RELEASE]...   starts cases until that many seconds have passed
+#   minato/hardware/matrix table CARD[:RELEASE]...         the results so far, as Markdown
+#   minato/hardware/matrix left CARD[:RELEASE]...          how many cases are left
+#   minato/hardware/matrix again CARD CASE                 forgets that result, so that `run` does it again
+#
+# RESULTS=DIR: where the results go, one file for each card and case. JOBS=2 at once. CASES="a b": only these.
+set -u
+here=$(cd "$(dirname "$0")" && pwd); results=${RESULTS:-${TRY_DIR:-/tmp/minato-try}/results}; mkdir -p "$results"
+cases=${CASES:-$(grep -v '^ *#' "$here/faults" | grep -oE '(^|; )case_[a-z0-9_]+\(\)' | sed -E 's/.*case_(.*)\(\)/\1/')}
+file() { echo "$results/$(tr ':,=' ___ <<<"$1")-$2"; }
+left() { local c k; for k in "$@"; do for c in $cases; do [ -s "$(file "$k" "$c")" ] || echo "$k $c"; done; done; }
+what=${1:-}; shift || true
+case $what in
+run) end=$((SECONDS + $1)); shift
+  one() { r=$("$here/faults" one "$1" "$2" 2>&1); printf '%s\n' "$r" >"$3"; printf '%s\n' "$r"; }
+  export -f one; export here
+  while read -r k c; do
+    [ $SECONDS -lt $end ] || break
+    while [ "$(jobs -rp | wc -l)" -ge "${JOBS:-2}" ]; do wait -n; done
+    one "$k" "$c" "$(file "$k" "$c")" </dev/null &
+  done < <(left "$@"); wait ;;
+left) left "$@" | wc -l ;;
+again) rm -f "$(file "$1" "$2")" ;;
+table) printf '| Case |'; printf ' %s |' "$@"; echo; printf '| --- |'; printf ' --- |%.0s' "$@"; echo
+  # the cases that passed on every card share one line
+  same=; for c in $cases; do row=; for k in "$@"; do f=$(file "$k" "$c")
+    if [ ! -s "$f" ]; then row+=' not tried |'; elif grep -q '^NOT ok' "$f"; then row+=' **fails** |'; elif grep -q '^not for it' "$f"; then row+=' one connector |'; elif grep -q '^not tried' "$f"; then row+=' – |'; else row+=' passed |'; fi; done
+    if [ -z "${row// passed |/}" ]; then same+="${same:+, }$c"; all=$row; else echo "| $c |$row"; fi; done
+  [ -z "$same" ] || echo "| $same |$all" ;;
+*) sed -n '2,10p' "$0"; exit 2 ;;
+esac

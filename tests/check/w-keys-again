@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# A panel that opens right after another one closed gets the keys.
+#
+# Qt can lose the keyboard when it is given up and asked for again at once: it
+# compares the new focus with the current one while the change before is still in
+# its queue (QWaylandDisplay::handleWaylandSync, seen in Qt 6.12.1). Then the open
+# panel gets no keys, not even Escape. This provokes that 64 times on the headless
+# desktop, with the lines by which Bar.qml asks for the keyboard: it may never be
+# lost. The same is counted for a window that simply sets keyboardFocus. Once that
+# count stays 0, Qt is fixed and Bar.qml can be as simple.
+#
+#   tests/check/w-keys-again          about a minute
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+desk=$here/desk
+tools=$(readlink -f "${CHECK_TOOLS:-$here/.tools}")
+out=${CHECK_OUT:-$(mktemp -d)}
+bar=$repo/quickshell/.config/quickshell/island/Bar.qml
+# The lines about the keyboard: everything between the namespace and the colour.
+awk '/^\tcolor:/ { if (on) exit } on { print } /^\tWlrLayershell.namespace: "island"$/ { on = 1 }' "$bar" >"$out/held"
+echo '		WlrLayershell.keyboardFocus: open ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None' >"$out/plain"
+grep -q 'keyboardFocus:' "$out/held" || { echo "FAILED: the lines about the keyboard are not between namespace and color in Bar.qml"; exit 1; }
+# Stand-ins: the screen never locks,
+printf 'pragma Singleton\nimport Quickshell\nSingleton { readonly property bool away: false }\n' >"$out/Idle.qml"
+# and no key makes a sound.
+printf 'pragma Singleton\nimport Quickshell\nSingleton { function listen(on) {} }\n' >"$out/Sounds.qml"
+"$desk" start 1600x1000 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+trap '"$desk" stop' EXIT
+lost() { # held or plain: how many of 64
+  sed -e "/^@KEYBOARD@/{r $out/$1" -e 'd}' "$here/w-keys-again.qml" >"$out/$1.qml"
+  "$desk" run env LD_LIBRARY_PATH="$tools/lib" __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+    timeout 60 qs -p "$out/$1.qml" --no-color >"$out/$1.log" 2>&1
+  sed -n 's/.*KEYS done \([0-9]*\) of.*/\1/p' "$out/$1.log"
+}
+plain=$(lost plain) held=$(lost held)
+! grep 'ReferenceError\|TypeError' "$out/held.log" || { echo "FAILED: the lines about the keyboard in Bar.qml need something this window does not have"; exit 1; }
+[ -n "$plain" ] && [ -n "$held" ] || { echo "FAILED: the test window did not finish"; tail -n 5 "$out/plain.log" "$out/held.log"; exit 1; }
+echo "measured: of 64 openings each, $plain without keys when simply asked for, $held as the island asks"
+[ "$held" = 0 ] && echo "ok: a panel opened right after another gets the keys, 64 times" || { echo "FAILED: $held of 64 openings got no keys"; exit 1; }

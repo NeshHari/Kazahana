@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Not a test: a dragged window released in slow motion, one contact sheet per theme.
+#
+#   tests/check/bubble ukiyo dark             bubble-THEME.jpg, one row each: released gently, thrown, Escape
+#   ONLY=thrown tests/check/bubble ukiyo      only that one
+#   SPEED=0.03 …                              slower, so more pictures to choose from
+#   PLAIN=1 …                                 windows of one plain colour, and bubble.py's ripple measurements for each
+#   CARRY=1 …                                 instead: carried about with a quick turn, a sudden stop and a shake
+#   FRAMES=12 …                               no pictures: this many releases at full speed, and how even the frames were
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"; . "$here/bubble.sh"
+keep=$out
+for t in "$@"; do
+  # begin empties $out, so each theme gets its own.
+  out=$keep/$t; DESK_ENV="ISLAND_TRACE=1" begin ${wide}x$high
+  "$desk" say living; theme "$t"
+  read -r base text other yellow green < <(python3 -c 'import sys,tomllib; c=tomllib.load(open(sys.argv[1],"rb"))["colours"]; print(*(c[k] for k in ("base", "text", "surface0", "yellow", "green")))' "$repo/themes/$t.toml")
+  if [ -n "${PLAIN:-}" ]; then tiles none "three=$yellow" "two=$green" "one=$other"
+  else tiles "$text" "three=$base" "two=$base" "one=$other"; fi
+  if [ -n "${FRAMES:-}" ]; then
+    for i in $(seq "$FRAMES"); do
+      grab; echo start >>"$out/frames.clock"; n=$(grep -ac 'trace ' "$dir/island.log"); kin "b 272 0" "s 40" "u 125"; sleep 1.6
+      grep -a 'trace ' "$dir/island.log" | tail -n +$((n + 1)) | sed 's/.*trace \([0-9]*\) .*/\1/' >>"$out/frames.clock"
+    done
+    ok "$t: $(python3 "$here/bubble.py" frames "$out"); load $(cut -d' ' -f1 /proc/loadavg)"
+    "$desk" stop; continue
+  fi
+  if [ -n "${CARRY:-}" ]; then
+    for n in turn stop shake; do carry $n "${SPEED:-0.0625}"; done
+    python3 "$here/bubble.py" carried "$out" "$keep/bubble-$t-carried.jpg" turn stop shake
+    clean; "$desk" stop; ok "$t: $keep/bubble-$t-carried.jpg"; continue
+  fi
+  names=${ONLY:-gentle thrown escape}
+  for n in $names; do grab; go "$n" "${SPEED:-0.0625}"; done
+  python3 "$here/bubble.py" sheet "$out" "$keep/bubble-$t${PLAIN:+-plain}.jpg" $names
+  [ -z "${PLAIN:-}" ] || python3 "$here/bubble.py" measure "$out" $names | sed "s/^/ok: $t: /"
+  clean; "$desk" stop
+  ok "$t: $keep/bubble-$t${PLAIN:+-plain}.jpg"
+done

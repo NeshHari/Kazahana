@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# What the living wallpapers cost a graphics card, on a Mac: the shaders in this
+# checkout, compared with those of other commits.
+#
+#   QSB=/path/to/qsb tests/dev/shader-cost/run [WIDTHxHEIGHT] [COMMIT...]
+#   ON="orb -m MACHINE" before it where qsb is in a Linux machine
+#
+# A window never shows more frames than its screen, so frames per second say
+# nothing once a scene is fast enough. This draws without a window and reads how
+# long the card was busy. It is a Mac's card: how much cheaper one version is than
+# another is roughly the same on other cards, but the milliseconds are not. Other work
+# on the card makes all numbers larger. qsb comes with Qt's shader tools.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd); repo=$here/../../..; qsb=${QSB:-qsb}
+size=2560x1440; case ${1:-} in [0-9]*x[0-9]*) size=$1; shift ;; esac
+work=$(mktemp -d "$repo/.shader-cost.XXXXXX"); trap 'rm -rf "$work"' EXIT
+take() { # FOLDER COMMIT ("" for the checkout)
+  mkdir "$work/$1"
+  for s in yoake susuki garyu nagisa; do for kind in frag vert; do
+    f=seseragi/shaders/$s.$kind.qsb to=$work/$1/$s.$([ $kind = frag ] && echo metal || echo vmetal)
+    if [ -n "$2" ]; then git -C "$repo" show "$2:$f" >"$work/one.qsb" 2>/dev/null || continue
+    elif [ -e "$repo/$f" ]; then cp "$repo/$f" "$work/one.qsb"; else continue; fi
+    ${ON:-} sh -c 'd=$(mktemp -d) && cat >"$d/in" && "$1" -x msl,12 -o "$d/out" "$d/in" >/dev/null && cat "$d/out"; rm -rf "$d"' sh "$qsb" <"$work/one.qsb" >"$to"
+  done; done
+}
+dirs=""; n=0
+for commit in "$@" ""; do n=$((n + 1)); take $n "$commit"; dirs=$dirs${dirs:+,}$work/$n; echo "$n: ${commit:-this checkout}"; done
+swiftc -O "$here/cost.swift" -o "$work/cost"
+"$work/cost" "$dirs" "${size%x*}" "${size#*x}"

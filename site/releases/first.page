@@ -1,0 +1,75 @@
+title: 0.1.0
+date: 2026-12-28
+---
+Kazahana is the successor to my XMonad Starter Kit: xmonad on Wayland with its own compositor, one Quickshell island for everything that used to be seven separate tools, and the same setup on niri and Hyprland.
+
+### Added
+
+**Parts**
+
+- **[Minato](minato):** window engine for xmonad, a Wayland compositor written in Rust. Every window with mass and momentum, blur, rounded corners, touchpad gestures.
+- **[Watari](watari):** swaps the desktop, xmonad, niri or Hyprland, without logging out, and keeps terminals running.
+- **[Onogoro](onogoro):** the island. Bar, launcher, notifications, lock screen and {count widgets} widgets.
+- **[Utakata](utakata):** notes with a math engine: money, units, dates. Drag a number and every answer follows, or set the answer.
+- **[Shabon](shabon):** engine of the living wallpapers. Every bubble holds a running one.
+- **[Shibuki](shibuki):** liquid engine. One drop recolours the desktop.
+- **[Uneri](uneri):** fluid engine for music.
+- **[Suikin](suikin):** sound engine. Every click is a drop of water, computed as you hear it.
+- **[Seseragi](seseragi):** fluid motion engine, also usable in other Qt Quick projects.
+- **[Yutori](yutori):** resource manager. Prepares panels in advance while there is memory for it, and puts the desktop first at the CPU.
+- **[Enaga](enaga):** the bird that guards the lock.
+
+**XMonad Starter Kit**
+
+- **[The kit](starter-kit)** has an edition of its own: `./setup.sh kit` installs the xmonad desktop alone, with xmonad {version xmonad}, xmonad-contrib {version xmonad-contrib} and xmonad-extras {version xmonad-extras}.
+- **[Modules](modules):** what each of them does on Wayland, and a search that takes the imports of your config.
+- **[Recipes](recipes):** {count recipes} parts to switch on with two lines.
+- **[The config, file by file](config)** replaces the chapters of the old README.
+
+**Features**
+
+- **[Widgets](widgets)** for the day, calendar, to-dos, clock, weather, music, system and more, plus support for your own.
+- **[File search, clipboard history, screenshots with annotation, screen recording](files).**
+- **[Themes](themes):** Catppuccin, Rosé Pine, Gruvbox Material and [Ukiyo](https://neshhari.github.io/ukiyo/), a palette of my own, each in dark and light, with the accents of its palette. Four mouse pointers follow the theme and the accent.
+- **[Living wallpapers](wallpapers):** four scenes in {count wallpapers} versions, which react to what you do.
+- **[A bar you arrange](onogoro#arranging-it):** drag signs to another place, tuck them away, bring them out with {M-M1-b}.
+- **[Liquids that show how full something is](seseragi#what-fills-up):** volume, battery, downloads, processor, timers and to-dos.
+- **[The song as a liquid](seseragi#the-song-in-the-bar)** in the bar, with the sound on its surface, in [the colours of its cover](uneri#colours-from-the-cover).
+- **[Soft play, pause and seek](widgets#music-and-sound)** without a click, and without touching the player's volume.
+- **[Leaving parts out](leave-out):** any widget, program or desktop but one, hidden or off the disk.
+- **[Updates](updates):** `watari update` takes signed versions only and builds next to the old one, `watari update back` returns to it.
+- **[Key bindings](keys)** for every desktop from a single file, with a separate one for your own.
+- **[Caps Lock as Hyper](keys#caps-lock):** hold it and press a letter for the browser, terminal, editor, files, notes, calendar, to-dos or music.
+- **[Command line](commands)** access to most of it. `watari doctor` diagnoses problems and prints the fix.
+
+### Changed
+
+- X11 is replaced by Wayland. X11 programs still run, but manage hooks need a review, since a window only has an app ID now.
+- The island replaces rofi, eww, polybar, dunst, greenclip, flameshot and betterlockscreen. Minato replaces picom.
+- Several bindings do something else, e.g. {M-h}, {M-l}, {M-f} and {M-S-w}.
+
+### Removed
+
+- easyeffects, cava, Thunar, lxappearance, nightTab, and the Spotify and Discord themes.
+
+**Action required:** the Starter Kit for X11 and Kazahana cannot share an account, and `git pull` on the kit's `main` would replace it with Kazahana. The old kit stays available on the branch `x11`. Refer to the [migration guide](from-x11).
+
+### Before You Install
+
+- You need Arch Linux or Arch Linux ARM, online, and a user with `sudo`. It downloads about 1.3 GB, needs about 10.6 GB, and updates the whole system.
+- Existing configs are not overwritten. The script asks whether to put them aside, an old `~/.xmonad` included, and `./setup.sh remove` puts them back.
+- The previous settings of greetd and GTK, and any xmonad binary in `~/.local/bin`, are backed up.
+- An existing display manager is kept. Select Kazahana in its session list.
+- To revert, log out and run `./setup.sh remove` on a TTY.
+
+[Installation](install)
+
+### Known Limits
+
+- Tested on eight real NVIDIA cards with Intel and AMD processors, in rented VMs. Intel and AMD graphics, a monitor plugged into one of those cards, laptops and waking from sleep are untested.
+- On x86_64 `setup.sh` has only run in VMs and a container.
+- With two GPUs, xmonad only uses one.
+- No HDR, and no tearing for games.
+- On niri, window previews are boxes with icons.
+
+[Test coverage](tested)

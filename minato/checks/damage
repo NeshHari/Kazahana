@@ -1,0 +1,52 @@
+# Nothing is drawn that did not change or cannot be seen. Counts pixels, with programs that report
+# their damage exactly.
+. "$MINATO_HERE/checks/common"
+export XCURSOR_PATH=$MINATO_HERE/.tools/share/icons XCURSOR_THEME=catppuccin-mocha-dark-cursors
+"$try" start 1920x1080
+patch() { local n; n=$(there); run python3 "$MINATO_HERE/checks/patch.py" "$@" & until_ more "$n"; sleep 1; }
+there() { ask windows | grep -c '^window ' || true; }
+more() { [ "$(there)" -gt "$1" ]; }
+# COMMAND: how many frames it took, and the pixels drawn and blurred in each
+cost() { ask stats >/dev/null; "$@"; sleep 0.3; ask stats | sed -E 's/^stats: frames ([0-9]+) .*\| pixels ([0-9]+).*of ([0-9]+) pixels.*/\1 \2 \3/' | awk '{ n = $1 ? $1 : 1; print $1, int($2 / n), int($3 / n) }'; }
+# WHAT PIXELS MOST: PIXELS may be MOST at most
+under() { is "$1: $2 pixels a frame, not over $3" "$([ "$2" -le "$3" ] && echo yes)" yes; }
+patch one board 0; patch two board 0
+points() { local n; for n in $(seq 40); do o pointer $((300 + n * 20)) $((300 + n * 3)); sleep 0.03; done; }
+points; read -r n drawn blurred < <(cost points)
+under "a pointer that moves" "$drawn" 4000
+is "in many frames" "$([ "$n" -gt 20 ] && echo yes)" yes
+
+o key logo+shift+c; sleep 1; o key logo+shift+c; sleep 1.5
+patch blinks board 200
+read -r n drawn blurred < <(cost sleep 2)
+# (a frame without any change counts too, so the mean may be a little lower; the pixels of a frame that
+# is drawn but not shown yet count already, so there may be 200 more in all)
+is "twenty by ten pixels that blink: $drawn a frame" "$([ $((drawn * n)) -le $((200 * (n + 1))) ] && [ "$drawn" -gt 150 ] && echo 200) $([ "$n" -gt 5 ] && echo often)" "200 often"
+patch glass glass 0 com.mitchellh.ghostty
+o pointer 1500 800; sleep 0.3; o key logo+shift+t; sleep 1.5
+# over the patch that blinks, which is in the other window now
+place() { ask windows | grep "focused $1" | tail -1 | sed -E 's/^window [0-9]+ at [^{]*\{ x: (-?[0-9]+), y: (-?[0-9]+), width: ([0-9]+), height: ([0-9]+).*/\1 \2 \3 \4/'; }
+read -r x y w h < <(place true); read -r bx by _ < <(place false)
+o pointer $((x + w / 2)) $((y + h / 2)); o hold logo; o press left; sleep 0.2
+o pointer $((bx + 150 + w / 2)) $((by + 20 + h / 2)); sleep 0.1; o pointer $((bx + 20 + w / 2)) $((by + 10 + h / 2)); sleep 0.1; o release left; o let logo; sleep 1; look
+read -r n drawn blurred < <(cost sleep 2)
+is "under glass they blink too" "$([ "$n" -gt 5 ] && echo often)" often
+under "and with their blur" "$drawn" 80000
+under "for which there is blurred" "$blurred" 160000
+o pointer $((bx + 20 + w / 2)) $((by + 200)); o key logo+f; sleep 1.2; look
+read -r n drawn blurred < <(cost sleep 2)
+o key logo+f; sleep 1
+o key logo+shift+c; sleep 1.5; patch over board 0; o key logo+f; sleep 1.5
+read -r n drawn blurred < <(cost sleep 2)
+is "behind a window that fills the screen nothing is drawn at all" "$n $drawn $blurred" "0 0 0"
+o key logo+f; sleep 0.5
+is "a buffer that is replaced is released, even if the commit had no damage" "$(run python3 "$MINATO_HERE/checks/quiet.py")" back
+# Over something that does not change the blur is not computed again.
+o key logo+shift+c; sleep 1; o key logo+shift+c; sleep 1.5; patch still board 0; patch pane glass 0 com.mitchellh.ghostty
+o pointer 1500 800; sleep 0.3; o key logo+shift+t; sleep 1.5; read -r x y w h < <(place true)
+o pointer $((x + w / 2)) $((y + h / 2)); o hold logo; o press left; sleep 0.3
+drags() { local n; for n in $(seq 50); do o pointer $((x + w / 2 - n * 5)) $((y + h / 2 + n * 2)); sleep 0.03; done; }
+read -r n drawn blurred < <(cost drags); o release left; o let logo
+under "for glass that is dragged over a window there is blurred" "$blurred" 150000
+is "in many frames" "$([ "$n" -gt 20 ] && echo yes)" yes
+clean

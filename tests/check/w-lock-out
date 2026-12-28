@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# From the lock to the desktop, on film: nothing of the desktop shows too early, and then it comes through the sun.
+ONLY=out exec "$(dirname "$0")/w-lock"

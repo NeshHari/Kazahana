@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A security hole
+    url: https://github.com/NeshHari/Kazahana/security
+    about: The lock, the clipboard, a password stored where it should not be. Please do not report it in public; this page says how.

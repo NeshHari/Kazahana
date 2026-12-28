@@ -1,0 +1,20 @@
+# A log that cannot be written, or that nobody reads, must not stop the desktop.
+. "$MINATO_HERE/checks/common"
+rt=$TRY_DIR/bare; rm -rf "$rt"; mkdir -p "$rt"; chmod 700 "$rt"
+export __EGL_VENDOR_LIBRARY_DIRS=$TOOLS/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$TOOLS/lib LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+minato=${MINATO:-${CARGO_TARGET_DIR:-$MINATO_HERE/target}/release/minato} pid=
+trap 'kill $pid 2>/dev/null || true' EXIT
+bare() { XDG_RUNTIME_DIR=$rt MINATO_ORDERS=1 MINATO_SIZE=1280x720 "$minato" --headless & pid=$!; for _ in $(seq 100); do [ -S "$rt/wayland-1" ] && [ -p "$rt/minato" ] && break; sleep 0.1; done; sleep 0.5; }
+lives() { # logs more than a pipe holds, then takes a screenshot
+  rm -f "$rt/shot"; for _ in $(seq 60); do timeout 5 bash -c 'printf "echo %02000d\n" 1 >"$1"' - "$rt/minato" || break; done
+  timeout 5 bash -c 'echo "shot $1/shot" >"$1/minato"' - "$rt" || true; for _ in $(seq 50); do [ -s "$rt/shot" ] && break; sleep 0.1; done
+  kill -0 $pid 2>/dev/null && [ -s "$rt/shot" ] && echo yes; }
+ends() { kill $pid; for _ in $(seq 30); do kill -0 $pid 2>/dev/null || { echo yes; return; }; sleep 0.1; done; }
+
+bare >/dev/full 2>&1
+is "on a full disk it goes on" "$(lives)" yes
+is "and ends when told" "$(ends)" yes
+# a pipe that stays open and is never read
+mkfifo "$rt/pipe"; exec 7<>"$rt/pipe"; bare >"$rt/pipe" 2>&1
+is "with a log that nobody reads it goes on" "$(lives)" yes
+is "and ends when told, too" "$(ends)" yes

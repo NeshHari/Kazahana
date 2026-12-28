@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# What the keeper costs in a real Ghostty: how fast much text is shown, and how soon a key gets its answer.
+#   MANY=60   megabytes of text
+# The same program runs in a Ghostty with a keeper and in one without, in turn, three times each. The
+# best run of each counts, as the machine is busy with other things too.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+crossing_ready
+rm "$h/.config/ghostty"; cp -rL "$repo/ghostty/.config/ghostty" "$h/.config/ghostty"; rm -f "$h/.config/ghostty/shell" "$h/.config/ghostty/theme"
+t=$out/t; rm -rf "$t"; mkdir -p "$t"; touch "$rt/greeted"
+crossing_begin xmonad
+cat >"$t/ask" <<'IN'
+import os, sys, termios, time, tty
+to, text = sys.argv[1], sys.argv[2]
+tty.setraw(0)
+def answer():
+    # Asks where the cursor is: Ghostty's answer comes the same way as a key.
+    began = time.perf_counter(); os.write(1, b"\x1b[6n"); said = b""
+    while not said.endswith(b"R"): said += os.read(0, 64)
+    return time.perf_counter() - began
+time.sleep(1); answer()
+waits = []
+for _ in range(300): waits.append(answer()); time.sleep(0.003)
+waits.sort()
+data = open(text, "rb").read(); began = time.perf_counter()
+while data: data = data[os.write(1, data[:1 << 16]):]
+answer(); took = time.perf_counter() - began
+with open(to + ".new", "w") as f: print(waits[150] * 1e3, waits[285] * 1e3, os.path.getsize(text) / 1e6 / took, file=f)
+os.rename(to + ".new", to)
+IN
+python3 - "$t/text" "${MANY:-60}" <<'IN'
+import sys
+line = "%07d \x1b[3%dmthe quick brown fox\x1b[0m jumps over the lazy dog, and then some more of it\r\n"
+with open(sys.argv[1], "w", newline="") as f:
+    n = 0
+    while n < int(sys.argv[2]) * 1_000_000: n += f.write(line % (n, n % 7 + 1))
+IN
+for k in 1 2 3; do
+  for how in without with; do
+    keep=(); [ $how = without ] || keep=(watari keep)
+    _open ghostty --gtk-single-instance=false --class=desk.$how -e "${keep[@]}" python3 "$t/ask" "$t/$how$k" "$t/text"
+    until_ 120 test -s "$t/$how$k" || fail "$how a keeper it did not come to its end"
+    echo "   $how: $(cat "$t/$how$k")"; _none() { [ "$(desk_says 'len(wins)')" = 0 ]; }; until_ 10 _none || fail "its window is still there"
+  done
+done
+python3 - "$t" <<'IN' || fail "the keeper costs too much"
+import sys
+from pathlib import Path
+best = {}
+for how in ("without", "with"):
+    rows = [list(map(float, (Path(sys.argv[1]) / f"{how}{k}").read_text().split())) for k in (1, 2, 3)]
+    best[how] = min(r[0] for r in rows), min(r[1] for r in rows), max(r[2] for r in rows)
+    print("   {}: an answer after {:.2f} ms, 19 of 20 within {:.2f} ms; {:.0f} MB/s".format(how, *best[how]))
+sys.exit(not (best["with"][0] < best["without"][0] + 1 and best["with"][2] > best["without"][2] / 2))
+IN
+ok "a key has its answer less than a millisecond later, and much text takes less than twice as long"

@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# Does to Minato, on a stand-in, what goes wrong with real cards. Does it survive, does it answer,
+# and does the card show afterwards what Minato draws?
+#
+#   minato/hardware/faults                      all of them, on the cards they belong to
+#   minato/hardware/faults - "CARD CASE"...     these pairs
+#   minato/hardware/faults CARD CASE...         these cases on this card; the cases are the `case_` functions below
+#   minato/hardware/faults CARD                 every case on this card: 10 minutes
+#
+# JOBS=2: how many desktops run at once. It exits with 0 only if no line says NOT ok.
+set -u
+here=$(cd "$(dirname "$0")" && pwd); card=$here/card
+export TRY_DIR=${TRY_DIR:-/tmp/minato-try}; base=$TRY_DIR; mkdir -p "$base"
+export PATH="$(cd "${CHECK_TOOLS:-$here/../../tests/check/.tools}" && pwd -P)/bin:$PATH"
+o() { timeout 5 "$card" order "$@"; } # the timeout is for when Minato is gone and nobody reads the order
+c() { "$card" say "$@"; }
+ok() { if [ "$2" = "$3" ]; then echo "ok: $name: $1"; else echo "NOT ok: $name: $1 (wanted $3, got $2)"; fi; }
+alive() { local s; s=$(sed 's/.*) //' "/proc/$(cat "$TRY_DIR/pid")/stat" 2>/dev/null | cut -c1); [ -n "$s" ] && [ "$s" != Z ] && echo yes || echo no; }
+heard() { local n; for n in $(seq "$2"); do grep -q "$1" "$TRY_DIR/minato.log" && { echo yes; return; }; [ "$(alive)" = yes ] || break; sleep 0.1; done; echo no; }
+answers() { local w=here-$RANDOM$RANDOM; timeout 3 "$card" order echo $w || true; heard "^$w" 80; }
+names() { sed -nE 's/^minato: screen ([A-Za-z]+-[A-Z0-9-]*[0-9]+).*/\1/p' "$TRY_DIR/minato.log" | awk '!seen[$0]++'; }
+pipes() { c pipes; sleep 0.2; grep '^pipes' "$TRY_DIR/card.log" | tail -1 | cut -d' ' -f2-; }
+# differ [N NAME]: how many pixels differ between the card's picture and Minato's own, or "same".
+# For a screen other than the first, its number at the card and its name at Minato.
+differ() {
+  local n d=none
+  for n in 1 2 3; do
+    rm -f "$TRY_DIR/card.png" "$TRY_DIR/minato.png"
+    [ "$(timeout 6 "$card" photo "$TRY_DIR/card.png" "${1:-0}" "${ON:-0}")" = dark ] && { d=dark; sleep 0.5; continue; }
+    timeout 6 "$card" shot "$TRY_DIR/minato.png" ${2:+"$2"} >/dev/null 2>&1
+    d=$(magick compare -metric AE -fuzz 3% "$TRY_DIR/card.png" "$TRY_DIR/minato.png" null: 2>&1 | head -1 | sed 's/[ .].*//'); [ "${d:-99999}" -lt 1500 ] 2>/dev/null && { echo same; return; }
+    sleep 0.5
+  done; echo "$d"
+}
+well() { # Minato lives, answers, and the card shows what it draws from now on
+  sleep "${1:-1}"; ok "Minato lives" "$(alive)" yes; [ "$(alive)" = yes ] || { tail -4 "$TRY_DIR/minato.log" | cut -c1-200 | sed 's/^/   it said: /'; return; }
+  ok "it answers" "$(answers)" yes
+  o pointer 500 300; o key logo+j; sleep 0.8; o pointer 900 600; sleep 0.8
+  ok "the card shows what Minato draws" "$(differ 0 "${first:-}")" same
+}
+count() { c stats; sleep 0.2; grep '^stats' "$TRY_DIR/card.log" | tail -1 | tr ';' '\n' | sed -n "s/^\(stats\)\{0,1\} *$1=//p"; }
+
+# skips a case for two screens on a card with one connector
+second() { [ "$(grep -c '^connector' "$here/cards/${on%%[:,]*}")" -gt 1 ] || { echo "not for it: $name: this card has one connector"; return 1; }; }
+run() { timeout "${T:-60}" "$card" try run "$@"; }
+# since WHAT BEFORE: `stats` counts from the start, so this is what has been added since
+since() { local v; v=$(count "$1"); echo $((${v:-0} - ${2:-0})); }
+# noticed WORDS: otherwise a hotplug case could pass although Minato never heard of the change
+noticed() { ok "it noticed: $1" "$(heard "$1" 40)" yes; }
+# without WORDS WHY: skips a case if these words are not in the card's recording
+without() { ! grep -q "$1" "$here/cards/${on%%[:,]*}" && echo "not tried: $name: $2"; }
+# never HABIT WHY: skips a case that cannot happen with this driver, by a line in habits
+never() { local d; d=$(sed -n 's/^driver \([^|]*\)|.*/\1/p' "$here/cards/${on%%[:,]*}"); grep -q "^$d  *$1 " "$here/habits" && echo "not tried: $name: $2"; }
+case_plain() { well; }
+case_unready() { well; ok "no picture was sent before it was drawn" "$(count 'PICTURE NOT READY when it was sent')" ""; ok "none was drawn into while it was seen" "$(count 'DRAWN INTO WHILE ON THE SCREEN')" ""; }
+case_pointer() { well; for n in $(seq 20); do o pointer $((300 + n * 9)) 400; sleep 0.03; done
+  ok "the pointer is on the cursor plane" "$([ "$(count 'flips with the pointer on its own plane')" -gt 5 ] 2>/dev/null && echo yes || echo no)" yes
+  ok "no pictures are made and thrown away" "$([ "$(count 'PICTURES MADE AND THROWN AWAY UNSEEN')" -gt 10 ] 2>/dev/null && echo yes || echo no)" no; }
+case_connector_denied() {
+  c unplug 0; noticed "${plug:-} was unplugged"; sleep 1
+  c fault connector EACCES always; c plug 0 1920x1080; sleep 1
+  ok "answers while the connector cannot be read" "$(answers)" yes
+  c faults none; well 5
+}
+case_flip_denied() { c fault flip EACCES always; o key logo+2; sleep 2; ok "still answers without permission" "$(answers)" yes; c faults none; o key logo+1; well 3; }
+case_flip_refused() { c fault flip EINVAL x4; well 3; }
+case_flip_busy() { c fault flip EBUSY always; o key logo+2; sleep 4; ok "still answers while busy" "$(answers)" yes; c faults none; o key logo+1; well 3; }
+case_flip_pulled() { c fault event lost; o key logo+2; sleep 0.3; c unplug 0; noticed "${plug:-} was unplugged"; c plug 0 1920x1080; sleep 1; o key logo+1; well 3; }
+case_flip_lost() { c fault event lost; well 2.5; }
+case_flip_twice() { c fault event twice x3; well; }
+case_flip_stuck() { c fault event stuck; o pointer 600 600; sleep 1; ok "it answers while the card is stuck" "$(answers)" yes; well 11; }
+case_late() { for n in 1 2 3 4 5; do c fault late $n 1/6; done; o key logo+2; sleep 0.5; o key logo+1; well; }
+case_no_memory() { c fault flip ENOMEM x3; well 1.5; }
+case_no_space() { c fault flip ENOSPC x3; well 1.5; }
+case_busy() { c fault flip EBUSY 1/5; o key logo+2; sleep 0.5; o key logo+1; sleep 1; c faults none; well 1.5; }
+case_test_refused() { c fault test EINVAL always; well; }
+case_no_picture() { c fault fb ENOMEM x3; well 1.5; }
+case_no_buffer() { c fault dumb ENOMEM x3; c plug 0 1280x720; well 2; }
+case_no_table() { c fault blob ENOMEM x2; timeout 3 "$card" shot "$TRY_DIR/x.png"; case_night; }
+case_night() { # the table is on the card, not in Minato's own picture
+  if [ "$(awk '/^crtc/ { print $3; exit }' "$here/cards/${on%%[:,]*}")" = 0 ]; then
+    timeout 5 "$card" try run gammastep -m wayland -P -O 3000 >"$TRY_DIR/night.log" 2>&1
+    ok "a driver without a gamma table takes no night light, and nothing else happens" "$(alive)" yes; well; return; fi
+  timeout 100 "$card" try run gammastep -m wayland -P -O 3000 >"$TRY_DIR/night.log" 2>&1 & local warm=0 n
+  for n in $(seq 20); do o pointer $((900 + n)) 600; sleep 0.4; "$card" photo "$TRY_DIR/warm.png"
+    warm=$(magick "$TRY_DIR/warm.png" -format '%[fx:mean.b < 0.75 * mean.r * '"$(cat "$TRY_DIR/blue")"' ? 1 : 0]' info:); [ "$warm" != 1 ] || break; done
+  ok "night light turns the card's picture warm" "$warm" 1
+  pkill -P $! gammastep; kill $! 2>/dev/null; sleep 1; well; }
+case_console() { c away; sleep 1; ok "it answers from behind" "$(answers)" yes; c back; well 1.5; }
+case_console_busy() { o key logo+2; c away; sleep 0.3; c back; c away; c back; o key logo+1; well 2; }
+case_sleep() { c sleep 600 forget; well 2.5; }
+case_sleep_off() { c away; sleep 0.5; c off; c forget; c sleep 600; c back; well 3; }
+case_link() { never mends-link-itself 'its driver repairs the link itself and reports nothing' && return; c link 0; sleep 2; well; }
+case_mode_returns() {
+  c fault test EINVAL always; c fault modeset EINVAL always; c plug 0 1280x720@75
+  sleep 1; ok "answers while the new mode is refused" "$(answers)" yes
+  c faults none; well 5
+}
+case_mode_refused() { c unplug 0; noticed "${plug:-} was unplugged"; sleep 1; c fault modeset EINVAL; c plug 0 1920x1080; sleep 1; o pointer 100 100; well 2; }
+case_mode_dark() { c unplug 0; noticed "${plug:-} was unplugged"; sleep 1; c fault dark 0; c plug 0 1920x1080; well 2; }
+case_other_screen() { c plug 0 1280x720@75; noticed '1280x720, 75 Hz'; well 2; }
+case_plugged() { for n in $(seq 15); do c unplug 0; c plug 0 1920x1080; done; noticed "${plug:-} was unplugged"; well 2; }
+case_two() { second || return; c plug 1 1280x720; noticed 'at 1280x720'; sleep 1.5; ok "the second screen has a picture" "$([ "$("$card" photo "$TRY_DIR/second.png" 1)" = dark ] && echo no || echo yes)" yes; for n in 1 2 3 4; do c unplug 1; sleep 0.2; c plug 1 1280x720; sleep 0.2; done; c unplug 1; well 2; }
+case_lost() { c lost; o pointer 600 600; sleep 3; ok "Minato lives without its drawing" "$(alive)" yes; [ "$(alive)" = no ] || { ok "it answers" "$(answers)" yes; o pointer 500 300; o key logo+j; sleep 0.8; ok "it draws again" "$(differ)" same; }; }
+# The graphics context is lost during locking and does not come back for a while, and the lock program dies at once.
+# The last picture of the desktop must not stay on the screen.
+case_locked_dead() { local n seen=1
+  echo "gpu 100000" >"$TRY_DIR/run/minato-faults"; run python3 "$here/../checks/locker.py" cba6f7 blank >"$TRY_DIR/locker.log" 2>&1 </dev/null &
+  for n in $(seq 80); do grep -q there "$TRY_DIR/locker.log" 2>/dev/null && break; sleep 0.05; done
+  pkill -KILL -f "$here/../checks/locker.py cba6f7"; ok "it died before it was on" "$(heard 'ended without being opened' 20) $(grep -c '^locked' "$TRY_DIR/locker.log")" "yes 0"
+  sleep 5; [ "$("$card" photo "$TRY_DIR/locked.png")" = dark ] || seen=$(magick "$TRY_DIR/locked.png" -format '%[fx:mean > 0.01 ? 0 : 1]' info:)
+  ok "nothing of the desktop is left on the screen" "$seen" 1
+  echo "gpu 0" >"$TRY_DIR/run/minato-faults"; sleep 2; run python3 "$here/../checks/wild.py" heal; well 2; }
+# Cases that began with AMD's cards: README.md gives the source of each.
+name_of() { timeout 5 "$card" try run wlr-randr 2>/dev/null | grep -v '^ ' | sed -n "$(($1 + 1))s/ .*//p"; }
+ask() { timeout 5 "$card" try run wlr-randr --output "$(name_of 0)" "$@" >"$TRY_DIR/randr.log" 2>&1 && echo yes || echo no; }
+program() { "$card" try run timeout 25 python3 "$here/shown.py" "$@" >"$TRY_DIR/shown.log" 2>&1 & for _ in $(seq 60); do grep -q shown "$TRY_DIR/shown.log" && break; sleep 0.1; done; ok "a program fills the screen" "$(grep -c shown "$TRY_DIR/shown.log")" 1; sleep 1; full || { o key logo+shift+f; sleep 1; }; sleep 0.5; }
+# whether the window manager gave a window the whole screen; it asked for that before it was seen
+full() { local at; at=$(wc -l <"$TRY_DIR/minato.log"); o windows; sleep 0.3; tail -n +$((at + 1)) "$TRY_DIR/minato.log" | grep -q '^window.* full true'; }
+move() { local n; for n in $(seq "${1:-15}"); do o pointer $((400 + n * 9)) $((300 + n * 5)); sleep 0.04; done; }
+# Smithay sends a program's own picture only with atomic commits
+direct() { local n; grep -q '^client ATOMIC 1' "$here/cards/${on%%[:,]*}" || return 0; n=$(count "flips with a program's own picture"); ok "its picture goes to the screen as it is" "$([ "${n:-0}" -gt 5 ] && echo yes || echo no)" yes; }
+steady() { ok "no frame failed" "$(grep -c 'this frame' "$TRY_DIR/minato.log")" 0; }
+case_game() { program XR24 1920 1080 8; move; direct; steady; ok "the card shows what Minato draws" "$(differ)" same; sleep 5; well; }
+case_game_small() { program XR24 1280 720 8; move; steady; ok "the card shows what Minato draws" "$(differ)" same; sleep 5; well; }
+case_film() { program NV12 1280 720 8; move; steady; ok "the card shows what Minato draws" "$(differ)" same; sleep 5; well; }
+case_edges() { local p; for p in "0 0" "1919 0" "1919 1079" "0 1079" "1 540"; do o pointer $p; sleep 0.15; done; steady; ok "the card shows what Minato draws" "$(differ)" same; well; }
+case_large() { ok "the picture is made larger" "$(ask --scale 1.5)" yes; sleep 1; move; steady; well; ok "turned" "$(ask --scale 1 --transform 90)" yes; sleep 1; move; steady; well; }
+case_smaller_mode() { ok "another mode is taken" "$(ask --mode 1280x720)" yes; well 1.5; ok "and the first again" "$(ask --mode 1920x1080)" yes; well 1.5; }
+case_waits() { without VRR_ENABLED 'its driver cannot let a screen wait' && return; [ "$(sed -n 's/^connector [0-9]* \([0-9]*\) .*/\1/p' "$here/cards/${on%%[:,]*}" | head -1)" != 11 ] || { echo "not tried: $name: its first connector is HDMI, where Smithay would switch the screen off for it"; return; }
+  c has 0 vrr_capable 1; sleep 0.5; ok "the screen may wait for programs" "$(ask --adaptive-sync enabled)" yes; program XR24 1920 1080 7; move
+  ok "it does for one that fills it" "$([ "$(count 'flips that the screen waited for')" -gt 5 ] 2>/dev/null && echo yes || echo no)" yes; steady; sleep 5; well; }
+screens_deep() { export MINATO_DEEP=1; echo 1920x1080; }; case_deep() { well; }
+screens_sharp() { echo 3840x2160@144; }; case_sharp() { move; steady; well 2; }
+screens_three() { echo 1920x1080@60,2560x1440@144,1920x1080@75; }
+case_three() { local n; for n in 1 2; do [ "$n" -lt "$(lit)" ] && ok "screen $((n + 1)) shows what Minato draws" "$(differ $n "$(name_of $n)")" same; done; well; steady; }
+screens_two_sharp() { echo 3840x2160@144,3840x2160@144; }; case_two_sharp() { ok "the second screen shows what Minato draws" "$(differ 1 "$(name_of 1)")" same; well; steady; }
+# Each works alone, but not all together: only once the others are lit is there no room for the last one.
+screens_three_sharp() { echo 3840x2160@144,3840x2160@144,3840x2160@144; }
+case_three_sharp() { [ "$(grep -c '^crtc' "$here/cards/${on%%[:,]*}")" -ge 5 ] || { echo "not tried: $name: two such screens take all its pipes"; return; }
+  sleep 3; ok "the third screen gets a mode there is room for" "$([ "$("$card" photo "$TRY_DIR/third.png" 2)" = dark ] && echo no || echo yes)" yes; well; }
+# how many of three screens this card can light: it needs a crtc and a connector for each
+lit() { local n; n=$( (grep -c '^crtc' "$here/cards/${on%%[:,]*}"; grep '^connector' "$here/cards/${on%%[:,]*}" | grep -vc '^connector [0-9]* 18 '; echo 3) | sort -n | head -1); echo "$n"; }
+screens_too_many() { local n=$1; printf '1920x1080'; for _ in $(seq "$n"); do printf ',1280x720'; done; }
+case_too_many() { # one screen more than the card can drive: that one stays dark until another one goes
+  local all; all=$(grep -c '^crtc' "$here/cards/${on%%[:,]*}")
+  [ "$(grep '^connector' "$here/cards/${on%%[:,]*}" | grep -vc '^connector [0-9]* 18 ')" -gt "$all" ] || { echo "not tried: $name: it has no more connectors than screens it can drive"; return; }
+  ok "Minato says that this is one screen too many" "$(heard 'cannot drive one more' 20)" yes; well; c unplug 1; sleep 2
+  ok "it is lit when another one is pulled out" "$([ "$("$card" photo "$TRY_DIR/last.png" "$all")" = dark ] && echo no || echo yes)" yes; well; }
+# DC, AMD's display code, refuses what is too much for a cable or the card with EINVAL, even in a test commit
+screens_too_fast() { export FAULTS='clock 700 always'; echo 3840x2160@144; }
+case_too_fast() { ok "a mode is found that the card can do" "$([ "$("$card" photo "$TRY_DIR/fast.png")" = dark ] && echo no || echo yes)" yes; well; }
+case_no_room() { c fault clock 700 always; c plug 1 3840x2160@144; sleep 2; well; ok "the second screen gets a mode there is room for" "$([ "$("$card" photo "$TRY_DIR/second.png" 1)" = dark ] && echo no || echo yes)" yes; }
+# Two screens changed in one go, and there is room for the first change but not for the second: neither is made.
+screens_half() { echo 1920x1080; }
+case_half() { local was; c fault clock 700 always; c plug 1 3840x2160@144; sleep 2; was=$(timeout 5 "$card" try run wlr-randr)
+  ok "a mode there is no room for is refused" "$(ask --scale 2 --output "$(name_of 1)" --mode 3840x2160@144)" no
+  ok "and the other screen stays as it was" "$([ "$(timeout 5 "$card" try run wlr-randr)" = "$was" ] && echo yes || echo no)" yes; well; }
+# The card refuses the laptop's own screen for a moment as the lid opens, as it may right after sleep.
+case_lid() { second || return; without '^connector [0-9]* 14 ' 'no screen of its own' && return
+  c plug 1 1280x720; noticed 'at 1280x720'; sleep 1; o lid shut; sleep 1; ok "under the lid it is off" "$(grep -c "screen $plug is gone" "$TRY_DIR/minato.log")" 1
+  c fault test EINVAL always; c fault modeset EINVAL always; o lid open; sleep 1.5; c faults none; sleep 5
+  ok "it comes back by itself" "$(timeout 5 "$card" try run wlr-randr | grep -A9 "^$plug" | grep -c 'Enabled: yes')" 1; }
+case_reset() { c lost; c forget; o pointer 600 600; sleep 3; well; ok "no pale square is left" "$(differ)" same; }
+case_resets() { local n; for n in 1 2 3 4; do c lost; c forget; o pointer $((600 + n)) 600; sleep 1.2; done; sleep 2; well; }
+case_reset_sent() { c fault event stuck; o pointer 600 600; sleep 0.3; c lost; c forget; well 12; }
+case_sleep_often() { local n; for n in 1 2 3 4 5; do c sleep 600; sleep 0.3; done; well 2.5; }
+case_sleep_pulled() { c plug 1 1280x720; noticed 'at 1280x720'; sleep 1; c sleep 28800; c unplug 0; sleep 1.5; c plug 0 1920x1080; sleep 1.5; local first; first=$(name_of 1); well 3; }
+case_sleep_link() { never mends-link-itself 'its driver repairs the link itself and reports nothing' && return; c sleep 600; c link 0; sleep 1.5; well; }
+# Cases from reports about NVIDIA's driver and from its source; they run on any card.
+# How it goes to sleep: another console first, then everything off, and the card's memory is lost.
+case_sleep_whole() { c away; sleep 0.5; c off; c sleep 600 forget; c back; well 3; }
+# awake again, and the first picture never arrives: "Flip event timeout on head 0"
+case_sleep_stuck() { c away; sleep 0.5; c off; c forget; c sleep 600; c fault event stuck; c back; sleep 2; well 14; }
+case_dark() { local n; for n in 1 2 3; do run wlopm --off "$plug"; sleep 0.6; [ $n != 1 ] || ok "the screen goes dark" "$("$card" photo "$TRY_DIR/off.png")" dark; run wlopm --on "$plug"; sleep 0.8; done; well 1; }
+case_dark_stuck() { run wlopm --off "$plug"; sleep 1; c fault event stuck; run wlopm --on "$plug"; sleep 2; well 14; }
+case_dark_refused() { run wlopm --off "$plug"; sleep 1; c fault modeset EINVAL x2; run wlopm --on "$plug"; well 4; }
+case_out() { second || return; c plug 1 1280x720; noticed 'at 1280x720'; sleep 1; run wlr-randr --output "$plug" --off; sleep 1
+  ok "taken out it is dark" "$("$card" photo "$TRY_DIR/off.png")" dark; run wlr-randr --output "$plug" --on; sleep 1; c unplug 1; well 2; }
+case_rates() { second || return; local a b s1 s2 i j; c plug 1 1280x720@144; noticed 'at 1280x720'; sleep 2
+  # something that moves on each of them; a new window goes to the focused screen
+  T=12 run python3 "$here/../checks/hidden.py" >/dev/null 2>&1 & i=$!; sleep 1; o key logo+right; sleep 0.5
+  T=11 run python3 "$here/../checks/hidden.py" >/dev/null 2>&1 & j=$!; sleep 2
+  read -r s1 s2 < <(pipes); sleep 4; read -r a b < <(pipes); a=$((a - s1)) b=$((b - s2))
+  echo "   in 4 s: $a and $b pictures at 60 and 144 Hz"
+  ok "each screen has its own rate" "$([ $a -gt 120 ] && [ $a -lt 300 ] && [ $b -gt 300 ] && echo yes || echo no)" yes; wait $i $j
+  ok "the second screen is right, too" "$(differ 1 "$(names | sed -n 2p)")" same; c unplug 1; well 2; }
+case_layouts() { c fault layout EINVAL always; c plug 0 1280x720; well 3; }
+case_cursor() { local n; for n in $(seq 12); do o pointer $((300 + n * 20)) 400; sleep 0.05; done; ok "the card took the pointer's picture" "$(sed -n 's/^refused with [0-9]*: cursor plane/&/p' "$TRY_DIR/card.log" | grep -c .)" 0; well; }
+case_cursor_72() { case_cursor; } # XCURSOR_SIZE=72
+case_cursor_200() { case_cursor; } # XCURSOR_SIZE=200
+case_cursor_400() { case_cursor; } # XCURSOR_SIZE=400
+# Now and then the driver sends a flip event 5 ms late. Is every beat used again afterwards?
+# Even without late events the time varies by up to 2.2 ms from one measurement to the next on a busy machine.
+case_rhythm() { local f p u i; T=16 run python3 "$here/../checks/hidden.py" >/dev/null 2>&1 & i=$!; sleep 3
+  row() { f=$(count 'frames in a row'); p=$(count 'beats passed over'); u=$(count 'us into the beat'); sleep "$1"; f=$(since 'frames in a row' "$f"); p=$(since 'beats passed over' "$p"); u=$(since 'us into the beat' "$u"); f=$((f ? f : 1)); echo "   $2: $f frames, $p beats passed over, sent $((u / f)) us into the beat"; }
+  row 4 before; local was=$((u / f)); c fault told 5 1/12; row 3 meanwhile; c faults none; sleep 0.5; row 4 after
+  ok "late events do not make all frames later" "$([ $((u / f)) -lt $((was + 4000)) ] && echo yes || echo no)" yes; wait $i; well; }
+case_gone() { c gone; sleep 2; o pointer 600 600; sleep 1; ok "Minato lives without a card" "$(alive)" yes; ok "it answers" "$(answers)" yes; }
+
+one() { # CARD CASE
+  on=$1; name="$2 on $1"; export TRY_DIR=$base/$(tr ':,=' ___ <<<"$1")-$2; mkdir -p "$TRY_DIR"; local s=
+  declare -F "screens_$2" >/dev/null && { "screens_$2" "$(grep -c '^crtc' "$here/cards/${on%%[:,]*}")" >"$TRY_DIR/screens"; s=$(cat "$TRY_DIR/screens"); }
+  case $2 in cursor_*) export XCURSOR_SIZE=${2#cursor_} ;; esac
+  "$card" start "$1" $s >/dev/null 2>&1 </dev/null
+  if [ "$(heard '^minato: screen' 80)" = no ]; then ok "Minato starts" no yes; tail -4 "$TRY_DIR/minato.log" | cut -c1-200
+  else
+    plug=$(names | head -1)
+    "$card" window one '#30a050' >/dev/null; "$card" window two '#3050a0' >/dev/null
+    o pointer 900 600
+    # until both windows are seen: a busy machine takes its time
+    for _ in $(seq 20); do sleep 0.5; "$card" photo "$TRY_DIR/before.png" >/dev/null; [ "$(magick "$TRY_DIR/before.png" -format '%[fx:p{w/4,h/3}.g > 0.4 && p{w*3/4,h/3}.b > 0.4 ? 1 : 0]' info: 2>/dev/null)" != 1 ] || break; done
+    magick "$TRY_DIR/before.png" -format '%[fx:mean.r > 0 ? mean.b / mean.r : 1]' info: >"$TRY_DIR/blue" 2>/dev/null
+    "case_$2"
+    grep -E 'panicked|failed|could not|not taken|never said' "$TRY_DIR/minato.log" | grep -v '^MESA-LOADER' | sed -E 's/[0-9]{4,}/N/g' | sort | uniq -c | sort -rn | head -3 | cut -c1-200 | sed "s/^/   it said: /"
+  fi
+  timeout 5 "$card" stop
+}
+# minato/hardware/pairs takes all of the above from here
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+[ "${1:-}" = one ] && { shift; one "$@"; exit; }
+if [ "${1:-}" = - ]; then shift; list=$(printf '%s\n' "$@")
+elif [ $# = 1 ]; then list=$(declare -F | sed -n "s/^declare -f case_/$1 /p")
+elif [ $# -gt 1 ]; then k=$1; shift; list=$(printf "$k %s\n" "$@"); else
+  list=$(for t in $(declare -F | sed -n 's/^declare -f case_//p'); do case $t in
+    console|console_busy|sleep_off|sleep_whole|sleep_stuck|sleep_link|unready|dark*|out|rates|layouts|cursor*|rhythm) echo "nvidia-rtx4060 $t" ;; link|other_screen|late) echo "intel-gen12 $t" ;; *) echo "amd-rdna2 $t" ;; esac; done
+    for k in "$here"/cards/*; do echo "${k##*/} plain"; done)
+fi
+printf '%s\n' "$list" | sort -u | xargs -P "${JOBS:-2}" -L1 bash -c 'r=$("$0" one "$@" 2>&1); printf "%s\n" "$r"' "$0" | tee "$base/faults.said"
+! grep -q '^NOT ok' "$base/faults.said"

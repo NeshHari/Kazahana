@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Stands where pw-record stands for `watari hear`: ear CLOCK SONG.f32 AT gives the song's own samples, as fast as the
+film's clock goes, from where the play says the song is (AT, which hand.py writes). So Uneri moves by the song."""
+import mmap, os, struct, sys, time
+FRAME = 8  # two floats
+with open(sys.argv[1], "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as clock, open(sys.argv[2], "rb") as song:
+    given = None; out = sys.stdout.buffer
+    while True:
+        _, real0, film0, rate, _ = struct.unpack_from("=qqqdq", clock)
+        now = (film0 + (time.clock_gettime_ns(time.CLOCK_MONOTONIC) - real0) * rate) / 1e6
+        try: begun, second = map(float, open(sys.argv[3]).read().split())
+        except (OSError, ValueError): time.sleep(0.05); continue
+        want = int((second + (now - begun) / 1000) * 48000)
+        if given is None or want - given > 48000 or want < given: given = want - 2400
+        if want - given >= 400:
+            song.seek(max(given, 0) * FRAME); data = song.read((want - given) * FRAME)
+            if not data: time.sleep(0.05); continue
+            out.write(data); out.flush(); given += len(data) // FRAME
+        time.sleep(0.004)

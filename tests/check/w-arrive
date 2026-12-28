@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# A wallpaper opens out of its bubble in one movement: no frame leaps, not even on battery, and it never stops on the way.
+#   w-arrive [dark/garyu light/nagisa ...]     KEEP=1 keeps the pictures
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+wall() { timeout 10 "$desk" run qs ipc -c island call wallpaper "$@"; }
+which=("$@"); [ $# -gt 0 ] || which=(dark/garyu light/nagisa ukiyo/yoake ukiyo-light/susuki)
+mkdir -p "$out"; trap '"$desk" stop' EXIT
+# As on battery, where the swell can start halfway through.
+DESK_STATE=$out/seed.json; echo '{"livingLight":true}' >"$DESK_STATE"; export DESK_STATE
+DESK_ENV="ISLAND_LIVING_HOUR=20" "$desk" start 960x600 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+for _ in $(seq 60); do [[ $(ask backdropState) == *'"warmed":1'* ]] && break; sleep 0.5; done; rest
+W=$dir/home/wallpapers tools_=$here/.tools/bin
+for n in "${which[@]}"; do
+  f=$out/${n//\//-}; rm -rf "$f"; mkdir -p "$f"
+  "$desk" run watari wallpaper "$W/light/nagisa.png" >/dev/null; [ "$n" != light/nagisa ] || "$desk" run watari wallpaper "$W/dark/nagisa.png" >/dev/null; sleep 0.3; rest
+  # At a seventh of its speed, pictures taken as fast as possible are a few milliseconds of the movement apart.
+  wall slowly 0.15; wall openAt "$W/$n.png" HEADLESS-1 420 330 130 0.4 0.44 1.3
+  # The opening is many large steps in a row; a leap is a single one.
+  "$desk" run sh -c 'i=100; e=$(($(date +%s) + 11)); while [ "$(date +%s)" -lt $e ]; do i=$((i + 1)); "$0" -t ppm "$1/$i.ppm"; done' "$tools_/grim" "$f"
+  wall slowly 1; rest
+  python3 - "$f" "$n" <<'P' || fail "$n leaps, or stands still before it moves"
+import glob, os, sys
+def grey(p):
+    b = open(p, "rb").read(); h = b.split(b"\n", 3); w, _ = map(int, h[1].split()); d = h[3]
+    return [d[(y * w + x) * 3 + 1] for y in range(60, 590, 7) for x in range(0, 960, 7)]
+files = sorted(glob.glob(sys.argv[1] + "/*.ppm"))
+all_, times = [grey(p) for p in files], [os.stat(p).st_mtime for p in files]
+step = [sum(abs(a - b) for a, b in zip(p, q)) / len(p) for p, q in zip(all_, all_[1:])]
+# No bubble was there before, so the first picture that shows it may leap.
+begins = next((i for i, s in enumerate(step) if s > 0.5), 0) + 3
+# After the last large step it comes to rest, and then it may stand still.
+ends = max((i for i, s in enumerate(step) if s > 0.5), default=0)
+still, since = 0, times[begins]
+for i in range(begins, ends + 1):
+    if step[i] >= 0.004:
+        still, since = max(still, times[i + 1] - since), times[i + 1]
+# Pictures are taken faster than frames are drawn: two that are the same say nothing.
+late = [s for s in step[begins:] if s >= 0.004]
+bad = [round(s, 2) for i, s in enumerate(late) if s > 0.8 and s > 4 * max(late[max(0, i - 4):i] + late[i + 1:i + 5] + [0.1])]
+print(f"{sys.argv[2]}: {len(all_)} pictures, {len(late)} of them new, the largest step {max(late + [0]):.1f}, it opens in {times[ends + 1] - times[begins - 3]:.1f} s and stands still for {still:.2f} s at most", f"and it leaps by {bad}" if bad else "")
+sys.exit(1 if bad or still > 0.5 or len(late) < 30 else 0)
+P
+  [ -n "${KEEP:-}" ] || rm -rf "$f"
+done
+ok "each wallpaper goes on from its bubble without a leap, as on battery"

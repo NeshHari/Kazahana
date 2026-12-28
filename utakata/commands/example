@@ -1,0 +1,9 @@
+#!/bin/sh
+# An example of a command for utakata. Copy it to ~/.config/utakata/commands/number,
+# then write ::number in a note. "::number 10" begins at 10.
+if [ "$1" = --about ]; then
+	echo "Numbers the lines: number, or number 10"
+	exit
+fi
+case ${1:-1} in *[!0-9]*) echo "number wants a number, not $1" >&2; exit 1 ;; esac
+awk -v n="${1:-1}" 'NF { print n++ ". " $0; next } { print }'

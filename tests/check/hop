@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# From xmonad to niri and back with three Ghostty windows open: each hop ends in time and brings every window along.
+# Then to a desktop that does not start: Watari has to go back to the last one, with its windows, and log why.
+#   CROSSING=guest   instead, two windows through Hyprland, niri and xmonad in the virtual machine of tests/guest.
+#                    This takes many minutes.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+crossing_ready
+if [ "$crossing" = guest ]; then
+  crossing_begin xmonad
+  for t in "one 3a5a8a" "two 8a3a5a"; do pane $t; done
+  for to in hyprland niri hyprland xmonad; do
+    go "$to"; ok "to $to with both windows, and the picture is gone"; echo "   $(timeline)"
+  done
+  exit
+fi
+export WATARI_HYPRLAND=$out/no-desktop; printf '#!/bin/sh\necho starting; sleep 0.3; echo "no card to draw on" >&2; exit 3\n' >"$WATARI_HYPRLAND"; chmod +x "$WATARI_HYPRLAND"
+crossing_begin xmonad
+terminal one 'cd /usr; exec sleep 600'; terminal two 'cd /etc; exec sleep 600'; terminal three 'cd /var; exec sleep 600'
+# After a hop each terminal has a new shell, and its title is that shell's folder.
+folders() { desk_says "w['title'] for w in wins" | sort | tr '\n' ' '; }
+_folders() { [ "$(folders)" = "/etc /usr /var " ]; }
+hop() {
+  go "$1"
+  grep -a " is ready, " "$log" | tail -1 | grep -q "^watari: $1 is ready, 3 of 3 windows came along" || fail "not every window came along to $1"
+  until_ 10 _folders || fail "on $1 the terminals are in $(folders)and not in /etc /usr /var"
+  ok "to $1 in $took ms, all three windows along, each in its folder, and it shows its desktop ($colours colours)"
+}
+hop niri
+# Back with a grim that fails, so without a picture of the old desktop: the hop still has to work.
+printf '#!/bin/sh\n: >"%s"\nexit 1\n' "$out/no-grim" >"$h/.local/bin/grim"; chmod +x "$h/.local/bin/grim"
+hop xmonad
+rm "$h/.local/bin/grim"; [ -f "$out/no-grim" ] || fail "watari did not call the grim that fails"
+# A desktop that does not start.
+n=$(said " is ready, ")
+timeout 20 watari to hyprland || fail "watari to hyprland did not answer"
+until_ 20 _said_more " is ready, " "$n" || fail "nothing was ready after the desktop that does not start"
+lifted
+grep -a " is ready, " "$log" | tail -1 | grep -q "^watari: xmonad is ready, 3 of 3 windows came along" || fail "not back on xmonad as it was"
+grep -aq "^watari: hyprland did not start: no card to draw on" "$log" || fail "the log does not say why hyprland did not start"
+ok "a desktop that does not start brings the last one back, with its windows, and says why"
+if watari to hyprlnd 2>"$out/typo"; then fail "watari accepted a desktop that does not exist"; fi
+sed 's/^/   /' "$h/.local/state/watari/timeline"

@@ -1,0 +1,112 @@
+title: Onogoro
+seek: A dynamic island for Linux, in Quickshell: Onogoro
+sign: オノゴロ
+said: o · no · go · ro
+group: The parts
+order: 220
+says: The whole shell is one dynamic island. Bar, launcher, notifications, lock screen and {count widgets} widgets come out of a single pill.
+what: the shell: bar, launcher, notifications, lock screen and widgets in one island
+word: The first island in the Kojiki, Japan's oldest chronicle. Two gods stirred the sea with a spear, and the brine that dripped from it became land.
+why: The pill hangs at the top of the screen like that drop, and everything else grows out of it.
+gives: shabon the pill its bubbles come out of; shibuki the point its drop falls from; enaga its nest, since the bird flies out of the pill when the screen locks; utakata notes in the to-dos and in search
+find: island bar tray clock date arrange order hide tuck status icons launcher notices notifications panel dynamic lock login idle sounds quickshell control centre overview
+first: yes
+try: Press the water to release a drop. Press the pill to open it.
+---
+::: stage drops
+The island is a pill with the clock in it. It expands into the launcher, a calendar or the control centre, and Escape collapses it.
+:::
+
+! Most of these docs just call it the island. The wallpaper chooser, the menus and the password prompts are in it too, and Tab goes through all of its [widgets](widgets).
+
+::: panels
+Launcher | launcher | The launcher: six programs, recent windows, the last copies and the widgets | Your six most used programs, recent windows and recent copies.
+Control | control | The control centre: switches, volume, the themes, the accents, wallpaper and power | Each toggle shows its state and its shortcut.
+Today | today | Today: a drawn sky, the next event, to-dos, weather, a timer, the song and notices | The sun or moon is drawn at its current position.
+Overview | overview | All workspaces with their windows as they look | Every workspace, with live previews. | all
+Notices | notices | Notices by program, and those already dealt with | Notifications, grouped by program.
+Keys | keys | The list of keys, open at those for windows | All bindings, grouped by function.
+:::
+
+## Key Bindings
+
+::keys M-p M-/ M-i M-S-n M-o M-S-w M-M1-, M-<Escape>
+
+[All bindings of the island](keys)
+
+Escape closes whatever is open without applying anything.
+
+## Launcher
+
+{M-p}. The best match is shown large as you type, and `15 * 4` or `5 km in miles` is evaluated inline.
+
+- `>` limits it to commands, `=` to maths, `:` to emoji.
+- Initials match, e.g. "dnd" finds Do not disturb. So do common names, e.g. "wifi" or "zoom".
+- Frequently used entries rank higher.
+- Shutting down, restarting, logging out and closing a whole workspace ask for a second Enter.
+- Copying an emoji or a result shows "Copied" below the island.
+
+It also works as a dmenu replacement in scripts:
+
+```sh
+printf '%s\n' one two | ~/scripts/menu.sh "Pick one"
+```
+
+{M1-<Tab>} opens the window switcher at the last window you used. Tab cycles, Enter focuses, {=Ctrl+W} closes the window. Filter by title, `:app` or `@workspace`.
+
+## Bar
+
+The time is in the middle, with the date on a calendar leaf next to it. On the left edge the leaf is below the time. At midnight it turns. A click on the clock opens the widget you used last.
+
+::: piece bar
+The bar: time and date in the middle, the status icons at the end. Drag an icon to move it, or drop it on the arrow to tuck it away. This demo needs JavaScript.
+:::
+
+**Workspaces** are at the other end. Occupied ones show the icons of their programs, empty ones a dot. Hover over one for live window previews, or drag an icon to move the window to another workspace.
+
+**The layout indicator** has one tile per window and is animated along with the windows.
+
+**Activities split off from the clock** as separate drops: music, a timer, a recording, the next event, microphone use, a low battery. At most two are visible. A click opens its widget, but stops a recording. A right-click pauses the song or the timer, and mutes the microphone.
+
+{M-S-b} moves the bar between the top and the left edge, and {M-C-<Space>} hides it. On the left edge the first letter of the desktop stands at the top. Its whole name appears when you switch to it or point at it, and a click opens the list of desktops.
+
+### Arranging It
+::find change bar side vertical left position order customize
+
+- **Drag a sign** to another place, and the others make room. Drop it on the arrow to tuck it away, or drag it out of the opened row to have it back.
+- **{M-M1-b} or a click on the arrow** brings out what is tucked away. The same again, Escape, or moving the pointer away puts it back.
+- **From the fourth tray program on,** they are tucked away automatically. If space gets short, words go first, then the least important icons, also behind the arrow.
+- **What matters comes out by itself:** a low battery, a lost network, or a tray program that wants attention.
+
+Search for "Bar" in the launcher to get all of it as one list, where each item is shown, tucked away or off. The clock and the workspaces always stay. It applies to every screen and both edges.
+
+### What Fills Up
+
+**The song is a liquid.** It fills its drop as far as the song has come, and its surface moves with the sound, even at a low volume. In the left bar it stands upright and rises. In Today it is larger, and in the music widget you see only the surface, i.e., the last seconds of the song. [Try it](seseragi#the-song-in-the-bar)
+
+**So is everything else that fills:** volume, battery, downloads and processor cores in bars, timers and focus sessions in round glasses. Each moves differently, so you can tell them apart. [Try them](seseragi#what-fills-up)
+
+## Notifications
+
+{M-n} dismisses the current one. {M-S-n} opens the history, grouped by program: → expands a group, Enter opens a notification, Space shows its full text, R replies.
+
+The history is only kept in memory, so a restart clears it.
+
+## Lock Screen
+::find lockscreen lock password timeout
+
+Lock from {M-<Escape>}, or let it lock on idle. The monitors turn off after 10 minutes and the session locks after 15, or after 3 and 5 on battery. Idle inhibitors (e.g. a video player) are respected.
+
+Start typing right away and press Enter. There is no field to focus first.
+
+::shot lock | The lock screen: the wallpaper with a small white bird in it, and the time | The lock screen. | all
+
+The computer only suspends once the session is locked. If locking fails, the pill shows **Can't lock** in red and suspend is blocked until it works again.
+
+## Sounds
+
+Every click, step and bell comes from [Suikin](suikin), and none of it from a file. {M-C-S-s} goes through its three sets, `dew`, `drop` and `cream`, and off. [Hear them all](suikin#hear-them-all)
+
+## Crash Handling
+
+It restarts by itself, and your windows are not affected. If it keeps crashing on startup, a plain bar replaces it, with a button to retry. The reason is in `~/.local/state/island.log`.

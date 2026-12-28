@@ -1,0 +1,95 @@
+title: Test coverage
+seek: Tested on eight NVIDIA cards, and what is not yet
+short: Test coverage
+group: Begin
+order: 120
+says: What has been tested, on what, and what has not been tested at all.
+find: status hardware laptop nvidia virtual machine bugs numbers performance speed memory known limits not yet missing
+---
+! So far: eight NVIDIA cards, passed through to rented VMs with Intel and AMD processors, and two monitors on a VM on a Mac. Still missing: AMD and Intel graphics, laptops, a PC without a VM, and long-term use.
+
+## Overview
+
+| | |
+| --- | --- |
+| **Graphics cards** | eight from NVIDIA, five different models, with its own driver: see [below](#real-graphics-cards) |
+| **Monitors** | two, one above the other, at 60 Hz, from a VM on a Mac |
+| **x86_64** | `setup.sh` from beginning to end on a fresh Arch, on seven machines with an RTX card. The desktop ran there afterwards |
+| **A long run** | 100 minutes of ordinary use by a script, on xmonad and the RTX 5070, without a crash or a restart |
+| **Manually** | the whole desktop, in VMs on ARM |
+| **Automated** | xmonad on Minato (`minato/check`) and the island (`tests/check/run`), all headless |
+| **Not yet** | AMD or Intel graphics, a monitor plugged into a real card, a PC that is not a VM, a laptop, a touchpad, waking from sleep, long-term use |
+
+## Real Graphics Cards
+
+| Card | Processor | Output |
+| --- | --- | --- |
+| RTX 5070 | AMD Ryzen 9 5900XT | 1440p at 144 Hz |
+| RTX 5060 Ti | AMD Ryzen 9 9950X | 1440p at 144 Hz |
+| RTX 5060 | AMD Ryzen 9 3950X | 1440p at 144 Hz |
+| RTX 5060 | AMD Ryzen 9 5950X | 1440p at 144 Hz |
+| RTX 5060 | AMD EPYC 7K62 | 1440p at 144 Hz |
+| RTX 4060 Ti | AMD Ryzen 9 3900X | 1440p at 144 Hz |
+| RTX 4060 Ti | Intel Core i5-11400 | 1440p at 144 Hz |
+| GTX 1660 Super | Intel Xeon W-2133 | 1440p at 60 Hz |
+
+They were rented, as VMs that had the card to themselves. The output is the card's HDMI port, with a virtual monitor on it. The demo video was recorded on an RTX 5070 beside a Ryzen 9 5900XT, like the one in the table.
+
+On the RTX 5060 Ti, 20 of 23,546 frames took longer than one and a half refreshes. On the RTX 4060 Ti beside the Ryzen 9 3900X it was about 2 in 100 when only the focus changed, with the card at its lowest clock. On the RTX 5060 beside the Ryzen 9 5950X, switching the desktop took 1.6 to 1.8 seconds.
+
+On the RTX 5070 beside the Ryzen 9 5900XT a script used xmonad for 100 minutes: 143 rounds of windows, panels, searches, themes, wallpapers and locking. Nothing crashed or had to be restarted, and 863 of 693,690 frames came late.
+
+On the RTX 4060 Ti beside the Core i5-11400, `setup.sh` installed the desktop on a system that had a login screen of its own (27 December 2026).
+
+- **The lock** was killed ten times on each of the three desktops, and recorded at 60 frames a second. It came back each time, and no frame shows the open window.
+- **Updates:** one with the right signature was taken. One signed with another key and one without a signature were refused, and nothing changed.
+- **Removal:** `./setup.sh remove` put the old login screen back as it had been and left no file of ours in the system. The desktop was then installed again.
+- **The Starter Kit:** `./setup.sh kit` installed xmonad as the only desktop, with 9.12.5, the compiler at that time. The first attempt stopped at xmonad, because the Stack in Arch's repositories was too old for that compiler. The setup now brings a newer one, and took 5 minutes with Arch's packages and Rust's libraries already there. With the present compiler, {version GHC}, xmonad and this config were built on x86_64 the same day, in a container.
+
+## Measurements
+
+Taken on 23 December 2026 in a small VM with one core, at 1920×1080 and 60 Hz:
+
+::table minato/README.md | Measured
+
+In a VM with four cores and 8 GB, the whole desktop used 0.05% CPU at idle, with no window open.
+
+## Needs Physical Hardware
+
+None of this has been tested:
+
+- **Graphics:** Intel and AMD drivers, a monitor plugged into a real card, and its cable pulled out while the desktop runs.
+- **Power:** waking from sleep, and turning the monitors off when idle. A rented VM locked and went to sleep, but did not wake, with this desktop or without it.
+- **Keyboard:** key repeat, and the dual-function keys.
+- **Laptop hardware:** sound, Wi-Fi, Bluetooth, battery, brightness.
+
+## Not Tested at All
+
+- **The polkit prompt,** and a wrong password at the login screen. The right one was tried there. The lock screen was tried with both, in a VM and on the RTX 4060 Ti beside the Core i5-11400.
+- **Widgets** with a real calendar, player, chat client, headset or network. The checks use made-up ones.
+- **Night light.** A VM's output does not change with it.
+- **Widgets on niri and Hyprland,** except where an automated check covers them.
+- **Hyprland live over niri,** which needs a GPU, and xmonad live over Hyprland.
+
+## Known Limits
+
+- With two GPUs, only one is used.
+- No tearing for games and no HDR. VRR and 10-bit colour are implemented, but unconfirmed for lack of hardware that supports them.
+- niri cannot capture a window without also writing it to the clipboard, so window previews there are boxes with icons.
+- `setup.sh` is for Arch Linux only. The Rust and QML parts can be built separately on other distributions.
+- Umbriel is planned as a fourth desktop and not included yet.
+
+## Report a Bug
+
+[Open an issue](https://github.com/NeshHari/Kazahana/issues/new/choose). There is a form for each kind of report. What I need:
+
+- what you did, and what happened instead of what you expected,
+- the output of `watari doctor`,
+- your computer and GPU, or that it is a VM,
+- the commit: `git log -1 --format=%h` in the cloned folder.
+
+Issues are public, so remove names and locations first. Security vulnerabilities do not belong there: `.github/SECURITY.md` says where to report them, and `docs/security.md` what was checked before 0.1.0, how, and with what result.
+
+## If You Have Real Hardware
+
+`minato/hardware/report` tests a GPU in two minutes and prints a report without your name or hostname. Nothing is sent. One such report from any Intel, AMD or NVIDIA card would help more than anything else right now.

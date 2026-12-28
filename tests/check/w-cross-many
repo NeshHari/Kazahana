@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Many crossings in a row between xmonad and niri: none lost, none stuck, and nothing left behind that grows.
+#
+#   tests/check/w-cross-many          thirty of them
+#   N=200 tests/check/w-cross-many    that many
+#   BREAK=3 SEED=7 …                  in every third, on average, something is broken at random
+#   APPS="ghostty" …                  with two terminals besides the two small windows
+#   NICE=5 …                          at a lower priority than the rest of the machine
+# Each crossing has a line in $out/table: its number, the desktop, what was broken, how long until the
+# desktop was ready and the picture gone, and the memory, threads and files Watari holds then.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+[ -z "${NICE:-}" ] || renice -n "$NICE" $$ >/dev/null
+crossing_ready; crossing_begin xmonad
+pane one 3a5a8a; pane two 8a3a5a; want=2
+[ -z "${APPS:-}" ] || { terminal three; terminal four; want=4; }
+cat >"$out/many.py" <<'P'
+import json, os, random, re, signal, subprocess, sys, time
+rt, home, log, want, count, broken, seed = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6]), int(sys.argv[7])
+table = open(sys.argv[8], "w", buffering=1); chance = random.Random(seed)
+way, line = home + "/.local/state/watari/way", home + "/.local/state/watari/timeline"
+stages = ["the old desktop ends", "the next desktop starts", "the next desktop has a screen", "the island draws", "the island lets go", "the next window", "the windows close", "its picture is taken"]
+def mine():
+    for p in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            if b"XDG_RUNTIME_DIR=" + rt.encode() in open(f"/proc/{p}/environ", "rb").read().split(b"\0"): yield int(p), open(f"/proc/{p}/cmdline", "rb").read().split(b"\0")[0].decode().split("/")[-1].strip("."), open(f"/proc/{p}/stat").read().rsplit(")", 1)[1].split()[0]
+        except OSError: pass
+def named(*names): return [p for p, n, s in mine() if any(n.startswith(x) for x in names) and s != "Z"]
+def text(path):
+    try: return open(path, errors="replace").read()
+    except OSError: return ""
+def status():
+    try: return json.loads(subprocess.run(["watari", "status"], capture_output=True, text=True, timeout=25).stdout)
+    except (ValueError, subprocess.TimeoutExpired): return {}
+def door(): return max((e for e in os.scandir(rt) if re.fullmatch(r"wayland-\d+", e.name)), key=lambda e: e.stat(follow_symlinks=False).st_mtime_ns).name
+def island(word):
+    try: return subprocess.run(["qs", "ipc", "-c", "island", "call", "island", word], capture_output=True, text=True, timeout=6, env=dict(os.environ, WAYLAND_DISPLAY=door())).stdout.strip()
+    except (subprocess.TimeoutExpired, ValueError, OSError): return "?"
+def titles(on):
+    try:
+        desk = json.loads(text(rt + "/xmonad/_DESK" if on == "xmonad" else f"{rt}/watari/desk-{door()}"))
+        return sorted(w["title"] for s in desk["ws"] for w in s["wins"])
+    except (ValueError, KeyError): return []
+def until(what, seconds, pause=.004):
+    end = time.time() + seconds
+    while time.time() < end:
+        if what(): return True
+        time.sleep(pause)
+    return False
+def held():
+    w = [p for p, n, _ in mine() if n == "watari" and b"\0run\0" in open(f"/proc/{p}/cmdline", "rb").read()][0]
+    s = text(f"/proc/{w}/status"); num = lambda k: int(re.search(k + r":\s+(\d+)", s).group(1))
+    return dict(rss=num("VmRSS"), threads=num("Threads"), fds=len(os.listdir(f"/proc/{w}/fd")), procs=len([1 for _, _, s in mine() if s != "Z"]), zombies=len([1 for *_, s in mine() if s == "Z"]), files=sum(len(f) + len(d) for _, d, f in os.walk(rt)), sockets=sum(1 for d, _, f in os.walk(rt) for x in f if (os.stat(f"{d}/{x}", follow_symlinks=False).st_mode & 0o170000) == 0o140000))
+killed = {"the desktop": ("niri", "minato"), "the island": ("qs", "quickshell", "quickshell-wra"), "the parts": ("watari",)}
+def harm():
+    """what is done to it, at which stage, and how it is undone"""
+    who, stage, how = chance.choice(list(killed)), chance.choice(stages), chance.choice(["kill", "stop"])
+    return who, stage, how, chance.random() * .15
+def do(who, how):
+    pids = named(*killed[who])
+    if who == "the parts": pids = [p for p in pids if b"\0parts\0" in open(f"/proc/{p}/cmdline", "rb").read()]
+    for p in pids:
+        try: os.kill(p, signal.SIGKILL if how == "kill" else signal.SIGSTOP)
+        except OSError: pass
+    return pids if how == "stop" else []
+on, before, lost, rows = "xmonad", held(), 0, []
+print("before:", before)
+for i in range(1, count + 1):
+    to = "niri" if on == "xmonad" else "xmonad"
+    what = harm() if broken and chance.randrange(broken) == 0 else None
+    size, stopped, said, t = len(text(log)), [], text(log).count(f"watari: {to} is ready, "), time.time()
+    ask = subprocess.Popen(["watari", "to", to], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    if what:
+        until(lambda: "> " + what[1] in text(way), 12, .0005); time.sleep(what[3]); stopped = do(what[0], what[2])
+    new = lambda: text(log)[size:]
+    try: answer = ask.communicate(timeout=30)[0].strip()
+    except subprocess.TimeoutExpired: ask.kill(); answer = "NO ANSWER"
+    ready = until(lambda: " is ready, " in new() if not what else (status().get("ready") and (" is ready, " in new() or answer)), 90 if what else 40)
+    a = (time.time() - t) * 1000
+    if stopped and what[0] != "the island":
+        # The stopped processes go on now, and must do no harm any more.
+        time.sleep(1)
+        for p in stopped:
+            try: os.kill(p, signal.SIGCONT)
+            except OSError: pass
+    now = status().get("desktop") if what else to
+    seen = until(lambda: island("covered") == "0", 60, .02); b = (time.time() - t) * 1000
+    all_ = until(lambda: titles(now)[:want] and len(titles(now)) == want, 45 if what else 8, .02)
+    try: held()
+    except IndexError: lost += 1; print(f"FAILED: number {i}, {on} to {to}{', ' + ' '.join(what[:3]) if what else ''}: the session has ended"); print("\n".join("   " + l for l in new().splitlines() if l.startswith("watari"))[-2500:]); break
+    row = dict(n=i, to=to, on=now, ms=round(a), seen=round(b), harm=" ".join(what[:3]) if what else "", **held()); rows.append(row); table.write(json.dumps(row) + "\n")
+    if not (ready and seen and all_ and now) or (not what and now != to):
+        lost += 1; print(f"FAILED: number {i}, {on} to {to}{', ' + row['harm'] if what else ''}: ready {ready}, seen {seen}, on {now} with {titles(now)}; it said \"{answer}\""); print("\n".join("   " + l for l in new().splitlines() if l.startswith("watari"))[-1500:]); print("   way: " + text(way).replace("\n", " | "))
+        if not (ready and now): break
+    if what: time.sleep(1.5)
+    on = now
+def spread(name, all_):
+    s = sorted(all_); at = lambda q: s[min(len(s) - 1, int(q * len(s)))]
+    if s: print(f"{name}: {len(s)}, least {s[0]}, a quarter {at(.25)}, half {at(.5)}, three quarters {at(.75)}, 95 of 100 {at(.95)}, 99 {at(.99)}, most {s[-1]} ms")
+whole = [r for r in rows if not r["harm"]]
+for d in ("niri", "xmonad"): spread(f"to {d}, ready", [r["ms"] for r in whole if r["to"] == d]); spread(f"to {d}, the picture gone", [r["seen"] for r in whole if r["to"] == d])
+spread("with something broken, ready", [r["ms"] for r in rows if r["harm"]])
+time.sleep(12)
+try: print("after:", held())
+except IndexError: print("after: the session is gone")
+# Compares the second fifth with the last one: what is allocated only once, early on, is no leak.
+fifth = max(1, len(rows) // 5); mean = lambda k, part: sum(r[k] for r in part) / len(part); grown = []
+for k in ("rss", "threads", "fds", "procs", "zombies", "files", "sockets"):
+    x, y = mean(k, rows[fifth:2 * fifth] or rows), mean(k, rows[-fifth:]); print(f"   {k}: {x:.1f} then {y:.1f}")
+    if y > x * 1.15 + (600 if k == "rss" else 1.5): grown.append(k)
+if grown: print("FAILED: it grows:", ", ".join(grown))
+if lost: print(f"FAILED: {lost} of {len(rows)}")
+if not (grown or lost) and len(rows) == count: print(f"ok: {len(rows)} crossings, none lost and none stuck, and nothing that grows{f', with {sum(1 for r in rows if r['harm'])} broken at random' if broken else ''}")
+else: sys.exit(1)
+P
+python3 -u "$out/many.py" "$rt" "$h" "$log" "$want" "${N:-30}" "${BREAK:-0}" "${SEED:-1}" "$out/table"

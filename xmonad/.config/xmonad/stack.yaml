@@ -1,0 +1,48 @@
+# Every library comes from this snapshot; stack.yaml.lock holds its checksum.
+# setup.sh fetches the three packages.
+snapshot: lts-25.2
+# The snapshot's own is 9.12.5, which Haskell Language Server 2.15 does not
+# support. It does support this one, so your editor can check your config.
+compiler: ghc-9.12.4
+# GHC's own builds of it differ, and the language server from GHCup only takes
+# a project whose compiler is the build it was made with: these two.
+setup-info:
+  ghc:
+    linux64-tinfo6:
+      9.12.4:
+        url: https://downloads.haskell.org/~ghc/9.12.4/ghc-9.12.4-x86_64-rocky8-linux.tar.xz
+        content-length: 305668716
+        sha256: 414357ae54a4b978b773f8408ede2ea7fe95dd5ecc9259580860c1446e0ddf31
+    linux-aarch64-tinfo6:
+      9.12.4:
+        url: https://downloads.haskell.org/~ghc/9.12.4/ghc-9.12.4-aarch64-deb12-linux.tar.xz
+        content-length: 290846924
+        sha256: 8d093562f4d54b69fc57f94c021138d8595554407bc2828962cf6bdd394a6c97
+packages:
+  - xmonad
+  - xmonad-contrib
+  - xmonad-extras
+# Most of xmonad-extras is built as it is. What needs more libraries is off
+# until you set its line to true and press Super+Q. The times are of a first
+# build with four processors of an Apple M-series.
+#   with_hint  XMonad.Actions.Eval, XMonad.Hooks.EvalServer and
+#              XMonad.Prompt.Eval, Haskell typed while xmonad runs: 10 seconds
+#              and 4 MB. xmonad is then linked against the libraries in
+#              .stack-work, so that folder has to stay.
+#   with_mpd   XMonad.Prompt.MPD, songs of the music player daemon: 26 seconds
+#              and 13 MB.
+#   with_hlist XMonad.Config.Alt, a config put together from pieces that sort
+#              themselves: about 2 minutes and 2 GB once, because no snapshot has
+#              HList, so stack fetches the whole index of Hackage for it. It
+#              needs the lines at the end of this file too.
+flags:
+  xmonad-extras:
+    with_hint: false
+    with_mpd: false
+    with_hlist: false
+# HList says it is for older compilers, and builds with this one:
+# extra-deps:
+#   - HList-0.5.4.0
+# allow-newer: true
+# allow-newer-deps:
+#   - HList

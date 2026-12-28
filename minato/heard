@@ -1,0 +1,24 @@
+# For checks of input: starts windows and input methods that log what reaches them, and reads the logs.
+tell() { rm -f "$TRY_DIR/$1.n"; "$try" run python3 "$MINATO_HERE/checks/tell.py" "$@" >"$TRY_DIR/$1.log" 2>&1 & }
+windows() { [ "$(ask windows | grep -c ^window)" = "$1" ]; }
+# box WINDOW: x y width height
+box() { window "$1" | sed 's/ drawn .*//' | cut -d' ' -f3- | grep -oE -- '-?[0-9]+' | tr '\n' ' '; }
+HEARS='key |all|not all|finger|seat|text|swipe|pinch|rest|pen|on|off|una'
+lines() { grep -E "^($HEARS)" "$TRY_DIR/$1.log" || true; }
+# heard NAME: what it said since `forget`, in one line: only lines that HEARS matches, without those that NOT deletes
+heard() { lines "$1" | tail -n +$(($(cat "$TRY_DIR/$1.n" 2>/dev/null || echo 0) + 1)) | sed "${NOT:-}" | grep . | tr '\n' ';'; }
+# forget NAME...: `heard` starts from here. What is still on its way gets time to arrive first.
+forget() { local n; sleep 0.4; for n in "$@"; do lines "$n" | wc -l >"$TRY_DIR/$n.n"; done; }
+# hears WHAT NAME WANTED: waits up to twenty seconds for it, or half a second if nothing is wanted
+hears() {
+  local got; [ -n "$3" ] || sleep 0.5
+  for _ in $(seq 200); do got=$(heard "$2"); [ "$got" = "$3" ] && break; sleep 0.1; done
+  forget "$2"; is "$1" "$got" "$3"
+}
+# comes WHAT WANTED COMMAND...: the same for the output of a command
+comes() {
+  local what=$1 want=$2 got; shift 2
+  for _ in $(seq 200); do got=$("$@") || true; [ "$got" = "$want" ] && break; sleep 0.1; done
+  is "$what" "$got" "$want"
+}
+focused() { ask windows | grep 'focused true' | cut -d' ' -f2; }

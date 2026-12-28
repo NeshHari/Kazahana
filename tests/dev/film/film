@@ -1,0 +1,194 @@
+#!/usr/bin/env bash
+# Films the real desktop, frame by frame, without a screen or a graphics card: every movement by real
+# key and pointer events, the same ones each time. See README.md here.
+#
+#   film PLAY...                  a file of plays/ each, without .play: PLAY.mkv (lossless), PLAY.log, PLAY.marks
+#   SIZE=1920x1080 THEME=ukiyo    the screen, and the theme it begins with; half the size and half the scale is a rough take
+#                                 that looks the same and is there in a quarter of the time
+#   SCALE=1.25                    everything larger on the same screen, and as sharp: most will see it on a phone
+#   SLOW=24                       how much slower the clock runs; more where late.py finds late frames
+#   DAY=2026-04-11T17:20:00       another moment for the film to be in (UTC). Without it, it is now: the weather is real
+#   ZONE=Asia/Tokyo               the desktop's time zone
+#   STILL=1                       no film: a picture at each mark, quickly, to look at a play while it is written
+#   MINATO=PROGRAM                one that is built already, in the way below
+#
+# From the Mac: SCRIPT=1 ENV="THEME=ukiyo SCALE=1.25" tools/check.sh demo-film "../dev/film/film full"
+set -eu
+me=$(cd "$(dirname "$0")" && pwd) here=$(cd "$(dirname "$0")/../../check" && pwd)
+repo=$(cd "$here/../.." && pwd) out=${CHECK_OUT:-$(mktemp -d)}/film more=${UTAKATA_TOOLS:-$HOME/utakata-tools}
+size=${SIZE:-1920x1080} theme=${THEME:-ukiyo} slow=${SLOW:-24}
+desk=$here/desk tools=$(readlink -f "$here/.tools"); export DESK_DIR=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+dir=$DESK_DIR; PATH="$tools/bin:$PATH"
+mkdir -p "$out/bin" "$out/make"; clock=$out/clock.now
+player= reel= hand= plays=
+air=$dir-links pw=$dir-sound
+trap 'kill $plays $player $reel $hand 2>/dev/null || true; "$desk" stop; "$out/links/links-bus" stop "$air"; "$here/sound-server" stop "$pw"' EXIT
+fail() { echo "FAILED: $*"; "$desk" shot "$out/failed.png" || true; tail -5 "$dir/island.log" || true; exit 1; }
+
+# --- The clock and the recorder
+gcc -O2 -shared -fPIC -o "$out/slow.so" "$me/slow.c" -ldl
+if [ "$me/reel.c" -nt "$out/reel" ]; then
+  w=$(ls -d /nix/store/*-wayland-1.*-dev | head -1) s=$(ls /nix/store/*wayland-scanner*/bin/wayland-scanner | head -1)
+  l=$(ldd "$tools/bin/grim" | sed -n 's/.*libwayland-client.so.0 => \([^ ]*\) .*/\1/p')
+  x=$(ls /nix/store/*wlr-protocols*/share/wlr-protocols/unstable/wlr-screencopy-unstable-v1.xml "$HOME"/.cargo/registry/src/*/wayland-protocols-wlr-*/wlr-protocols/unstable/wlr-screencopy-unstable-v1.xml 2>/dev/null | head -1)
+  "$s" client-header "$x" "$out/make/sc.h"; "$s" private-code "$x" "$out/make/sc.c"
+  gcc -O2 -I"$w/include" -I"$out/make" -o "$out/reel" "$me/reel.c" "$out/make/sc.c" "$l" -Wl,-rpath,"${l%/*}"
+fi
+
+# --- Minato, from the same source, but built so that it asks for the time where slow.c can answer:
+# some of what it is made of (rustix) goes past libc unless told not to.
+minato=${MINATO:-$(CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$repo/minato/target}/slow RUSTFLAGS="--cfg rustix_use_libc" "$here/build-minato")}
+[ -x "$minato" ] || { echo "FAILED: no Minato"; exit 1; }
+
+# --- What is on the desktop: made up, all of it
+for p in "$more"/lib/pkgconfig "$more"/share/pkgconfig; do [ ! -d "$p" ] || export PKG_CONFIG_PATH=$p:${PKG_CONFIG_PATH:-}; done
+(cd "$repo/utakata" && PATH="$PATH:$more/bin" cargo build -q --release -p utakata)
+ln -sf "${CARGO_TARGET_DIR:-$repo/utakata/target}/release/utakata" "$out/bin/utakata"
+vinput=$(command -v vinput)
+# Nothing here may end or lock the machine it runs on, or make a noise.
+for c in systemctl loginctl systemd-inhibit pw-play; do printf '#!/bin/sh\nexit 0\n' >"$out/bin/$c"; chmod +x "$out/bin/$c"; done
+# Everything that lives on the desktop has the film's clock, and nothing else does.
+export SLOW_CLOCK=$clock
+cat >"$out/bin/vinput" <<IN
+#!/bin/sh
+export LD_PRELOAD="$out/slow.so"
+exec "$vinput" "\$@"
+IN
+cat >"$out/bin/minato" <<IN
+#!/bin/sh
+ZONE="${ZONE:-Asia/Tokyo}" SCALE="${SCALE:-1}" SLOW="${STILL:-$slow}" sh "$me/home.sh" "$repo" "$dir/home" "$theme" "$tools" >"$out/home.log" 2>&1
+export XCURSOR_PATH="$dir/home/.local/share/icons:$tools/share/icons" XCURSOR_THEME=catppuccin-mocha-dark-cursors XCURSOR_SIZE=${POINTER:-34}
+export LD_PRELOAD="$out/slow.so"
+exec "$minato" "\$@"
+IN
+# What sounds, for Uneri: the song (song.rs), given out by `ear`.
+[ "$out/song.f32" -nt "$me/song.rs" ] || { rustc -O -A warnings "$me/song.rs" -o "$out/song" && "$out/song" "$out/song.wav" && ffmpeg -nostdin -v error -y -i "$out/song.wav" -f f32le -ac 2 -ar 48000 "$out/song.f32"; }
+record=$(command -v pw-record)
+cat >"$out/bin/pw-record" <<IN
+#!/bin/sh
+case "\$*" in *watari-hear*) exec env -u LD_PRELOAD python3 "$me/ear" "$clock" "$out/song.f32" "$out/song.at" ;; esac
+exec "$record" "\$@"
+IN
+chmod +x "$out/bin/pw-record"; export DESK=$desk SLOW_SO=$out/slow.so
+# What "run" in a play starts is drawn like everything else.
+export DRAWN="__EGL_VENDOR_LIBRARY_DIRS=$tools/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$tools/lib LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe QT_QUICK_CONTROLS_STYLE=Basic"
+# It has to be known if the island ends: it is started again by itself, and the film would show that.
+rm -f "$out/ended"; qs=$(command -v qs)
+cat >"$out/bin/qs" <<IN
+#!/bin/sh
+case " \$* " in *" -c island --no-color "*) ;; *) exec "$qs" "\$@" ;; esac
+"$qs" "\$@" & c=\$!; trap 'kill \$c' TERM INT HUP
+wait \$c; echo "\$? after \$(ps -o etimes= -p \$\$) s" >>"$out/ended"
+IN
+chmod +x "$out/bin/minato" "$out/bin/vinput" "$out/bin/qs"
+# A computer like others: networks, headphones and a battery, all made up (tests/check/links.py), and a loudspeaker
+# that only pretends. The charger is in it: on the battery the oil under the cursor waits. Without them the control centre says that none of it is there. No mark of anybody's in it.
+mkdir -p "$out/links"; ln -sfn "$tools" "$out/links/.tools"; cp "$here/links-bus" "$out/links/"
+sed 's/WH-1000XM5/Cicada Headphones/; s/MX Master 3S/Pebble Mouse/; s/OnBattery=has/OnBattery=False/; s/State=2, TimeToEmpty=11400/State=1, TimeToFull=5400/' "$here/links.py" >"$out/links/links.py"
+"$out/links/links-bus" start "$air" || fail "no made-up networks"
+"$here/sound-server" start "$pw" bare || fail "no made-up loudspeaker"
+pipe() { PIPEWIRE_RUNTIME_DIR=$pw "$@"; }
+for n in "speakers Speakers Audio/Sink 0.62" "mic Microphone Audio/Source 0.8"; do
+  set -- $n "$@"
+  pipe pw-cli create-node adapter "{ factory.name=support.null-audio-sink node.name=$1 node.description=$2 media.class=$3 object.linger=true monitor.channel-volumes=true audio.position=[FL FR] }" >/dev/null; sleep 1
+  s=$(pipe pw-cli info "$1" | sed -n 's/^\s*id: \([0-9]*\).*/\1/p'); pipe wpctl set-default "$s"; pipe wpctl set-volume "$s" "$4"; shift 4
+done
+# A lamp behind the screen, made up. The weather and the rates of exchange are the real ones, from the internet.
+cat >"$out/bin/brightnessctl" <<IN
+#!/bin/sh
+f=$out/lamp; [ -s "\$f" ] || echo 60 >"\$f"; n=\$(cat "\$f")
+for a in "\$@"; do case \$a in *%+) n=\$((n + \${a%\%+})) ;; *%-) n=\$((n - \${a%\%-})) ;; [0-9]*%) n=\${a%\%} ;; esac; done
+[ "\$n" -le 100 ] || n=100; [ "\$n" -ge 1 ] || n=1; echo "\$n" >"\$f"
+case " \$* " in *" -m "*) echo "lamp,backlight,\$n,\$n%,100" ;; esac
+IN
+chmod +x "$out/bin/brightnessctl"; rm -f "$out/lamp"
+# The song also sounds, into the loudspeaker that isn't one, so that the list of what makes a noise has it.
+(while :; do pipe pw-play -P '{ application.name="Music" application.id="music" media.name="Slow Honey" node.name="music" }' "$out/song.wav" >/dev/null 2>&1 || sleep 5; done) & plays=$!
+export DESK_PATH=$out/bin:$air/bin MINATO=$out/bin/minato
+python3 "$me/clock" "$clock" start "${DAY:-$(date -u +%FT%TZ | tr -d Z)}"
+TZ=${ZONE:-Asia/Tokyo} python3 "$me/state.py" "$out/seed.json"
+DESK_BUS=1 DESK_STATE=$out/seed.json DESK_ENV="PIPEWIRE_RUNTIME_DIR=$pw DBUS_SYSTEM_BUS_ADDRESS=$("$out/links/links-bus" address "$air") XDG_DATA_DIRS=$tools/share USER=ren TZ=${ZONE:-Asia/Tokyo} SHELL=$tools/bin/fish ${MORE:-}" \
+  "$desk" start "$size@${SCALE:-1}" >"$out/desk.log" 2>&1 || { cat "$out/desk.log" "$dir/minato.log" | tail -30; exit 1; }
+ask() { timeout 20 "$desk" run qs ipc -c island call island "$@"; }
+rest() {
+  local still=0
+  for _ in $(seq 400); do
+    if [ "$(ask moving)" = 0 ]; then still=$((still + 1)); else still=0; fi
+    [ $still -lt 8 ] || return 0
+    sleep 0.1
+  done
+  fail "it does not come to rest"
+}
+i=0
+for p in ukiyo-light/susuki dark/nagisa ukiyo/yoake; do
+  i=$((i + 1))
+  [ -e "$out/cover$i.png" ] || ffmpeg -v error -y -i "$repo/wallpapers/wallpapers/$p.png" -vf 'scale=500:500:force_original_aspect_ratio=increase,crop=500:500' -frames:v 1 "$out/cover$i.png"
+done
+# The player of the checks, with a band that does not sound like a check.
+sed 's/The Test Tones/Made for this desktop/g; s/Window Seat/Slow Honey/g; s/Late Trains/Kazahana/g; s/= .Test./= "Music"/; s/, 214)/, 157)/; /^GLib.MainLoop/d' "$repo/tests/dev/live/player.py" >"$out/player.py"
+# It plays the song of the film, so it is where the song is: hand.py writes that down.
+cat >>"$out/player.py" <<IN
+import gc
+me, seen = next(o for o in gc.get_objects() if type(o) is Player), [None]
+def look():
+    try: at = open("$out/song.at").read()
+    except OSError: return True
+    if at != seen[0]:
+        seen[0] = at; begun, second = map(float, at.split()); me.go(second + time.monotonic() - begun / 1000); me.Seeked(dbus.Int64(me.place() * 1e6))
+    return True
+GLib.timeout_add(20, look); GLib.MainLoop().run()
+IN
+"$desk" run env LD_PRELOAD="$out/slow.so" desk-python "$out/player.py" "$out"/cover[123].png >"$out/player.log" 2>&1 & player=$!
+"$desk" run env XDG_STATE_HOME="$dir/home/.local/state" watari theme "$theme" >"$out/theme.log" 2>&1 || true
+rest
+
+# --- The plays
+feed() { cat >"$dir/kin"; }
+marked() { grep -c "^end " "$dir/vinput.log" 2>/dev/null || true; }
+for name in "$@"; do
+  play=$me/plays/$name.play; [ -e "$play" ] || fail "there is no $play"
+  # What is before the line "film" is played at the machine's pace and is not in the film. "like NAME" brings the
+  # preparation of plays/NAME.start with it.
+  like=$(sed -n '/^film$/q;s/^like //p' "$play"); { [ -z "$like" ] || cat "$me/plays/$like.start"; sed '/^film$/,$d;/^like /d' "$play"; } >"$out/before.play"
+  sed '1,/^film$/d' "$play" >"$out/now.play"
+  rm -f "$out/song.at"
+  if grep -q ' end$' "$out/before.play"; then
+    n=$(marked); python3 "$me/hand.py" "$out/before.play" "$size" "$clock" | feed
+    for _ in $(seq 1200); do [ "$(marked)" -gt "$n" ] && break; sleep 0.1; done; rest; sleep 1
+  fi
+  n=$(marked); lines=$(wc -l <"$dir/vinput.log")
+  if [ -n "${STILL:-}" ]; then
+    # The clock at half its pace, and a picture as soon as a mark is said.
+    python3 "$me/clock" "$clock" rate "${RATE:-0.3}" >/dev/null; python3 "$me/hand.py" "$out/now.play" "$size" "$clock" | feed & seen=0
+    for _ in $(seq 12000); do
+      w=$(tail -n +$((lines + 1)) "$dir/vinput.log" | grep -v '^~' | sed -n "$((seen + 1))s/ .*//p")
+      [ -z "$w" ] || { seen=$((seen + 1)); "$desk" run "$tools/bin/grim" -c -t jpeg -q 92 "$out/$name.$(printf %02d $seen)-$w.jpg"; }
+      [ "$w" != end ] || break
+      sleep 0.02
+    done
+    python3 "$me/clock" "$clock" rate 1 >/dev/null; continue
+  fi
+  s=$SECONDS; rm -f "${out:?}/stop" "${out:?}/${name:?}.log"
+  python3 "$me/clock" "$clock" rate "$(awk -v s="$slow" 'BEGIN {print 1 / s}')" >/dev/null
+  "$desk" run env LD_PRELOAD="$out/slow.so" "$out/reel" "$out/$name.log" "$out/stop" 2>"$out/$name.reel" |
+    ffmpeg -v error -y -f rawvideo -pix_fmt bgr0 -s "$size" -r 60 -i - -c:v libx264rgb -qp 0 -preset ultrafast "$out/$name.mkv" & reel=$!
+  for _ in $(seq 200); do [ -s "$out/$name.log" ] && break; sleep 0.1; done
+  python3 "$me/hand.py" "$out/now.play" "$size" "$clock" | feed & hand=$!
+  for _ in $(seq 90000); do [ "$(marked)" -gt "$n" ] && break; sleep 0.1; [ ! -s "$out/ended" ] || break; kill -0 $reel 2>/dev/null || fail "the recorder ended: $(cat "$out/$name.reel")"; done
+  [ ! -s "$out/ended" ] || fail "the island ended in the film: $(cat "$out/ended"); $(grep oom_kill /proc/vmstat)"
+  [ "$(marked)" -gt "$n" ] || fail "the play did not end"
+  : >"$out/stop"; wait $reel || fail "the recorder: $(cat "$out/$name.reel")"; reel=
+  python3 "$me/clock" "$clock" rate 1 >/dev/null
+  # vinput says the time of day, reel the clock that only goes on. A mark is said in seconds of the film.
+  python3 - "$clock" "$out/$name.log" "$dir/vinput.log" "$lines" >"$out/$name.marks" <<'IN'
+import struct, sys
+wall = struct.unpack("=qqqdq", open(sys.argv[1], "rb").read())[4] / 1e6
+start = int(open(sys.argv[2]).read().splitlines()[1].split()[1]) / 60
+for line in open(sys.argv[3]).read().splitlines()[int(sys.argv[4]):]:
+    word, ms = line.split()[:2]
+    print(word, round((float(ms) - wall) / 1000 - start, 3))
+IN
+  echo "ok: $name, $((SECONDS - s)) s; $(python3 "$me/late.py" "$out/$name.log"); load $(cut -d' ' -f1 /proc/loadavg)"
+  rest
+done
+grep -Ei 'binding loop|TypeError|ReferenceError|failed to load|is not a type|Cannot assign' "$dir/island.log" | sort | uniq -c | head || true

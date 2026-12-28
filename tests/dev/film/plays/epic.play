@@ -1,0 +1,717 @@
+# The grand tour, live (live/play.py): somebody shows their desktop, everything on it, in one take. Its beats are those of the long
+# "Slow Honey" (song-long.wav, 160 bars, 112 a minute), which the desktop's own player plays. Made of its own bars alone (live/longer.py), it goes:
+# 8 the beat comes in, 15 hush, 16 all of it; 44 rests, 48 rises, 51 hush, 52 all of it; 64 rests, 68 rises, 71 hush, 72 all of it; 84 rests, 92 rises,
+# 95 hush, 96 all of it; 128 rests, 132 rises, 135 hush, 136 all of it; 144 rises, 147 hush, 148 all of it for the last time, and here three bars
+# have a drop of glass on each beat (live/drops.py); 152 it thins out; 152 to 155 come once more after themselves (epic.mix), so that it is over with the film,
+# at 164. The film begins with bar 7. The song goes through without a leap.
+# It has three acts, one on each desktop, and nobody goes back: xmonad with windows, sums and motion (7 to 68), niri with the island and all that is
+# in it (68 to 131), Hyprland with colour and sound (131 to 164). One sentence, begun in the first and ended in the last, holds them together.
+# Nothing is shown twice: every widget has its one stop in the walk from 82 to 97 (the music's is also where its volume goes down before it), and every theme change is seen to be made: by the pointer or by a key.
+# How long each wallpaper is seen, by night and by day, is what live/walls.py says of the lines "wall".
+0 run watari wallpaper "$HOME/Pictures/Wallpapers/Kazahana.png"
+1 run watari rates
+# deep focus with a smaller window, so that more is seen of the wallpaper around it
+1.3 run watari focus reset
+1.6 run watari focus size 64
+# the points are headings ("# "): as large as the keys, where common text could not be read on a phone
+# the bubbles, the scratchpad and the weather once before, so that what they need is there
+3 key super+shift+w
+5 key esc
+# the plan of the trip is in the scratchpad's first slot; its second is for the points of the film, each a new note that is there before the pad opens
+6 key super+ctrl+n
+8.4 key super+ctrl+n
+10 run point '港 Minato' again
+12.4 key super+u
+14.9 key esc
+# oil under the cursor while something is typed
+15.4 key super+ctrl+shift+t
+15.9 run ~/film/nvim --headless +qa
+# beside the bubble, on the empty sky: there it disturbs nothing, and there it is again in the film's last picture
+17.4 at 86% 78%
+17.9 run echo free >"$XDG_RUNTIME_DIR/film-label"
+# the desktop writes the song on an empty wall; not on the title. The player is on the bus once a window is there
+18.2 run pkill -USR2 -f 'live/[s]ong.py'
+19.9 end
+film
+bars 7 112
+0.05 sound song:15.0
+0.05 mark first
+
+# --- 7 to 10: the title, which is the desktop's own wallpaper. "Live demo" stands on it, is taken with the pointer and carried to its
+# corner, where it stays until the lock. What is to be said is written into the scratchpad, one thing at a time, and that thing is what
+# comes next. The next wallpaper is Garyu, by its key: the bubbles then come out over a picture without letters. Nagisa by a click on its bubble
+7:1.3 move 50.5% 82.8% 0.5
+7:2.5 press left
+# between the title and the line below it, and down only when the label is past both
+7:2.8 sweep 87.2% 82.5% 87.2% 92.8% 1.35
+8:1.9 let left
+8:3-0.1 key super+ctrl+w
+8:3 wall garyu night
+8:4.5 mark garyu
+9:1-0.1 key super+shift+w
+9:1.9 mark dragon
+9:2 move 75% 33% 0.5
+9:3.3 press left
+9:3.45 let left
+10:1-0.1 key enter
+10:1 wall nagisa night
+10:2.6 mark nagisa
+
+# --- 10 to 14: an ordinary evening. Caps Lock is held, which is Hyper, and the island says which letter goes where; the editor and the
+# files come by one letter each, and a line is written
+10:3 move 40% 48% 0.5
+10:3 hold caps
+11:1 mark hyper
+11:1.9 key e
+# the song has been heard since the title; now it comes into the bar, before everybody's eyes
+11:2.8 run pkill -USR2 -f 'live/[s]ong.py'
+11:3.8 key f
+11:4.4 let caps
+12:2.6 mark two
+12:2.8 key down
+12:3.3 key down
+12:3.9 key super+m
+12:4.6 key shift+o
+# a promise, and the film keeps it: this very file is open until 152:1, through both crossings, and the sentence of 66:1 goes below it
+13:2 type this file stays open to the end | 0.04
+14:1 key esc
+14:1.4 mark written
+# to 16:1: the volume belongs to the song. Slow Honey is quiet in its bar 15 and all of it comes in on 16:1. A volume key lets the bar out of the
+# notch, and it is taken with the pointer: in one drag it goes down to two thirds in that bar (half as loud to the ear), a breath, and it is full
+# again on 16:1, where another colour falls too, with the bar still hanging there. Its end lies beyond the slider's, so it is exactly as loud as before.
+14:2.4 key voldown
+14:2.6 move 55.9% 10.4% 0.5
+14:3.8 mark loud
+14:4.3 press left
+15:1 move 51.7% 10.4% 0.8
+15:2.6 mark softly
+15:3.85 move 57.2% 10.4% 0.96
+16:1-0.32 key super+ctrl+a
+16:1.3 mark full
+16:1.7 let left
+16:2.2 move 40% 60% 0.4
+# --- 16 to 20: the first point. Every point is written alike: its name in Japanese is there or pasted, two short lines are typed, they stand for
+# more than a second, and the note is gone before the thing itself comes. No full stops. "Engine" is said of four things and no more: sums,
+# sound, motion, wallpapers. Minato is a compositor and is called one: the window manager on it is xmonad
+16:4 chance 168
+16:4.1 key super+ctrl+n
+17:1 type # xmonad on Wayland⏎ | 0.045
+17:3.4 type # on my own compositor | 0.045
+18:2.8 mark point1
+18:4.4 key super+ctrl+n
+# a third window comes, and one is resized
+19:1 key super+enter
+19:1+0.03 move 50.2% 58% 0.45
+19:2.1 press left
+19:2.2 move 60% 60% 0.4
+19:3 let left
+19:3.2 mark resized
+19:3.4 type nvim xmonad.hs⏎ | 0.036
+# what was copied before: the place of the dinner, and a number out of the file in front
+19:2 run printf 'tea house by the lake, 20:30' | wl-copy --type text/plain
+19:4 run printf 'drop: [0.4, 0.028]' | wl-copy --type text/plain
+
+# --- 20 to 23: every layout, drawn in the island with these windows; the windows follow at once, one layout every half bar
+20:1.2 key super+alt+space
+20:2.4 mark layouts
+20:3 key right
+21:1 key right
+21:2.6 mark layouts-tabs
+21:3 key right
+21:4.6 mark layouts-middle
+22:1 key right
+22:2.6 mark layouts-grid
+22:3 key right
+23:1 key right
+23:2.2 mark layouts-strip
+23:2.6-0.47 move 29.6% 10.3% 0.35
+23:2.6 press left
+23:2.6+0.08 let left
+23:3.8 press left
+23:3.8+0.08 let left
+
+# --- 24: day breaks, on the bar, over all windows at once
+24:1-0.2 key super+ctrl+t
+24:1 wall nagisa day
+24:3 mark daybreak
+# the window that is alone later on
+24:3.7 key super+m
+
+# --- 24 to 43: the launcher finds a program, the program reckons with real rates, and so on from there
+24:4.4-0.47 move 6.3% 3.4% 0.35
+24:4.4 press left
+24:4.4+0.08 let left
+25:1.2 key super+p
+# as every point: clean before the pad opens
+24:4.8 run point '泡沫 Utakata'
+25:2.1 type utak
+25:3.2 mark program
+25:3.6-0.47 move 33% 13% 0.35
+25:3.6 press left
+25:3.6+0.08 let left
+# the plan of the trip, out of its slot: a list and code in one note. It is only looked at here
+25:4.6 key alt+1
+26:1.3 mark utakata
+# --- 26 to 43: the scratchpad itself, on the light water: its name and its engine's, then ONE note that shows what the engine can do, every line
+# another thing. No second sum anywhere else in the film's scratchpad
+26:4.6 key alt+2
+27:1.8 type # its own calculation engine: Hamon⏎ | 0.034
+27:4.7 type # one number ripples through it all | 0.034
+28:4.4 mark point-utakata
+29:1.2 key ctrl+n
+29:1.7 type hamon: four days in Kanazawa⏎ | 0.03
+29:3.9 type flight: 640 EUR⏎ | 0.03
+30:1.3 type room: 3 nights * 12800 yen⏎ | 0.03
+30:3.3 type food: 180 GBP⏎ | 0.03
+30:4.6 type trip: flight + room + food in USD | 0.03
+31:3 mark hamon
+# what the point has just said: one number is pulled up, and the trip goes with it. Then the other way round: what the trip should cost is said,
+# and Hamon asks which number is to change. The hand takes the number at its lower right corner, where it leaves it to be read
+31:3.8 move 37.6% 30.1% 0.45
+32:1 press left
+32:1.2 move 44.6% 30.1% 1.05
+32:3.5 mark number-pulled
+32:4.2 let left
+32:4.6 move 62.8% 32.6% 0.45
+33:1.7 press left
+33:1.7+0.06 let left
+33:1.7+0.15 press left
+33:1.7+0.21 let left
+33:2.8 type 1200 | 0.09
+33:4 mark trip-said
+33:4.7 key enter
+# off the answer, which would look chosen for as long as the hand lies on it
+34:1 move 73% 40% 0.35
+34:1.8 mark trip
+# and then one line on the other: a variable with tax, split and in a fourth currency; fuel, time zones, dates, units, a network.
+# Ten lines are what fits below the title.
+# None of them is a line that a new note shows by itself as an example (utakata, teach.rs): any of those may have stood there a moment before
+34:2.6 key ctrl+end
+34:3 key enter
+34:3.4 type trip + 8% between 2 people in CHF⏎ | 0.03
+35:2.1 type 450 km at 6.5 l/100km at 1.75 EUR/l⏎ | 0.03
+35:4.9 type 9am New York in Tokyo⏎ | 0.03
+36:2.8 type days until 1 Apr⏎ | 0.03
+36:3.5 chance 912
+36:4.4 type 180 cm in feet and inches⏎ | 0.03
+37:2.6 type 10.0.0.0/22 | 0.03
+37:4.4 mark hamon-all
+# --- 38 to 43: the same pad, its next page: the point of what moves everything. Then a window is a drop, is carried, and lands in another place; a
+# message comes when it lies. This belongs to Minato, so it is shown on xmonad
+38:1 run point 'せせらぎ Seseragi'
+38:3.9 chance 1991
+38:4.2 key alt+2
+39:1.6 type # my own motion engine⏎ | 0.034
+39:3.6 type # mass, momentum, liquid | 0.034
+40:1.8 mark point-seseragi
+40:3.3 key super+ctrl+n
+40:3.9 key super+1
+41:1-0.6 move 74% 24% 0.45
+40:4.75 hold super
+41:1-0.09 press left
+41:1+0.05 move 66% 40% 0.35
+41:2 mark lifted
+41:2 move 60% 74% 0.6
+41:3.3 move 66% 52% 0.35
+41:4.1 throw 24% 40% 0.22
+41:4.6 let left
+41:4.7 let super
+42:1 mark lands
+42:1.6 run notify-send -a "Messages" "Mika" "Still on for 20:30, by the lake?" -A yes="Count me in" -A later="Later"
+42:4.8 move 41.7% 21.7% 0.5
+43:2 press left
+43:2.15 let left
+43:2.6 move 40% 60% 0.4
+43:2.8 mark answered
+# --- 43 to 47: the song rests: the editor alone, all else steps back. A line is written with oil under the cursor, and meanwhile the other
+# hand draws the wallpaper's blur away and back, and then a coarse grain over it
+43:3.2 reach desk.editor caps+e
+43:4.2 chance 1333
+44:1-0.1 run echo up >"$XDG_RUNTIME_DIR/film-label"
+44:1-0.1 key super+ctrl+f
+44:1.7 move 51.7% 95% 0.4
+44:2.6 press left
+44:2.7 move 42% 95% 0.4
+# below the line of before, in the same remark. While the label is "up" the caster is, too, so both stand above the dock
+44:1.7 key o
+44:3.6 type all else waits | 0.09
+44:3.8 mark deep-sharp
+44:4 move 57% 95% 0.45 | meanwhile
+45:1 mark deep
+45:1.1 let left
+45:1.3 move 64.5% 95% 0.2 | meanwhile
+45:1.8 press left | meanwhile
+45:1.9 move 75.5% 95% 0.45 | meanwhile
+45:3 mark deep-grain
+45:3.1 let left
+45:3.1 key esc
+45:3.5 key super+ctrl+f
+# down again once the dock has gone, not into it
+45:4.1 run echo right >"$XDG_RUNTIME_DIR/film-label"
+
+# --- 47 to 52: the bare wall. Each pointer stays two beats, moves and rests; then the dragon by day comes out of its bubble, and has the
+# screen to itself. In the hush night falls, and with it the next theme: the themes come in the order Catppuccin, Gruvbox, Rosé Pine, Ukiyo
+45:4.3-0.35 move 6.3% 3.4% 0.32
+45:4.3 press left
+45:4.3+0.08 let left
+# not left on the bar, where the workspace would show its small picture beside the point
+45:4.3+0.30 move 30% 60% 0.45
+45:3.8 run point 'Pointers and worlds'
+45:4.9 key super+ctrl+n
+46:2.3 type # arrow, drop, feather, glass⏎ | 0.034
+46:4.6 type # computed as you watch | 0.034
+47:2.8 mark point-custom
+# the keys stay down, so that the caster counts and need not cut anything short
+47:2.5 hold super
+47:2.55 hold ctrl
+47:2.6 hold shift
+47:2.8 move 80% 40% 0.3
+47:3-0.1 key p
+47:3.6 mark drop
+47:4.6 move 84% 60% 0.3
+48:1-0.1 key p
+48:1.6 mark feather
+48:2.6 move 76% 72% 0.3
+48:3-0.1 key p
+48:3.6 mark glass
+48:4.6 move 82% 50% 0.3
+49:1-0.1 key p
+49:1.1 let shift
+49:1.13 let ctrl
+49:1.16 let super
+49:1.5 key super+ctrl+n
+49:2 key super+shift+w
+49:2.8 key left
+49:4-0.40 move 50% 44% 0.25
+49:4-0.1 press left
+49:4-0.02 let left
+49:4 wall garyu day
+50:2 mark walls1
+# Gruvbox by night, on the first beat of the hush, on a bare wall: the moon over the grass is its own Susuki. The launcher takes orders too: ">" and the
+# theme's name, Enter just before the beat; and in the same way the accent, which is still the mauve of before: the theme's own falls as all of the
+# song comes back, and stays chosen, so the next themes come in theirs. The pointer keeps out of the list, where it would choose a line
+49:4.4 move 90% 60% 0.4
+50:2.3 key super+p
+50:3.2 type >gruvbox | 0.045
+50:4.2 mark by-name
+51:1-0.20 key enter
+51:1 wall susuki night
+51:1.8 mark gruvbox
+51:2.2 key super+p
+51:2.9 type >own | 0.045
+51:4 mark own
+52:1-0.32 key enter
+# the moonlit grass and nothing else. A bar later the editor, the files and the terminal come before it, and are in Gruvbox too
+52:3 mark gruvbox-bare
+53:1-0.30 key super+1
+54:1 mark gruvbox-windows
+# --- 54 to 62: what no other desktop here has: every window has a letter, and a workspace is a project that opens by its name, with its folder and
+# its programs. The trip's own three windows come, and are folded into one, with a tab for each
+53:3 run point 'xmonad'
+# what the project's terminals have in them (made-up.sh keeps the project, stage has them ask here)
+54:2 run d=$XDG_RUNTIME_DIR/film-next; rm -rf "$d"; mkdir "$d"; n=0; for c in '/usr/bin/yazi ~/Pictures/Kanazawa' 'nvim places.md' 'cal 4 2027'; do n=$((n+1)); echo "$c" >"$d/$n"; done
+54:1.5 chance 3210
+54:1.6 key super+ctrl+n
+54:3.4 type # a letter for every window⏎ | 0.034
+55:1.7 type # a name for every project | 0.034
+56:2.6 mark point-xmonad
+56:3.6 key super+ctrl+n
+56:4.9 key super+g
+57:1.9 mark letters
+57:2.2 key s
+57:3 key super+ctrl+p
+57:3.9 type kanazawa | 0.04
+58:1-0.1 key enter
+58:3.4 mark project
+59:3.4 key super+ctrl+shift+m
+60:2.4 mark folded
+60:3 key super+ctrl+.
+61:1 key super+ctrl+.
+61:2 mark folded2
+61:4 key super+ctrl+shift+u
+62:1.6 mark unfolded
+# --- 62 to 72: the point the film is about, so it stands longer than the others, and it comes before the half: a sentence is begun in the editor on
+# xmonad and not saved, and goes on in niri, in the same Neovim, which never stopped and never left its insert mode. No key is pressed for that after
+# the change. It is not finished here: its end is written on Hyprland, on 133:2. Each desktop is chosen by a click in the switcher, each has
+# its own part of the film, and nobody goes back
+62:2 run point '渡り Watari'
+62:4.7 key super+ctrl+n
+63:2.2 type # hot-swaps your desktop⏎ | 0.034
+63:4.2 type # even mid-sentence | 0.034
+64:2.4 mark point3
+64:4.3 key super+ctrl+n
+65:1.4-0.47 move 2.5% 3.4% 0.35
+65:1.4 press left
+65:1.4+0.08 let left
+# the first part of it, below the line of before. Its own key would leave the editor if it were there already
+65:2.9 reach desk.editor caps+e
+65:3.8 key shift+a
+65:4.4 key enter
+66:1 type this sentence starts on xmonad, | 0.065
+67:1.6 mark sentence1
+# the switcher opens in the island: niri's card is the middle one
+67:4.2 key super+d
+# the scratchpad runs on unseen, and Watari would count it among the windows that got lost on the way
+67:4.4 run pkill -x utakata
+67:4.4 move 50% 27% 0.45
+68:1.8 mark switcher1
+68:2 press left
+68:2.15 let left
+68:2.6 greet 50% 12.5% 25% 17% 1
+69:4.4 mark niri
+# and on, as if nothing had been. It stands there through the hush, and with all of the song niri's rows begin to run
+# nothing is written before the desktop is seen
+70:1 await 1.9
+70:1 reach desk.editor caps+e
+70:1.6 key enter
+70:2.2 type keeps going on niri, | 0.065
+71:1.4 mark sentence2
+# What the next terminals have in them as they open (stage, own.fish), so that the keys come one after the other: the nearest first
+71:1 run d=$XDG_RUNTIME_DIR/film-next; rm -rf "$d"; mkdir "$d"; n=0; for c in 'nvim places.md' 'nvim packing.txt' 'nvim costs.txt' 'git show --stat' 'cal -3' yazi; do n=$((n+1)); echo "$c" >"$d/$n"; done
+# its windows are columns in a row that moves along, and below it is the next row: two more rows are opened, three windows each, the next
+# while the one before is still coming. The sentence is at the row's end: to its first window, which was out of sight, and back to the last one used
+72:1-0.09 resume
+72:1-0.08 key super+m
+72:2 key super+;
+72:3 key super+down
+72:3.8 key super+enter
+72:4.6 key super+enter
+73:1.4 key super+enter
+73:2.3 key super+down
+73:3.1 key super+enter
+73:3.9 key super+enter
+73:4.7 key super+enter
+74:1.6 mark niri-nine
+74:1.8 key super+up
+# from afar: three rows. Two windows go up to the first by a key; one is carried up by the pointer, and put under the other
+74:2.7 key super+shift+o
+74:3.3 circle 50% 52% 50% 76% 0.95
+74:4.4 mark niri-over
+75:1.2 key super+shift+1
+75:2 key super+shift+1
+75:2.2 move 57% 84% 0.35
+75:3 press left
+75:3.2 move 62% 51% 0.45
+75:4.2 let left
+75:4.8 key super+,
+76:1.3 mark niri-stack
+# the pad again, on the display that is here now
+75:1 run point 'オノゴロ Onogoro' again
+# day breaks over all nine windows at once, and one looks at that for a bar. Then on to the row that is still empty, and into it: a bare wall
+76:3-0.2 key super+ctrl+t
+76:3 wall susuki day
+77:1 mark niri-day
+77:3.4 key super+4
+78:1 key super+shift+o
+# --- 78 to 99: the island: all of its widgets by Tab, in its own order, each once, with the name of what is heard first. It is the same island as on
+# xmonad, which is why it is shown here. The control centre is the last one, and the only time it is open: Rosé Pine is chosen in it
+78:2.9 key super+ctrl+n
+78:3.8 chance 1729
+78:4.5 type # one island, 14 widgets⏎ | 0.034
+79:1 run printf '水琴 Suikin\n' | wl-copy --type 'text/plain;charset=utf-8'
+# the sign of the heading is typed, so that the name alone is in the list of what was copied (113:2.3)
+79:2.5 type #␣ | 0.034
+79:2.9 key ctrl+v
+79:3.5 type # my sound engine, listen | 0.036
+80:2 mark point2
+80:4.3 key super+ctrl+n
+# What the last line said is heard now: small drops of water, computed by Suikin, and they are notes of the song's scale. To hear them one turns the
+# music down, and only the music: the player has a volume of its own in the music widget, and the hand draws it from 100 to 35, 9 dB. Nothing else
+# touches the song's loudness (epic.mix). It stays down until the walk comes to this widget by itself, and there the hand draws it up again.
+# The slider lies from 62 to 74.1 % of the screen's width.
+81:1 key super+shift+m
+81:1.3 move 73.9% 50.1% 0.5
+81:2.5 press left
+81:2.7 move 66.2% 50.1% 0.75
+81:4.4 let left
+82:1 mark quiet
+# Three beats for a widget that is seen at a glance, more where something is done or read. Tomorrow is free, so Enaga sits there
+82:2 key super+/
+82:2.4 move 90% 60% 0.45
+82:3.9 mark w-today
+83:1 key tab
+# the next day, whichever day it is
+83:2.25 key right
+83:3.6 mark w-tomorrow
+84:1 key tab
+84:1.65 move 26.5% 24.5% 0.4
+84:2.5 press left
+84:2.5+0.08 let left
+84:3.25-0.24 move 26.5% 29.8% 0.2
+84:3.25 press left
+84:3.25+0.08 let left
+84:4-0.24 move 26.5% 35% 0.2
+84:4 press left
+84:4+0.08 let left
+84:4.8 mark w-done
+85:1.25 key tab
+# a timer, typed as one would say it: it runs on behind everything, a drop of its own beside the island, also on Hyprland, and rings on the beat
+# of 161:1, 160 s after its Enter
+85:1.9 key n
+85:2.5 type 2:40 Kazahana: github.com/NeshHari | 0.036
+86:2.333 key enter
+86:3.6 mark w-clock
+86:4.25 key tab
+87:1.6 move 90% 60% 0.45
+87:3 mark w-focus
+87:4.5 key tab
+# all of the music again, by the same slider: its end lies beyond the slider's, so it is exactly as loud as before
+87:4.6 move 66.2% 50.1% 0.55
+88:2 press left
+88:2.2 move 75.4% 50.1% 0.85
+88:4.1 mark back
+88:4.3 let left
+88:4.4 move 90% 60% 0.4
+89:1 key tab
+89:3.4 mark w-sound
+89:4.25 key tab
+90:2 mark w-weather
+91:1.5 key tab
+91:3.8 mark w-convert
+91:4.5 key tab
+92:3.6 mark w-shelf
+92:4.5 key tab
+93:2.4 mark w-notices
+93:3 key tab
+93:4.6 mark w-links
+94:2 key tab
+# behind the last ones come the editor and the files, so that the themes have more than a wall to colour
+94:3 key super+1
+95:1.6 mark w-system
+95:2.5 key tab
+95:3.6 mark w-control
+# Rosé Pine by night, as all of the song comes back, with the sea of Nagisa in its colours. No two themes share a wallpaper: one of ours goes to the same
+# scene in the next theme, or else to that theme's own (watari, wallpaper.rs, paired). A click counts when the button is let go, 0.2 s before the beat, as
+# with the key for day and night. The pointer goes to the tiles as they are at 2560x1440 and scale 2: a column for each pair, the dark one above
+96:1-0.75 move 65.7% 19.2% 0.42
+96:1-0.28 press left
+96:1-0.20 let left
+96:1 wall nagisa night
+97:1.6 move 90% 60% 0.5
+97:2 mark rose-pine
+# the walk is over: beside the island the timer runs
+97:4 key esc
+98:1.4 circle 38.3% 5% 8.6% 8% 0.65
+98:2.6 mark dropped
+# and off its last digits, which are what is pointed at
+98:2.8 move 40% 82% 0.45
+# --- 99 to 103: one search, narrowed word by word: all pictures, only those of one trip, without the raw ones; then looked into, three of them
+# collected out of the list, and all three made smaller at once
+99:1.6 key super+v
+99:2.6 type kind:image | 0.036
+100:1.8 mark files-all
+100:2.3 type ␣in:kanaz | 0.036
+100:3.8 mark files-trip
+100:4.2 type ␣-raw | 0.036
+101:1 key ctrl+space
+101:1.8 mark files
+101:2.2 key ctrl+s
+101:2.6 key down
+101:3 key ctrl+s
+101:3.4 key down
+101:3.8 key ctrl+s
+101:4.4 key ctrl+o
+102:1.8 mark files-smaller
+102:3.5 key esc
+102:4 key esc
+# then day breaks in Rosé Pine, over the windows
+103:1-0.20 key super+ctrl+t
+103:1 wall nagisa day
+103:3 mark rose-pine-day
+# --- 104 to 115: the plan for the trip: of all notes at once, one is found by a word in it, and its box is ticked. Then it is shared: a picture of the
+# note and of nothing else, an arrow at the tickets, which are there now, and the booking number is hidden; kept and found again. No sum here:
+# those have their one scene (27 to 38)
+104:1.3 chance 1333
+104:1.4 key super+ctrl+n
+104:3.2 key ctrl+o
+105:1.2 mark all-notes
+105:3 type tickets | 0.06
+106:1.2 mark note-found
+106:2.6 key enter
+107:1 key ctrl+enter
+107:2.2 mark ticked
+108:1 key print
+# from inside the frame that is there already: from its edge the hand would pull that
+# The places are measured on a picture of the note as it stands there: 760 wide and as high as its lines
+108:2 move 66% 51% 0.5
+108:3.1 press left
+108:3.4 move 22% 13.4% 0.65
+# the pointer rests before it lets go: the tools come then
+109:1.1 let left
+# the pointer is in use, so the key only takes the tool: without one it would put an arrow in the middle
+109:2.4 move 51.5% 17% 0.45
+109:3.3 key a
+109:3.5 press left
+109:3.6 move 39.3% 25.2% 0.45
+109:4.8 let left
+110:1.2 mark arrow
+# just the number and nothing of the word before it
+110:2 move 28.6% 31.3% 0.4
+110:2.85 key h
+110:2.93 press left
+110:3.05 move 33.8% 34.3% 0.4
+110:4.4 let left
+110:4.6 mark hidden
+111:1.6 key ctrl+s
+111:3.7 mark saved
+# the notice says that it is saved and copied; so it lies on top of what was copied, above the evening's two
+112:2.8 key super+n
+112:3.5 key super+ctrl+n
+112:4.3 key super+y
+113:2.3 mark copied
+114:1.3 type tea
+114:2.7 mark copied2
+114:4.3 key esc
+# --- 115 to 124: Ukiyo is a palette of our own, so it gets its name and a scene to itself: the point, then night, with its Yoake alone on the wall
+# and then with the windows in ink and gold; and day breaks over all of it: paper and vermilion. It stays until the end
+114:4.8 run point '浮世 Ukiyo' again
+115:4.2 key super+ctrl+n
+116:1.8 type # a palette of my own⏎ | 0.034
+116:3.9 type # ink and old gold | 0.034
+117:2.4 mark point-ukiyo
+117:4 key super+ctrl+n
+117:4.6 key super+4
+# by its name as well; its accent is the theme's own since 52:1: old gold by night, vermilion by day
+118:2 key super+p
+118:2.9 type >ukiyo | 0.045
+119:1-0.20 key enter
+119:1 wall yoake night
+120:2 mark ukiyo-bare
+120:3 key super+1
+# in the files the picture of this very theme is one further; and by day the keyboard goes back to the editor
+121:2.4 reach desk.folders caps+f
+122:1 mark ukiyo-windows
+122:1.8 key down
+123:1-0.20 key super+ctrl+t
+123:1 wall yoake day
+123:3 mark ukiyo-day
+# --- 123 to 130: on a bare wall the strip runs to the left; then the point of the bubbles, and those over the light
+123:4.6 key super+4
+124:1.6 key super+shift+b
+124:1 run point 'シャボン Shabon'
+124:2.8 mark left
+124:3.2 key super+ctrl+n
+124:4.7 type # a living wallpaper engine⏎ | 0.034
+# no number: the strand counts one's own picture, too
+125:3 type # worlds in bubbles, pop one | 0.034
+126:1.4 mark point-shabon
+126:2.6 chance 2903
+126:2.7 key super+ctrl+n
+127:1-0.05 key super+shift+w
+# back to the dragon by day: one to the left, then a whole theme at a time (the strand goes by themes, in the order of themes/build)
+127:1.7 key left
+127:2.5 key up
+127:3.3 key up
+# the bubble in the middle is popped by hand, as the point says: that puts it on the wall and closes the strand
+128:1-0.40 move 50% 44% 0.25
+128:1-0.1 press left
+128:1-0.02 let left
+128:1 wall garyu day
+128:2.8 mark garyu-day
+128:3.4 key super+shift+b
+# --- 129 to 135: the song rests, and the sentence is there as it was left, two thirds of it. On to Hyprland by the switcher, with it before one's eyes
+129:2 reach desk.editor caps+e
+129:3.4 mark unfinished
+130:2.4 key super+d
+# as on the way to niri
+131:1 run pkill -x utakata
+131:1.2 move 64.5% 27% 0.45
+131:2 mark switcher
+131:2.1 press left
+131:2.18 let left
+131:2.7 greet 50% 12.5% 27% 17% 1
+133:1.1 mark hyprland
+# the end of it, on the third desktop
+133:2 await 1.4
+133:2 reach desk.editor caps+e
+# it was the last in the row, so it becomes the main window: then the whole sentence can be read, and in every layout after
+133:2.6 key super+shift+enter
+133:3 key enter
+133:3.3 type and ends on Hyprland | 0.065
+134:2 mark sentence3
+135:1-0.21 resume
+# --- 135 to 139: the hush, and night falls over the whole sentence; then all of the song, and the windows change places to it: one layout, and then
+# tabs, where the editor has the screen and the sentence can be read from its first word to its last; and back
+135:1-0.2 key super+ctrl+t
+135:1 wall yoake night
+135:3 mark hyprland-night
+# to the beginning of the line, still in the insert mode: a narrow window would show only its end, and cut the beginnings of all three
+135:3.4 key home
+136:1 key super+space
+136:3 mark hyprland2
+137:1 key super+space
+# the pad again, on this display
+137:2 run point 'うねり Uneri' again
+137:3 mark hyprland-poem
+138:3 key super+shift+space
+138:4.4 mark hyprland4
+# --- 139 to 145: the point of the song's own picture, and what the song looks like, with the wallpaper as its cover, on an empty wall
+139:1.4 key super+4
+139:3.6 key super+ctrl+n
+140:1.1 type # this song, as liquid⏎ | 0.034
+140:3.1 type # every beat pushes it | 0.034
+140:4.8 mark point-uneri
+141:2.3 key super+ctrl+n
+141:3 key super+ctrl+r
+142:1 key super+shift+f
+142:1.6 mark uneri
+# --- 145 to 152: the last hush. The point is written and gone before it: then all of the song for the last time, and with every beat of three
+# bars another colour falls on all there is, with a drop of glass in the song for each. Ukiyo has twelve, so the twelfth is its own gold again
+145:1 key super+ctrl+r
+145:2 reach desk.editor caps+e
+145:3 run point '飛沫 Shibuki'
+146:1.3 key super+ctrl+n
+146:2.8 type # one colour falls⏎ | 0.034
+146:4.5 type # everything drinks it | 0.034
+147:2.6 mark point-shibuki
+147:4 key super+ctrl+n
+148:1-0.32 key super+ctrl+a
+148:2-0.32 key super+ctrl+a
+148:2.4 mark colour2
+148:3-0.32 key super+ctrl+a
+148:4-0.32 key super+ctrl+a
+148:4.4 mark colour4
+149:1-0.32 key super+ctrl+a
+149:2-0.32 key super+ctrl+a
+149:2.4 mark colour6
+149:3-0.32 key super+ctrl+a
+149:4-0.32 key super+ctrl+a
+149:4.4 mark colour8
+150:1-0.32 key super+ctrl+a
+150:2-0.32 key super+ctrl+a
+150:2.4 mark colour10
+150:3-0.32 key super+ctrl+a
+150:4-0.32 key super+ctrl+a
+150:4.4 mark colour12
+152:1 key super+4
+# --- 152 to 155: it thins out: the bare wall, and the last point
+152:1.5 run point 'エナガ Enaga'
+152:4.2 key super+ctrl+n
+153:2.4 type # a bird guards the lock⏎ | 0.045
+154:1.4 type # wrong password? it knows | 0.045
+154:4.6 mark point4
+155:1.6 move 99.9% 99.9% 0.8
+155:4.2 key super+ctrl+n
+# --- 156 to 164: the lock and its bird (a play of it, door-demo.qml: it locks nothing), at 1.4 times its usual pace: a wrong password, and
+# the right one, which opens on 160:1. That is 0.5 s to start, 6.71 s until "right", 0.35 s until its answer. Yoake by night, Ukiyo's own, stays until
+# the timer has rung; then the title comes back, and the film ends on the picture it begins with
+160:1-8.5 run echo away >"$XDG_RUNTIME_DIR/film-label"
+160:1-7.56 run ISLAND_MOTION_SPEED=1.4 DOOR_DEMO="lock type wrong type right" qs -p "$HOME/.config/quickshell/island/door-demo.qml"
+160:1-5.6 mark lock
+160:1-5.5 run rm -f "$XDG_RUNTIME_DIR/film-label"
+# behind the lock the song leaves the bar, so that nothing goes from the picture when it opens
+157:3 run pkill -USR2 -f 'live/[s]ong.py'
+160:1-3.3 mark lock-wrong
+160:1.2 mark lock2
+# the bird has flown into the island; then the timer set at 86:2.3 is over, and says where all of this is to be had. It stands alone over the moonlit
+# water for as long as the bell takes to ring twice, 2.4 s apart, and is put away before the third: so nothing cuts the bell short
+161:1.6 mark rings
+162:3 mark read
+162:4.7 key super+n
+# out of the island the title spreads over the wall, and the label and the pointer are where the first picture has them. Nothing moves in the last second
+163:2-0.1 run watari wallpaper "$HOME/Pictures/Wallpapers/Kazahana.png"
+163:2 wall kazahana night
+163:2.6 move 86% 78% 0.5
+163:3.6-0.1 run echo free >"$XDG_RUNTIME_DIR/film-label"
+164:1.5 mark name
+164:3 end

@@ -1,0 +1,32 @@
+/* The site is the desktop: a wallpaper, one island, and windows in tiles. Colours come from
+   themes/, movements from seseragi/water.mjs; site/build writes both above this. */
+
+*, *::before, *::after { box-sizing: border-box; }
+/* All sizes are in rem, and a rem grows on a large window: as much as it has room both ways, so that
+   an ultra-wide one does not get the letters of a 4K one. It never gets smaller than what the
+   reader has chosen, and the browser's own zoom still enlarges it. */
+html { --rail: 13.9rem; --gap: max(12px, 0.82rem); --bar: 2.125rem; --under: calc(0.5rem + var(--bar) + var(--gap)); font: var(--weight) max(1.0625rem, 0.7rem + min(0.36vw, 0.64vh))/1.65 var(--text); color: var(--ink); background: var(--ground); scroll-padding-top: calc(var(--under) + 1.2rem); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; accent-color: var(--lead); scrollbar-color: var(--rest) transparent; }
+body { margin: 0; min-height: 100vh; overflow-x: clip; }
+h1, h2, h3, h4, p, ul, ol, dl, dd, figure, table, pre { margin: 0; padding: 0; }
+h1, h2, h3, h4 { font-family: var(--head); font-weight: 400; line-height: 1.12; letter-spacing: var(--apart); text-wrap: balance; }
+[lang=ja] { font-family: var(--jp); font-weight: 400; }
+button, input, textarea { font: inherit; color: inherit; letter-spacing: inherit; }
+button { border: 0; background: none; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+a { color: var(--link); text-decoration-thickness: 0.09em; text-underline-offset: 0.2em; text-decoration-color: color-mix(in srgb, var(--link) 45%, transparent); }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; border-radius: 8px; }
+h1:focus, h2:focus, h3:focus, main:focus, .sheet:focus { outline: none; }
+::selection { background: var(--lead); color: var(--on); }
+mark { background: color-mix(in srgb, var(--lead) 30%, transparent); color: inherit; border-radius: 4px; }
+img, canvas, svg { display: block; max-width: 100%; }
+[hidden] { display: none !important; }
+.icon { width: 1.25em; height: 1.25em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.unseen, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skip { position: fixed; z-index: 60; top: 0.7rem; left: 0.7rem; background: var(--lead); color: var(--on); padding: 0.5rem 1rem; border-radius: 0.7rem; }
+
+/* ---------------------------------------------------------------- The wallpaper */
+#wall { position: fixed; inset: 0; z-index: -1; background: var(--ground) var(--far) center / cover; view-transition-name: wall; }
+#wall canvas { width: 100%; height: 100%; opacity: 0; transition: opacity 0.4s; }
+#wall canvas.there { opacity: 1; }
+#drop { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; z-index: 50; pointer-events: none; display: none; }
+#drop.on { display: block; }

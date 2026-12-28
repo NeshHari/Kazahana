@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# An edit of island.json by hand takes effect at once and is never overwritten, and only its owner can read the file.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+seed=$(mktemp); echo '{"living":false,"sounds":"drop"}' >"$seed"; chmod 644 "$seed"
+DESK_STATE=$seed begin 1280x800; trap 'rm -f "$seed"; "$desk" stop' EXIT
+file=$dir/home/.local/state/island.json
+ipc() { timeout 10 "$desk" run qs ipc -c island call "$@"; }
+# by_hand PYTHON: changes the file as in an editor; s is what it holds.
+by_hand() { python3 -c 'import json,sys; p=sys.argv[1]; s=json.load(open(p)); exec(sys.argv[2]); open(p,"w").write(json.dumps(s, indent=2))' "$file" "$1"; }
+kept() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit(0 if eval(sys.argv[2]) else 1)' "$file" "$1" 2>/dev/null; }
+keeps() { wait_ kept "$1" || fail "this does not hold of the file: $1: $(cat "$file")"; }
+_sounds() { ipc sounds state | grep -q "\"set\":\"$1\""; }
+sounds() { wait_ _sounds "$1" || fail "the sounds are not $1: $(ipc sounds state)"; }
+mode() { [ "$(stat -c %a "$1")" = "$2" ] || fail "$1 can be read by others: $(stat -c %a "$1")"; }
+
+wait_ _sounds drop; sleep 0.5; mode "$file" 600
+by_hand 's["sounds"]="cream"; s["lockTitle"]=False; s["idle"]={"charger":{"dark":7,"lock":9}}'
+sounds cream; [ "$(ask panel)" = "" ] || fail "something opened"
+plan() { ipc idle state | python3 -c 'import json,sys; p=json.load(sys.stdin)["plan"]; sys.exit(0 if (p["dark"],p["lock"])==(7,9) else 1)'; }
+wait_ plan || fail "the times have no effect: $(ipc idle state)"
+ok "an edit while the desktop runs takes effect at once"
+ask open control; shown control; "$desk" keyed control; key r; keeps "s['calm'] and s['lockTitle'] is False and s['sounds']=='cream'"
+key r; by_hand 's["lock"]={"off":30}'; sleep 1; keeps "not s['calm'] and s['lock']=={'off':30} and s['lockTitle'] is False"
+by_hand 's.pop("lockTitle")'; sleep 0.3; key r; keeps "s['calm'] and 'lockTitle' not in s"
+ok "the island's next change, and one at the same moment, keep the edit"
+cp "$file" "$out/whole.json"; echo '{ "lockTitle": false, "sounds": "drop"' >"$file"; key r; sleep 1.5
+grep -q '"drop"$' "$file" || fail "a file with a mistake in it was overwritten: $(cat "$file")"
+sounds cream; echo '{ "lockTitle": false, "sounds": "drop" }' >"$file"; sounds drop; keeps "not s['calm'] and s['lockTitle'] is False"
+ok "a mistake in the file loses nothing: the island waits until it is mended"
+key -k Escape; mode "$file" 600
+clean

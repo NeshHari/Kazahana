@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""Write the lists of modules in docs/XMONAD.md from xmonad/modules.toml.
+
+    tests/contrib/modules           write them
+    tests/contrib/modules --check   say what is out of date or wrong, and change nothing
+
+After a run of tests/contrib/run write what you saw into modules.toml, then run this.
+Needs Python 3.11 or newer and nothing else.
+"""
+import re
+import sys
+import textwrap
+import tomllib
+from datetime import date
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+DOC = ROOT / "docs/XMONAD.md"
+HEAD, END = "<!-- Written by tests/contrib/modules from xmonad/modules.toml: change that file. -->", "<!-- Until here. -->"
+PACKAGES = {"core": "xmonad", "contrib": "xmonad-contrib", "extras": "xmonad-extras", "port": "the port"}
+STATES = ("works", "differs", "nothing", "part", "config", "text", "not-built")
+
+
+def modules():
+    return tomllib.loads((ROOT / "xmonad/modules.toml").read_text())["module"]
+
+
+def wrong(mods):
+    """What in modules.toml can't be right, held against the trials beside this file too."""
+    out, trials = [], "\n".join(p.read_text() for p in sorted(Path(__file__).parent.glob("*.hs")))
+    seen = set()
+    for m in mods:
+        n = m.get("name", "a module without a name")
+        out += [f"{n}: no {k}" for k in ("name", "package", "state", "about") if not m.get(k)]
+        out += [f"{n}: \"{k}\" is not one of its words" for k in m if k not in ("name", "package", "state", "about", "note", "tried")]
+        if n in seen:
+            out.append(f"{n}: is there twice")
+        seen.add(n)
+        if m.get("package") not in PACKAGES or m.get("state") not in STATES:
+            out.append(f"{n}: \"{m.get('package')}\" or \"{m.get('state')}\" is not one of the words at the top of the file")
+            continue
+        if m["state"] in ("differs", "nothing", "not-built") and not m.get("note"):
+            out.append(f"{n}: \"{m['state']}\" needs a note")
+        try:
+            day = date.fromisoformat(m.get("tried", "2026-12-01"))
+            if day > date.today():
+                out.append(f"{n}: tried on a day to come")
+        except (TypeError, ValueError):
+            out.append(f"{n}: tried is a day, as \"2026-12-27\"")
+        # A module with a day is in a trial, and one that is in a trial has a day.
+        if m["package"] in ("contrib", "extras") and m["state"] in ("works", "differs", "nothing"):
+            # Imported, or a trial has its name and reaches it through another; Config.Alt brings its pieces with it.
+            there = re.search(rf'^import (qualified )?{re.escape(n.removesuffix(".Desktop") if ".Alt." in n else n)}( |$)|\btry(In .*)? "{re.escape(n.split(".")[-1])}" "', trials, re.M) is not None
+            if there != ("tried" in m):
+                out.append(f"{n}: " + ("is in a trial of tests/contrib, but has no \"tried\"" if there else "has a \"tried\", but no trial of tests/contrib has it"))
+    return out
+
+
+def short(m):
+    return m["name"].removeprefix("XMonad.")
+
+
+def words(head, names):
+    return textwrap.fill(f"{head}: {', '.join(names)}.", 140, break_long_words=False, break_on_hyphens=False)
+
+
+def table(mods, head):
+    cell = lambda s: s.replace("|", "\\|")
+    return [f"| Module | {head} |", "| --- | --- |"] + [f"| {short(m)} | {cell(m['note'])} |" for m in mods]
+
+
+def lists(mods):
+    of = lambda *states, package=None: [m for m in mods if m["state"] in states and (package is None or m["package"] in package)]
+    days = sorted({m["tried"] for m in mods if "tried" in m})
+    day = lambda d: f"{date.fromisoformat(d).day} {date.fromisoformat(d):%B %Y}"
+    count = {k: sum(m["package"] == k for m in mods) for k in PACKAGES}
+    installed = [m for m in mods if m["state"] != "not-built"]
+    out = [HEAD, "", textwrap.fill(
+        f"That is xmonad's own {count['core']} modules, {count['contrib']} of xmonad-contrib and {count['extras']} of xmonad-extras; the port adds {count['port']}. "
+        f"{len(installed) if len(installed) < len(mods) else 'All'} of them compile, and {sum('tried' in m for m in mods)} were run by themselves on Minato, "
+        + (f"on {day(days[0])}." if len(days) == 1 else f"between {day(days[0])} and {day(days[-1])}."), 140), ""]
+    out += ["### Work", "", "\"Work\" means that it did what its documentation says.", ""]
+    works = of("works", package=("contrib",))
+    out += [words("**xmonad**", [short(m) for m in of("works", package=("core",))]), ""]
+    for g in sorted({short(m).split(".")[0] for m in works}):
+        out += [words(f"**{g}**", [short(m).partition(".")[2] or short(m) for m in works if short(m).split(".")[0] == g]), ""]
+    out += [words("**xmonad-extras**", [short(m) for m in of("works", package=("extras",))]), ""]
+    out += [words("**The port's own**", [short(m) for m in of("works", package=("port",))]), ""]
+    through = [short(m) for m in mods if m["package"] != "port" and (m["state"] == "part" or m["state"] in ("works", "differs") and "tried" not in m)]
+    out += [words("Tried only through the modules that use them", through), ""]
+    out += [words("One person's configs or drafts, which compile and were not run as a whole", [short(m) for m in of("config")]), ""]
+    out += [words("Only text", [short(m) for m in of("text")]), ""]
+    out += ["### Work, with a difference", ""] + table(of("differs"), "What is different") + [""]
+    out += ["### Do nothing", ""] + table(of("nothing"), "Why") + [""]
+    if of("not-built"):
+        out += ["### Not installed", ""] + table(of("not-built"), "Why") + [""]
+    return "\n".join(out + [END])
+
+
+def main():
+    mods, text = modules(), DOC.read_text()
+    bad = [f"xmonad/modules.toml, {w}" for w in wrong(mods)]
+    if text.count(HEAD) != 1 or text.count(END) != 1:
+        bad.append("docs/XMONAD.md: the two marks of the lists are not there once each")
+    if not bad:
+        new = text[:text.index(HEAD)] + lists(mods) + text[text.index(END) + len(END):]
+        if new != text and "--check" in sys.argv:
+            bad.append("docs/XMONAD.md: its lists of modules are not those of xmonad/modules.toml: run tests/contrib/modules")
+        elif new != text:
+            DOC.write_text(new)
+    print("\n".join(bad), end="\n" if bad else "")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

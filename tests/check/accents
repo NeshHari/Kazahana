@@ -1,0 +1,193 @@
+#!/usr/bin/env bash
+# Open programs follow the accent: each is started, another accent is chosen in
+# the island, and the same window has to show the new colour and lose the old one.
+# Then the same with other themes.
+#   accents [PROGRAM...]
+#   THEMES="gruvbox rose-pine" accents nvim      with these after dark, in place of Ukiyo and Dawn
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+desk=$here/desk tools=$here/.tools
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+mkdir -p "$out"
+app=
+close() {
+  [ -n "$app" ] || return 0
+  kill "$app" 2>/dev/null || true
+  for _ in $(seq 40); do kill -0 "$app" 2>/dev/null || { app=; sleep 0.6; return 0; }; sleep 0.1; done
+  echo "FAILED: the last program did not close"; exit 1
+}
+trap '[ -z "$app" ] || kill "$app" 2>/dev/null; "$desk" stop' EXIT
+. "$here/gtk.sh"
+# A Watari that is slow while the file "slow" exists, as on a slow disk.
+mkdir -p "$out/bin"; touch "$out/slow"
+real=${CARGO_TARGET_DIR:-$repo/watari/target}/release/watari
+printf '#!/bin/sh\n[ "$1 $2" = "theme accent" ] && [ -e "%s" ] && sleep 0.5\nexec "%s" "$@"\n' "$out/slow" "$real" >"$out/bin/watari"
+chmod +x "$out/bin/watari"; export DESK_PATH="$out/bin${DESK_PATH:+:$DESK_PATH}"
+"$desk" start 1280x800 >"$out/accents.log" 2>&1 || { tail -20 "$out/accents.log"; exit 1; }
+conf=$dir/home/.config share=$dir/home/.local/share
+fail() { echo "FAILED: $*"; exit 1; }
+# Copies, because Watari and the programs write to them.
+for p in ghostty btop lazygit yazi atuin television starship fish gtk nvim fastfetch; do cp -rL "$repo/$p/.config/." "$conf/"; done
+rm -f "$conf/ghostty/theme" "$conf/btop/themes/xw.theme" "$conf/television/themes/xw.toml" "$conf/lazygit/xw.yml"
+# The cursor has the accent too, and would hide that a program lacks it.
+echo 'cursor-color = ffffff' >"$conf/ghostty/own"
+work=$dir/home/work; mkdir -p "$work"; echo one >"$work/one.txt"; echo two >"$work/two.txt"; mkdir "$work/box" "$work/case"  # one of them is chosen, and the other shows what a folder looks like
+"$desk" run git init -q "$work"; "$desk" run git -C "$work" add one.txt
+export TERM=xterm-256color
+on() {
+  "$desk" run env -C "$work" GTK_A11Y=none \
+    XDG_DATA_HOME="$share" XDG_STATE_HOME="$dir/home/.local/state" XDG_CACHE_HOME="$dir/home/.cache" \
+    ATUIN_SESSION=0193aaaaaaaa7aaaaaaaaaaaaaaaaaaa \
+    LG_CONFIG_FILE="$conf/lazygit/config.yml,$conf/lazygit/xw.yml" STARSHIP_CONFIG="$conf/starship/dark.toml" "$@"
+}
+open() {
+  close; rm -f "$out/pid"
+  on sh -c 'echo $$ >"$1"; shift; exec "$@"' x "$out/pid" "$@" >"$out/program.log" 2>&1 &
+  for _ in $(seq 40); do [ -s "$out/pid" ] && break; sleep 0.1; done
+  app=$(cat "$out/pid")
+}
+# There is no graphics card here, so Ghostty needs software rendering too.
+term() {
+  open env __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+    ghostty --gtk-single-instance=false -e env -u LD_LIBRARY_PATH "$@"
+}
+# The theme's colour for an accent, which may be the nearest it has. In the terminal it can be a deeper one.
+hex() { python3 -c '
+import json,sys
+t=json.load(open(sys.argv[1]))
+print(t[sys.argv[3]][t["wears"][sys.argv[2]]])' "$repo/quickshell/.config/quickshell/island/themes/$1.json" "$2" "${3:-colours}"; }
+# Inside the window: neither the island nor the border, which have the accent too.
+painted() {
+  magick "$out/accents.png" -alpha off -shave 40x70 +repage -fill black +opaque "$1" -fill white -opaque "$1" -format '%[fx:round(mean*w*h)]' info:
+}
+shows() { # what, colour, the colour before
+  local n=0 old=0
+  for _ in $(seq 32); do
+    "$desk" shot "$out/accents.png"; n=$(painted "$2") old=0
+    [ -z "${3:-}" ] || old=$(painted "$3")
+    [ "$n" -ge 12 ] && [ $((old * 5)) -lt "$n" ] && { cp "$out/accents.png" "$out/accents-$what-$4.png"; return 0; }
+    sleep 0.2
+  done
+  cp "$out/accents.png" "$out/accents-failed-$what.png"
+  fail "$1 is not painted in $2: $n pixels are, and $old still have the old colour"
+}
+accent() { "$desk" say accent "$1"; }
+# Waits until Watari has written the accent: a program started earlier would read the old one.
+written() { for _ in $(seq 60); do grep -q "^$1 " "$dir/home/.local/state/xw/accent" && return; sleep 0.1; done; return 1; }
+
+# A pipe nobody writes to, so that the dialogs that read it stay open.
+rm -f "$out/quiet"; mkfifo "$out/quiet"
+start() {
+  case $1 in
+  prompt) term sh -c 'starship prompt; echo; exec cat' ;;
+  fish) term sh -c 'fish --no-config -c "set_color brmagenta; echo ████████"; exec cat' ;;
+  fzf) term sh -c "$(sed -n 's/.*set fzf \"\(.*\)\"$/printf "one\\ntwo\\nthree\\n" | fzf \1/p' "$conf/fish/conf.d/colours.fish" | tail -1)" ;;
+  fastfetch) term sh -c 'fastfetch --logo none; exec cat' ;;
+  yazi) term yazi "$work" ;;
+  atuin)
+    for c in "cargo build" "git status"; do on atuin history end --exit 0 "$(on atuin history start "$c")"; done
+    term atuin search -i ;;
+  television) term tv files ;;
+  btop) term btop ;;
+  lazygit) term lazygit ;;
+  nvim) term nvim --clean --cmd "set rtp^=$(echo "$tools"/share/nvim-check/*| tr ' ' ,)" -c "source $conf/nvim/after/plugin/lualine.lua" -c "source $conf/nvim/after/plugin/catppuccin.lua" -c 'set number cursorline termguicolors' one.txt ;;
+  gtk4) open sh -c "exec zenity --progress --percentage=60 --width=500 --text=four <>$out/quiet" ;;
+  gtk3) open sh -c "exec 3<>$out/quiet; echo 60 >&3; exec yad --progress --width=500 --height=300 --text=three <&3" ;;
+  esac
+}
+# lazygit re-reads its config only on focus, so give the focus to another window and back.
+glance() {
+  [ "$what" = lazygit ] || return 0
+  rm -f "$out/over"
+  on sh -c 'echo $$ >"$1"; exec zenity --info --text=over' x "$out/over" >/dev/null 2>&1 &
+  sleep 1.5; kill "$(cat "$out/over")"; sleep 0.5
+}
+
+[ $# -gt 0 ] || set -- prompt fish fzf fastfetch yazi atuin television btop lazygit nvim gtk4 gtk3
+accent theme; on watari theme dark
+# After quick changes the last accent wins, also in the programs.
+for a in red green blue yellow pink; do accent $a; sleep 0.08; done
+written pink || fail "after five quick accent changes the programs have $(head -1 "$dir/home/.local/state/xw/accent"), not pink"
+rm "$out/slow"
+echo "ok: after five quick accent changes the last one wins"
+# The island itself: an accent chosen before a theme change takes the new theme's shade.
+for t in $(on watari theme list | tr -d "*") dark; do
+  on watari theme $t; want="pink $(hex $t pink)" has=
+  for _ in $(seq 40); do has=$("$desk" run qs ipc -c island call island accent); [ "$has" = "$want" ] && break; sleep 0.1; done
+  [ "$has" = "$want" ] || fail "in $t the island has $has, not $want"
+done
+echo "ok: the chosen accent takes each theme's own shade in the island"
+for what; do
+  accent mauve; written mauve || fail "watari did not take mauve"; sleep 0.8
+  start "$what"; shows "$what as it opens" "$(hex dark mauve)" "" 1
+  accent peach; glance; shows "the open $what" "$(hex dark peach)" "$(hex dark mauve)" 2
+  accent sky; glance
+  # GNOME has no sky, so an open libadwaita window takes the nearest, teal.
+  case $what in gtk4) third=teal ;; *) third=sky ;; esac
+  shows "the open $what, once more" "$(hex dark $third)" "$(hex dark peach)" 3
+  # Another theme has its own shade of that accent. An open libadwaita window is
+  # left out: it only follows day and night, not the theme.
+  if [ "$what" != gtk4 ]; then
+    was=$(hex dark sky) n=4
+    for t in ${THEMES:-ukiyo rose-pine-light gruvbox rose-pine gruvbox-light}; do
+      case $what in gtk3) of=colours ;; *) of=inTerminal ;; esac
+      on watari theme "$t"; glance
+      shows "the open $what in $t" "$(hex "$t" sky $of)" "$was" $n; was=$(hex "$t" sky $of) n=$((n + 1))
+    done
+    on watari theme dark
+  fi
+  # An open shell hears of the theme by a universal variable. This one is not interactive, so it does not read the file.
+  if [ "$what" = fish ]; then
+    for t in light dark; do
+      on watari theme $t; has=$(on fish -c 'echo $xw_theme')
+      [ "$has" = $t ] || fail "open shells do not hear of the theme $t, but have '$has'"
+    done
+  fi
+  # yazi's folders use the accent's companion colour. The terminal's blue would clash with Ukiyo's vermilion.
+  if [ "$what" = yazi ]; then
+    accent theme; on watari theme ukiyo-light; written red || fail "watari did not take the theme's own accent"
+    mkdir -p "$out/ends"; echo one >"$out/ends/one.txt"; echo two >"$out/ends/two.txt"
+    timeout 20 python3 "$here/yazi-ends.py" "$conf/yazi" "$out/ends" || fail "yazi's status line has ends in the colour of the text"
+    shows "a folder in yazi" "$(sed -n '1s/.* //p' "$dir/home/.local/state/xw/accent")" "$(hex ukiyo-light blue)" 5
+    on watari theme dark
+  fi
+  if [ "$what" = nvim ]; then
+    on nvim --headless --clean --cmd "set rtp^=$tools/share/nvim-check/catppuccin" -c "source $conf/nvim/after/plugin/catppuccin.lua" \
+      -c 'lua for _, n in ipairs({ "NvimTreeFolderName", "NvimTreeFolderIcon", "NvimTreeOpenedFolderName", "NvimTreeRootFolder" }) do io.write(string.format("#%06x ", vim.api.nvim_get_hl(0, { name = n }).fg or 0)) end' -c qa >"$out/tree" 2>&1
+    read -r _ main _ second <"$dir/home/.local/state/xw/accent"
+    [ "$(tr A-Z a-z <"$out/tree")" = "$(echo "$second $second $second $main " | tr A-Z a-z)" ] || fail "the folders of Neovim's tree are $(cat "$out/tree"), not $second under $main"
+    # With several editors open, one can find the files they share just emptied by another. It takes the colours all the same.
+    on watari theme gruvbox-light
+    cat >"$out/emptied.lua" <<LUA
+local real, shared = loadfile, vim.fn.stdpath("cache")
+loadfile = function(path) if vim.startswith(path, shared) then return function() end end return real(path) end
+vim.cmd.source("$conf/nvim/after/plugin/catppuccin.lua")
+local function text() return string.format("#%06x", vim.api.nvim_get_hl(0, { name = "Normal" }).fg or 0) end
+local at_first = text()
+vim.system({ "watari", "theme", "rose-pine" }):wait()
+vim.wait(3000, function() return text() ~= at_first end, 20)
+io.write(at_first, " ", text())
+LUA
+    on nvim --headless --clean --cmd "set rtp^=$tools/share/nvim-check/catppuccin" -c "luafile $out/emptied.lua" -c qa! >"$out/emptied" 2>&1
+    wanted=$(python3 -c 'import json, sys; print(*(json.load(open(f"{sys.argv[1]}/{t}.json"))["colours"]["text"] for t in sys.argv[2:]))' "$repo/quickshell/.config/quickshell/island/themes" gruvbox-light rose-pine)
+    [ "$(tr A-Z a-z <"$out/emptied")" = "$(tr A-Z a-z <<<"$wanted")" ] || fail "beside another editor Neovim's text is $(cat "$out/emptied"), not $wanted"
+    # Line numbers are quiet, but can be read in every theme.
+    for t in $("$here/contracts" --names themes); do
+      on watari theme "$t"
+      on nvim --headless --clean --cmd "set rtp^=$tools/share/nvim-check/catppuccin" -c "source $conf/nvim/after/plugin/catppuccin.lua" \
+        -c 'lua io.write(string.format("#%06x", vim.api.nvim_get_hl(0, { name = "LineNr" }).fg or 0))' -c qa >"$out/numbers" 2>&1
+      python3 - "$repo/themes/build" "$t" "$(cat "$out/numbers")" <<'PY' || fail "Neovim's line numbers in $t: $(cat "$out/numbers")"
+import runpy, sys
+build = runpy.run_path(sys.argv[1])
+got = build["contrast"](sys.argv[3], build["load"](sys.argv[2])["role"]["terminal"])
+print(f"line numbers in {sys.argv[2]}: {got:.2f}:1")
+sys.exit(got < build["NUMBERS"])
+PY
+    done
+    on watari theme dark
+  fi
+  echo "ok: $what changes while it is open"
+done
+close

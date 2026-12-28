@@ -1,0 +1,95 @@
+#!/usr/bin/env node
+// Writes the numbers of the motion from seseragi/water.mjs into every program that uses them.
+//
+//     seseragi/build          write them
+//     seseragi/build --check  only say whether they are up to date
+//
+// It writes:
+//   seseragi/tests/motion.json                      the values everything is checked against
+//   xmonad/.config/xmonad/lib/Custom/MyMotion.hs    the springs xmonad gives Minato
+//   niri/.config/niri/config.kdl                    its spring lines, in place
+//   hypr/.config/hypr/hyprland.lua                  its curves, between two marks
+//   quickshell/.config/quickshell/island/seseragi/  the island's copy of the engine
+import { readFileSync, writeFileSync, existsSync, mkdirSync, copyFileSync, readdirSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import * as M from "./water.mjs";
+
+const seseragi = dirname(fileURLToPath(import.meta.url)), repo = join(seseragi, "..");
+const checking = process.argv.includes("--check");
+const stale = [];
+const put = (path, text) => {
+	const old = existsSync(path) ? readFileSync(path, "utf8") : null;
+	if (old === text) return;
+	if (checking) { stale.push(path.slice(repo.length + 1)); return; }
+	mkdirSync(dirname(path), { recursive: true });
+	writeFileSync(path, text);
+	console.log("wrote", path.slice(repo.length + 1));
+};
+const r = (x, n = 4) => Number(x.toFixed(n));
+const springOf = f => ({ stiffness: M.stiffness(...f), damping: M.damping(...f), ratio: M.ratio(f[1]) });
+
+const feels = {};
+for (const [name, f] of Object.entries(M.FEELS)) {
+	const [w, z] = M.tune(...f), s = springOf(f), path = [];
+	for (let k = 0; k <= 8; k++) { const t = f[0] * k / 8; path.push([r(t, 5), r(M.step(0, 0, 1, f[0], f[1], t)[0], 6)]); }
+	feels[name] = { settle: f[0], swing: f[1], frequency: r(w, 6), ratio: r(z, 6), stiffness: r(s.stiffness, 3), damping: r(s.damping, 3), path };
+}
+const row = { settle: M.FEELS.flow[0], swing: M.FEELS.flow[1], link: M.LINK, from: [100, 0, 0, 0, 0], goals: [0, 0, 0, 0, 0], at: [] };
+for (const t of [0.03, 0.06, 0.12, 0.25, 0.5]) row.at.push([t, M.together(row.from, [0, 0, 0, 0, 0], row.goals, row.settle, row.swing, row.link, t)[0].map(x => r(x, 4))]);
+const glide = { ...M.GLIDE, at: [100, 400, 1000, 3000, -1000].map(v => [v, r(M.glide(v), 4)]) };
+const rubber = { size: 100, give: 0.55, at: [10, 50, 100, 300, -50].map(o => [o, r(M.rubber(o, 100), 4)]) };
+put(join(seseragi, "tests/motion.json"), JSON.stringify({ settled: M.SETTLED, feels, row, glide, rubber }, null, "\t") + "\n");
+
+// xmonad.
+const hs = (name, f) => { const s = springOf(f); return `${name}Stiffness, ${name}Damping :: Double\n${name}Stiffness = ${r(s.stiffness, 3)}\n${name}Damping = ${r(s.damping, 3)}\n`; };
+put(join(repo, "xmonad/.config/xmonad/lib/Custom/MyMotion.hs"),
+`-- | The spring Minato moves windows with, as a unit mass on a spring.
+--
+-- Written by seseragi/build from seseragi/water.mjs: do not change it here. In the
+-- terms of the engine, tile settles in ${M.FEELS.tile[0]} s and swings ${M.FEELS.tile[1] * 100}% past.
+module Custom.MyMotion (tileStiffness, tileDamping) where
+
+${hs("tile", M.FEELS.tile)}`);
+
+// niri: each spring line, by the animation it is in.
+const niriFeel = { "workspace-switch": "tile", "horizontal-view-movement": "tile", "window-movement": "tile", "window-resize": "tile", "overview-open-close": "overview", "config-notification-open-close": "notice", "window-open": "open", "window-close": "tile" };
+const kdl = join(repo, "niri/.config/niri/config.kdl");
+let block = null;
+const niri = readFileSync(kdl, "utf8").split("\n").map(line => {
+	const open = line.match(/^    ([a-z-]+) \{/);
+	if (open) block = open[1];
+	const m = line.match(/^(\s*)spring .*?(epsilon=[0-9.]+)/);
+	if (!m) return line;
+	const feel = niriFeel[block];
+	if (!feel) throw new Error(`niri: no feel for the spring in ${block}`);
+	const s = springOf(M.FEELS[feel]);
+	return `${m[1]}spring damping-ratio=${r(s.ratio, 3)} stiffness=${Math.round(s.stiffness)} ${m[2]}`;
+}).join("\n");
+put(kdl, niri);
+
+// Hyprland: its three curves.
+const lua = join(repo, "hypr/.config/hypr/hyprland.lua"), begin = "-- seseragi/build writes from here", end = "-- to here";
+const curves = [["flow", "tile"], ["drop", "open"], ["calm", "fade"]].map(([curve, feel]) => {
+	const s = springOf(M.FEELS[feel]);
+	return `hl.curve("${curve}", { type = "spring", mass = 1, stiffness = ${r(s.stiffness, 1)}, damping = ${r(s.damping, 2)} }) -- ${feel}`;
+}).join("\n");
+const hypr = readFileSync(lua, "utf8"), between = new RegExp(`${begin}\\n[\\s\\S]*?\\n${end}\\n`);
+if (!between.test(hypr)) throw new Error(`hyprland.lua: the lines "${begin}" and "${end}" round its curves are missing`);
+put(lua, hypr.replace(between, `${begin}\n${curves}\n${end}\n`));
+
+// The island's copy: what qmldir names, the motion itself and every shader, and effects/
+// without its demo and tests. copy-to copies the same files elsewhere.
+const island = join(repo, "quickshell/.config/quickshell/island/seseragi");
+const list = (folder, of) => existsSync(join(seseragi, folder)) ? readdirSync(join(seseragi, folder)).filter(of).map(f => join(folder, f)) : [];
+const parts = readFileSync(join(seseragi, "qmldir"), "utf8").split("\n").map(l => l.trim().split(/\s+/).pop()).filter(f => f.endsWith(".qml"));
+const effects = list("effects", f => f === "qmldir" || /\.(qml|mjs)$/.test(f) && f !== "demo.qml" && !f.endsWith(".test.mjs"));
+for (const f of [...parts, "water.mjs", "qmldir", ...effects]) put(join(island, f), readFileSync(join(seseragi, f), "utf8"));
+for (const f of [...list("shaders", f => f.endsWith(".qsb")), ...list("effects/shaders", f => f.endsWith(".qsb"))]) {
+	const a = readFileSync(join(seseragi, f)), p = join(island, f);
+	if (existsSync(p) && readFileSync(p).equals(a)) continue;
+	if (checking) stale.push(p.slice(repo.length + 1));
+	else { mkdirSync(dirname(p), { recursive: true }); copyFileSync(join(seseragi, f), p); console.log("wrote", p.slice(repo.length + 1)); }
+}
+
+if (checking && stale.length) { console.error("out of date, run seseragi/build:\n  " + stale.join("\n  ")); process.exit(1); }

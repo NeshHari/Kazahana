@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Lines of writing that turn round and stay for a while: an utakata. -->
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="#16323a"/>
+  <g fill="none" stroke-linecap="round" stroke-width="7.5">
+    <path stroke="#f3ead7" d="M28 38h72"/>
+    <path stroke="#f3ead7" d="M28 57h43c17 0 29 9 29 22s-11 22-25 22-24-8-24-18 8-17 18-17 15 5 15 12"/>
+    <path stroke="#f08a5d" d="M28 76h8M28 95h12"/>
+  </g>
+</svg>

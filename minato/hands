@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# What minato/check does with orders, done with uinput devices (minato/keys.py all) through the kernel and
+# libinput, on a real screen. For a virtual machine with one screen, on a text console of its own, with
+# SCREEN=1 and as somebody who may use sudo. About a minute.
+export MINATO_HERE=$(cd "$(dirname "$0")" && pwd)
+. "$MINATO_HERE/checks/common"; . "$MINATO_HERE/heard"
+export PATH="$TOOLS/bin:$PATH"
+settings=$TRY_DIR/home/.config/minato/input
+"$try" start "${1:-1920x1080}"; mkdir -p "${settings%/*}"
+mkfifo "$TRY_DIR/lines" 2>/dev/null || true
+sudo "$(readlink -f "$TOOLS/bin/python3")" "$MINATO_HERE/keys.py" all <"$TRY_DIR/lines" >"$TRY_DIR/done" 2>&1 & exec 7>"$TRY_DIR/lines"
+# do_ LINE...: sends the lines to keys.py and waits until they are done
+do_() { local l end=end-$RANDOM$RANDOM; for l in "$@"; do echo "$l" >&7; done; echo "say $end" >&7; until_ grep -q "$end" "$TRY_DIR/done"; }
+device() { ask devices | grep "^device $1 \"minato test" | tail -1; }
+has() { ask devices | grep "^device $1 \"minato test" | grep -o " $2 [^ ]*" | head -1; }
+until_ sh -c "'$try' log | grep -q 'minato test second'"; sleep 0.5
+is "each device is recognised as its kind" "$("$try" log | grep 'minato test' | cut -d' ' -f2 | sort | tr '\n' ' ')" "keyboard keyboard mouse tablet touch touchpad "
+is "a touchpad without settings: tap, natural scrolling, not while typing" "$(has touchpad tap)$(has touchpad natural-scroll)$(has touchpad dwt)" " tap on natural-scroll on dwt on"
+is "a mouse is left as it is" "$(has mouse natural-scroll)" " natural-scroll off"
+
+tell one '#89b4fa' gestures touch tablet keys; until_ windows 1; sleep 1.5
+HEARS='swipe (begins|ends)|pinch (begins|ends)|rest|button|finger|pen|key |scroll|error|Traceback'
+do_ "move 30 20" "wait 0.3"; o pointer 700 500; forget one
+# a finger that touches also rests, for a moment
+NOT='/^rest/d'; do_ "tap 1"; hears "a tap is a click" one "button 0x110 1;button 0x110 0;"
+do_ "tap 2"; hears "two fingers are the other button" one "button 0x111 1;button 0x111 0;"
+forget one; do_ "pad 2 0 20 240"; way() { heard one | tr ';' '\n' | grep '^scroll 0 -' | wc -l | sed 's/^ *0$/none/; t; s/.*/some/'; }
+comes "two fingers scroll, and what is there goes with them" some way
+hears_stop() { grep -c '^scroll 0 stops' "$TRY_DIR/one.log"; }; comes "and the end is reported when they are lifted" 1 hears_stop
+printf 'touchpad natural-scroll off\ntouchpad tap off\ntouchpad accel-profile flat\ntouchpad accel-speed -0.5\ntouchpad click-method clickfinger\ntouchpad left-handed on\nmouse middle-emulation on\ntouchpad scroll-factor 2\n' >"$settings"; sleep 2
+is "the settings file is applied" "$(for w in tap natural-scroll left-handed speed profile click; do has touchpad "$w"; done | tr -d '\n')$(has mouse middle-emulation)" " tap off natural-scroll off left-handed on speed -0.5 profile Some(Flat) click Some(Clickfinger) middle-emulation on"
+forget one; do_ "tap 1"; hears "a tap is nothing then" one ""
+do_ "pad 2 0 20 240"; other() { heard one | tr ';' '\n' | grep -c '^scroll 0 [1-9]' | sed 's/^0$/none/; t; s/.*/some/'; }; comes "and two fingers scroll the other way" some other
+rm "$settings"; sleep 2; is "without the file all is as before" "$(has touchpad tap)$(has touchpad natural-scroll)$(has touchpad speed)$(has touchpad left-handed)" " tap on natural-scroll on speed 0 left-handed off"
+
+forget one; NOT='/^rest\|^scroll/d'
+do_ "pinch 1.8"; hears "two fingers pinch" one "pinch begins 2;pinch ends well;"
+grew() { grep -oE '^pinch [-0-9]+ [-0-9]+ [0-9.]+' "$TRY_DIR/one.log" | tail -1 | awk '{print ($4 > 1.5 && $4 < 2.1) ? "yes" : $4}'; }; is "to nearly twice the size" "$(grew)" yes
+do_ "pad 3 30 0 240"; hears "three go sideways: the window's" one "swipe begins 3;swipe ends well;"
+do_ "pad 4 0 -25 240"; hears "so are four" one "swipe begins 4;swipe ends well;"
+hidden() { ask windows | grep -c 'hidden true'; }
+do_ "pad 3 0 -30 160"; comes "three go up: the next workspace" 1 hidden
+do_ "pad 3 0 30 160"; comes "and down: back" 0 hidden
+NOT=; HEARS='rest'; forget one; do_ "rest 3 0.6"; hears "three fingers rest" one "rest begins 3;rest ends well;"
+
+HEARS='finger|pen|key |error|Traceback'; NOT=; forget one; read -r x y _ _ <<<"$(box 1)"
+read -r W H <<<"$(ask screens | grep -oE '[0-9]+x[0-9]+' | head -1 | tr x ' ')"
+part() { python3 -c "print(($x + $1) / $W, ($y + $2) / $H)"; }
+do_ "glass 0 down $(part 200 100)" "glass 1 down $(part 300 150)" "glass 0 by $(part 240 100)" "glass 1 up" "glass 0 up"
+hears "fingers on the glass" one "finger 0 down 200 100;finger 1 down 300 150;finger 0 at 240 100;finger 1 up;finger 0 up;"
+do_ "pen $(part 100 100) 0" "pen $(part 100 100) 0.6" "pen $(part 140 100) 0.9" "penbutton 1" "penbutton 0" "pen $(part 140 100) 0" "penaway"; sleep 0.5
+is "a pen is near, down, presses a button, is lifted and gone" "$(heard one | tr ';' '\n' | grep -vE ' at |pressure|tilt' | tr '\n' ';')" "pen near True;pen down;pen button 0x14b 1;pen button 0x14b 0;pen up;pen away;"
+hard() { grep -oE '^pen pressure .*' "$TRY_DIR/one.log" | sort -k3 -n | tail -1 | awk '{print ($3 > 0.7) ? "yes" : $3}'; }; is "its pressure is reported" "$(hard)" yes
+is "and its tilt" "$(grep -c '^pen tilt [1-9]' "$TRY_DIR/one.log" | sed 's/^[1-9].*/yes/')" yes
+
+echo '"minato test second" layout de' >"$settings"; sleep 2
+forget one; do_ "key y" "second y" "key y"; hears "a second keyboard" one "key 21 1;key 21 0;key 21 1;key 21 0;key 21 1;key 21 0;"
+is "has a layout of its own: programs are told at each change" "$(tail -20 "$TRY_DIR/one.log" | grep -c '^keymap')" 2
+
+# Another console, with a key and a finger down.
+HEARS='key |finger'; do_ "glass 0 down $(part 200 100)" "press shift" "press a" "press ctrl" "press alt"; forget one
+do_ "key f4" "release ctrl" "release alt" "release a" "release shift"; sleep 1.5
+is "another console has the screen" "$(sudo cat /sys/class/tty/tty0/active)" tty4
+sudo chvt "${XDG_VTNR:-3}"; sleep 2
+comes "back again: no key is down" "held [] caps false num false focus true" sh -c "'$try' order held; sleep 0.3; '$try' log | grep ^held | tail -1"
+is "programs know it, of the finger too" "$(heard one | tr ';' '\n' | grep -cE '^key (30|42|29|56) 0|cancelled') $(tail -1 "$TRY_DIR/done" | grep -c end)" "5 1"
+forget one; do_ "key b"; hears "and keys work" one "key 48 1;key 48 0;"
+
+do_ "unplug glass" "unplug pen" "unplug pad" "unplug second"; sleep 1
+is "they can be unplugged" "$(ask devices | grep 'minato test' | cut -d' ' -f2 | sort | tr '\n' ' ')" "keyboard mouse "
+exec 7>&-; clean

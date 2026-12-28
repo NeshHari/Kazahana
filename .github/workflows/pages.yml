@@ -1,0 +1,41 @@
+# Builds the documentation site and publishes it with GitHub Pages.
+#
+# Runs only by hand: Actions, "Site", "Run workflow". Before the first time: Settings, Pages, Source: "GitHub Actions".
+# The actions are pinned by commit.
+name: Site
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+
+jobs:
+  site:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: site/build && site/check
+        env:
+          KAZAHANA_SITE: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          # Google Search Console, "HTML tag": only what stands in content="…". Settings, Secrets and variables, Actions, Variables.
+          KAZAHANA_GOOGLE: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site/out
+      - id: publish
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

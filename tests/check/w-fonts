@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# watari fonts: the open island, Ghostty and GTK change at once, and a missing font is named.
+#
+# The sets it chooses are made up from fonts the tools already have, and added to a copy of the
+# island. It picks a set and a code font while everything is open, checks fontconfig and GTK's
+# settings, tries a set whose font is not installed, and goes back.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+desk=$here/desk tools=$(readlink -f "$here/.tools") dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}/fonts
+PATH="$tools/bin:$PATH"; rm -rf "$out"; mkdir -p "$out"; term=
+trap '[ -z "$term" ] || kill "$term" 2>/dev/null; "$desk" stop' EXIT
+fail() { echo "FAILED: $*"; exit 1; }
+. "$here/gtk.sh"
+"$desk" start 1400x900 >"$out/log" 2>&1 || { tail -20 "$out/log"; exit 1; }
+h=$dir/home state=$dir/home/.local/state
+# A copy of the island, with two font sets and a code font added.
+rm "$h/.config/quickshell"; cp -rL "$repo/quickshell/.config/quickshell" "$h/.config/quickshell"
+for p in ghostty gtk; do cp -rL "$repo/$p/.config/." "$h/.config/"; done
+rm -f "$h"/.config/ghostty/{theme,fonts}
+python3 - "$h/.config/quickshell/island/themes" <<'PY'
+import json, sys
+for n in ("dark", "light"):
+    p = f"{sys.argv[1]}/{n}.json"; t = json.load(open(p)); own = t["fontSets"][0]
+    t["fontSets"] += [{**own, "name": "test", "label": "Test", "text": "LINE Seed JP", "text_weight": 400, "text_axes": {}, "display": "Mochiy Pop One", "axes": {}, "weight": 400, "features": {}},
+                      {**own, "name": "gone", "label": "Gone", "display": "No Such Face"}]
+    json.dump(t, open(p, "w"))
+p = f"{sys.argv[1]}/faces.json"; f = json.load(open(p))
+f["faces"]["No Such Face"] = {"licence": "SIL OFL 1.1", "from": "https://example.org/face"}
+f["code"].append({"name": "test", "label": "Test", "family": "LINE Seed JP", "licence": "SIL OFL 1.1", "from": "https://example.org/code"})
+json.dump(f, open(p, "w"))
+PY
+kill "$(cat "$dir/run/island/pid")"
+ask() { timeout 10 "$desk" run qs ipc -c island call island "$@" 2>/dev/null; }
+on() { "$desk" run env XDG_DATA_HOME="$h/.local/share" XDG_STATE_HOME="$state" XDG_CACHE_HOME="$h/.cache" "$@"; }
+for _ in $(seq 80); do [ "$(ask moving)" = 0 ] && break; sleep 0.2; done
+on env __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+  ghostty --gtk-single-instance=false -e sh -c 'printf "\033[8;1H\033[?25lWhat the terminal writes with\n"; exec sleep 999' >"$out/ghostty.log" 2>&1 & term=$!
+sleep 4; ask open control >/dev/null
+# Pictures of the panel's text, where no clock runs, and of the terminal's.
+look() {
+  for _ in $(seq 50); do [ "$(ask moving)" = 0 ] && break; sleep 0.1; done; sleep 0.8
+  "$desk" shot "$out/$1.png"
+  magick "$out/$1.png" -crop 330x120+350+190 +repage "$out/$1-island.png"
+  magick "$out/$1.png" -crop 330x330+20+60 +repage "$out/$1-terminal.png"
+}
+# How many pixels of two pictures clearly differ, in grey: after the first change in
+# gsettings Qt no longer colours the edges of letters.
+apart() {
+  magick "$out/$1-$3.png" -colorspace gray "$out/a.png"; magick "$out/$2-$3.png" -colorspace gray "$out/b.png"
+  magick compare -metric AE -fuzz 12% "$out/a.png" "$out/b.png" null: 2>&1 | cut -d' ' -f1 | cut -d. -f1 || true
+}
+look first; [ ! -e "$state/xw/fonts.json" ] || fail "a set was saved before anything was chosen"
+own=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["fonts"]["text"])' "$h/.config/quickshell/island/themes/dark.json")
+on watari theme dark >/dev/null
+case $(on gsettings get org.gnome.desktop.interface font-name) in "'$own "*) echo "ok: a theme brings its own fonts to GTK before anything is chosen" ;; *) fail "GTK's font is not $own, but $(on gsettings get org.gnome.desktop.interface font-name)" ;; esac
+if on watari fonts gone 2>"$out/gone"; then fail "a set without its font was applied"; fi
+grep -q 'No Such Face.*OFL.*https://example.org/face' "$out/gone" && grep -q 'nothing was changed' "$out/gone" || fail "it does not say how to get the missing font: $(cat "$out/gone")"
+[ ! -e "$state/xw/fonts.json" ] || fail "a set without its font was saved"
+echo "ok: a font that is not installed is named, with its licence and where to get it"
+on watari fonts test; on watari fonts code test; look worn
+[ "$(apart first worn island)" -gt 300 ] || fail "the open island still has the old font"
+[ "$(apart first worn terminal)" -gt 100 ] || fail "the open terminal still has the old font"
+echo "ok: the open island and the open terminal change at once"
+[ "$(on gsettings get org.gnome.desktop.interface font-name)" = "'LINE Seed JP 10.5 @wght=400'" ] || fail "GTK was told the wrong font: $(on gsettings get org.gnome.desktop.interface font-name)"
+grep -q 'Mochiy Pop One' "$h/.config/gtk-4.0/gtk.css" || fail "headings in GTK 4 stay as they were"
+for f in sans-serif monospace; do [ "$(on fc-match -f '%{family[0]}' $f)" = "LINE Seed JP" ] || fail "fontconfig has $(on fc-match $f) for $f"; done
+echo "ok: GTK and fontconfig have the new fonts"
+on watari fonts json | python3 -c '
+import json, sys; f = json.load(sys.stdin); by = {s["name"]: s for s in f["sets"]}
+assert f["worn"] == "test" and f["code"] == "LINE Seed JP" and not by["test"]["missing"], f
+assert by["gone"]["missing"][0]["from"] == "https://example.org/face", by["gone"]' || fail "the list for a settings page is wrong"
+on watari fonts "$(on watari fonts json | python3 -c 'import json, sys; print(json.load(sys.stdin)["sets"][0]["name"])')"; on watari fonts code jetbrains; look back
+[ "$(apart first back island)" -lt 60 ] || fail "the island does not come back to the theme's own set"
+[ "$(apart first back terminal)" -lt 60 ] || fail "the terminal does not come back"
+! grep -q 'Mochiy Pop One' "$h/.config/gtk-4.0/gtk.css" || fail "headings in GTK 4 do not come back"
+echo "ok: back on the theme's own set, all of it is as before"

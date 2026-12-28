@@ -1,0 +1,7 @@
+[ui]
+theme = "xw"
+
+# Round ends, as in the prompt's other programs.
+[ui.status_bar]
+separator_open = ""
+separator_close = ""

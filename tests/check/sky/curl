@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""A stand-in for curl, so that the checks of the weather and the exchange rates
+need no network: a few places, each with its own weather from the current hour
+on, and one day's rates. The file "net-off" in $HOME simulates no network;
+requests are written to "net-log" there."""
+import json, math, os, sys, time, urllib.parse
+home = os.environ["HOME"]
+url = next(a for a in sys.argv[1:] if a.startswith("https://"))
+said = dict(sys.argv[i + 1].split("=", 1) for i, a in enumerate(sys.argv) if a == "--data-urlencode")
+with open(home + "/net-log", "a") as f: f.write(url.split("/")[2] + " " + urllib.parse.urlencode(said) + "\n")
+if os.path.exists(home + "/net-off"): sys.exit(6)
+places = {"paris": ("Paris", "Île-de-France", "France", 48.85341, 2.3488), "rome": ("Rome", "Lazio", "Italy", 41.89193, 12.51133), "kyoto": ("Kyoto", "Kyoto", "Japan", 35.02107, 135.75385),
+          "tromso": ("Tromsø", "Troms", "Norway", 69.6489, 18.95508), "singapore": ("Singapore", None, "Singapore", 1.28967, 103.85007), "london": ("London", "England", "United Kingdom", 51.50853, -0.12574)}
+host = url.split("/")[2]
+if "geocoding" in host:
+    found = [p for k, p in places.items() if k.startswith(said["name"].lower().replace("ø", "o"))]
+    if found and found[0][0] == "Paris": found.append(("Paris", "Texas", "United States", 33.66094, -95.55551))
+    print(json.dumps({"results": [{"name": n, "admin1": a, "country": c, "latitude": la, "longitude": lo} for n, a, c, la, lo in found]} if found else {})); sys.exit()
+if "ecb" in host:
+    rates = dict(USD=1.25, JPY=160, GBP=0.8, CHF=0.95, SEK=11, NOK=11.5, DKK=7.46, CNY=7.8, INR=95, CAD=1.6)
+    print("<Envelope><Cube><Cube time='2026-12-21'>" + "".join(f"<Cube currency='{k}' rate='{v}'/>" for k, v in rates.items()) + "</Cube></Cube></Envelope>"); sys.exit()
+lat = float(said["latitude"])
+name, offset, warm, swing, codes = min(((abs(lat - 48.85), "paris", 3600, 9, 4, [1, 0, 0, 1, 2, 2, 1, 0]), (abs(lat - 41.89), "rome", 3600, 15, 6, [0]), (abs(lat - 35.02), "kyoto", 32400, 8, 5, [2, 2, 2, 3, 61, 63, 61, 3, 2, 1]),
+    (abs(lat - 69.65), "tromso", 3600, -4, 2, [73, 71, 75, 85, 3]), (abs(lat - 1.29), "singapore", 28800, 28, 4, [95, 2, 81, 3, 1]), (abs(lat - 51.51), "london", 0, 6, 3, [45, 45, 3, 51, 3])))[1:]
+if "FORCE" in os.environ: codes = [int(c) for c in os.environ["FORCE"].split("+")]
+now = time.time() + offset; midnight = now // 86400 * 86400 - 86400
+stamp = lambda t, f="%Y-%m-%dT%H:%M": time.strftime(f, time.gmtime(t))
+rise, sets = {"tromso": (0, 0), "singapore": (7, 19), "london": (8.1, 15.9), "rome": (7.6, 16.7)}.get(name, (7.05, 16.8))
+n = 240; H = range(n); first = int((now - midnight) // 3600)
+code = [codes[((i - first) // 2) % len(codes)] if i >= first else codes[0] for i in H]
+wave = lambda i, k=1: math.sin(2 * math.pi * (i % 24 - 9) / 24) * k
+temp = [round(warm + wave(i, swing) + 3 * math.sin(i / 37), 1) for i in H]
+day = [int(rise <= i % 24 < sets) for i in H]
+rain = [0 if c < 45 else 85 if c in (63, 73, 75, 81, 95) else 55 for c in code]
+amount = [0 if c < 51 else round(0.4 + (c % 10) * 0.4, 1) for c in code]
+wind = [round(13 + 7 * math.sin(i / 9) + (18 if c >= 95 else 0), 1) for i, c in enumerate(code)]
+if "air-quality" in host:
+    print(json.dumps({"hourly": {"time": [stamp(midnight + 86400 + i * 3600) for i in range(120)], "european_aqi": [24 + int(16 * math.sin(i / 8)) for i in range(120)]}})); sys.exit()
+hourly = {"time": [stamp(midnight + i * 3600) for i in H], "temperature_2m": temp, "apparent_temperature": [round(t - 2.4, 1) for t in temp], "relative_humidity_2m": [round(66 - wave(i, 14)) for i in H],
+    "precipitation_probability": rain, "precipitation": amount, "weather_code": code, "cloud_cover": [{0: 0, 1: 20, 2: 50}.get(c, 95) for c in code], "wind_speed_10m": wind, "wind_direction_10m": [(210 + i * 4) % 360 for i in H],
+    "wind_gusts_10m": [round(w * 1.7, 1) for w in wind], "uv_index": [round(max(0, wave(i, 9 if name == "singapore" else 2.4)) * d, 2) for i, d in enumerate(day)], "is_day": day}
+at = lambda d, h: stamp(midnight + d * 86400 + h * 3600)
+span = lambda d: slice(d * 24, d * 24 + 24)
+daily = {"time": [stamp(midnight + d * 86400, "%Y-%m-%d") for d in range(10)], "weather_code": [max(code[span(d)]) for d in range(10)], "temperature_2m_max": [max(temp[span(d)]) for d in range(10)], "temperature_2m_min": [min(temp[span(d)]) for d in range(10)],
+    "precipitation_probability_max": [max(rain[span(d)]) for d in range(10)], "precipitation_sum": [round(sum(amount[span(d)]), 1) for d in range(10)], "uv_index_max": [2.0] * 10, "sunrise": [at(d, rise) for d in range(10)], "sunset": [at(d, sets) for d in range(10)]}
+daily["temperature_2m_max"][0] -= 4
+i = first
+print(json.dumps({"timezone": "Etc/Test", "utc_offset_seconds": offset, "current": {"time": stamp(now // 900 * 900), "temperature_2m": temp[i], "apparent_temperature": hourly["apparent_temperature"][i], "relative_humidity_2m": hourly["relative_humidity_2m"][i], "weather_code": code[i],
+    "cloud_cover": hourly["cloud_cover"][i], "wind_speed_10m": wind[i], "wind_direction_10m": hourly["wind_direction_10m"][i], "wind_gusts_10m": hourly["wind_gusts_10m"][i], "is_day": day[i]}, "hourly": hourly, "daily": daily}))

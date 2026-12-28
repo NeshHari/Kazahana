@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Files collected across searches in the finder, then converted and copied together.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+begin 1600x1000
+cd "$dir/home"
+ctrl() { key -M ctrl -k "$1" -m ctrl; }
+copied() { timeout 5 "$desk" run wl-paste "$@" 2>&1 || true; }
+is_copied() { [ "$(copied --no-newline)" = "$1" ]; }
+are_files() { copied -n -t text/uri-list >"$out/uris"; grep -q 'River%20day.png' "$out/uris" && grep -q 'Morning%20view.png' "$out/uris"; }
+for name in 'River day' 'Morning view'; do
+  cp "$repo/wallpapers/wallpapers/light/garyu.png" "$name.png"
+done
+sha256sum *.png >"$out/batch-source"
+printf 'Tasks for today\n\nReview the photos\nSend a smaller copy\n' >'Plans for tomorrow.md'
+for theme in dark light; do
+  theme "$theme"
+  "$desk" say files; opened files; "$desk" keyed files || fail "the finder is open and does not get the keyboard"
+  key '=plans kind:document'; sleep 0.45; ctrl space; sleep 0.55
+  "$desk" shot "$out/preview-$theme.png"
+  ctrl a; key 'rdy kind:image -old'; sleep 0.7
+  ctrl s; ctrl a; key 'mview ext:jpg,png'; sleep 0.55; ctrl s; sleep 0.8
+  if [[ $theme == dark ]]; then
+    ctrl f; ctrl l; ctrl o
+    for _ in {1..100}; do [[ -s 'Morning view — smaller.jpg' ]] && break; sleep 0.2; done
+    for name in 'River day' 'Morning view'; do
+      size=$(magick identify -format '%wx%h' "$name — smaller.jpg") || fail "there is no smaller copy of $name"
+      [[ $size == 1280x800 ]] || fail "the smaller copy of $name is $size and not 1280x800"
+    done
+    sha256sum -c "$out/batch-source" || fail "an original was changed"
+  fi
+  "$desk" shot "$out/collect-$theme.png"
+  key -k Escape; sleep 0.2
+  [[ $(ask panel) == files ]] || fail "Escape should only fold the preview away, but '$(ask panel)' is open"
+  if [[ $theme == dark ]]; then
+    ctrl c
+    wait_ is_copied "$PWD/River day.png"$'\n'"$PWD/Morning view.png" || fail "the two paths are not copied, but: $(copied)"
+  else
+    key -M ctrl -M shift -k c -m shift -m ctrl
+    wait_ are_files || fail "the two files are not copied, but: $(cat "$out/uris")"
+  fi
+  opened ""
+done
+clean
+# The island is still creating widgets in the background, and each moves a little as it is made.
+# Once they are all there, everything has to stay still for two seconds.
+made
+ok "selections across searches, previews, JPEG size, originals and two clipboard forms"

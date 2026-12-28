@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# What a screen recording costs Minato, beside the same without one: NAME VALUE UNIT.
+#
+#   minato/measure-sharing [none|screen|window ...]     SCREEN=1: on the real screen (see minato/try)
+#
+# The film is thrown away unencoded, so that the numbers are Minato's and not an encoder's.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd); base=${TRY_DIR:-/tmp/minato-measure-sharing}
+tools=${CHECK_TOOLS:-$here/../tests/check/.tools}; export PATH="$tools/bin:$here/.tools/bin:$PATH" PYTHONDONTWRITEBYTECODE=1
+o() { "$here/try" order "$@"; }
+cpu() { awk -v hz="$(getconf CLK_TCK)" '{ sub(/.*\) /, ""); print ($12 + $13) * 1000 / hz }' "/proc/$pid/stat"; }
+stats() {
+  local end=end-$RANDOM$RANDOM n; n=$("$here/try" log | wc -l); o stats; o echo "$end"
+  until grep -q "^$end$" "$TRY_DIR/minato.log"; do sleep 0.05; done
+  "$here/try" log | tail -n +$((n + 1)) | grep '^stats' | head -1
+}
+# empty if there is no such field
+field() { sed -nE "s/.*$1.*/\1/p" <<<"$2"; }
+say() { [ -z "$2" ] || printf '%-34s %12s %s\n' "$@"; }
+measure() { # NAME TIMES COMMAND
+  local name=$1 times=$2 a b s; shift 2; stats >/dev/null; a=$(cpu); "$@"; sleep 0.8; b=$(cpu); s=$(stats)
+  say "$name cpu" "$(awk "BEGIN { printf \"%.1f\", ($b - $a) / $times }")" ms/each
+  say "$name frames" "$(field 'stats: frames ([0-9]+)' "$s")" ""
+  say "$name late" "$(field ', ([0-9]+) over 1.5' "$s")" ""
+  say "$name longest-wait" "$(field 'waits, mean [0-9.]+ ms, longest ([0-9.]+)' "$s")" ms
+  say "$name drawing" "$(field 'drawing: mean ([0-9.]+)' "$s")" ms
+  say "$name input-to-picture" "$(field 'input to picture: [0-9]+ times, mean -?([0-9.]+)' "$s")" ms
+}
+keys() { local n; for n in $(seq "$1"); do o key logo+shift+j; sleep 0.7; done; }
+points() { local n; for n in $(seq 100); do o pointer $((300 + n * 7)) $((300 + n * 3)); sleep 0.02; done; }
+one() {
+  export TRY_DIR=$base/$1; mkdir -p "$TRY_DIR"; cp -a --remove-destination "$base"/ghc "$base"/xmonad-* "$TRY_DIR/"
+  trap '"$here/try" stop' EXIT; "$here/try" start "${SIZE:-1920x1080}"; pid=$(cat "$TRY_DIR/pid")
+  "$here/try" window one '#89b4fa'; "$here/try" window two '#a6e3a1'; sleep 1
+  local film= name; name=$("$here/try" run wlr-randr | awk 'NR == 1 { print $1 }')
+  case $1 in
+  screen) "$here/try" run wf-recorder -o "$name" -c rawvideo -x bgr0 -m rawvideo -y -f /dev/null >"$TRY_DIR/film.log" 2>&1 9>&- & film=$!; sleep 1.5 ;;
+  window) "$here/try" run python3 "$here/checks/capture.py" film one 100000 >"$TRY_DIR/film.log" 2>&1 9>&- & film=$!; sleep 1.5 ;;
+  esac
+  measure "$1 swap" 6 keys 6
+  measure "$1 pointer" 100 points
+  measure "$1 rest" 3 sleep 3
+  # INT is ignored in what a script starts in the background, unless it installs a handler, as wf-recorder does
+  [ -z "$film" ] || { kill -INT "$film"; [ "$1" = screen ] || kill "$film"; wait "$film"; } 2>/dev/null || true
+}
+[ $# -gt 0 ] || set -- none screen window
+mkdir -p "$base/ghc"; TRY_DIR=$base "$here/try" build
+# one after the other, since they are compared
+for c in "$@"; do (one "$c") 2>"$base/$c.err" || echo "$c failed: $(tail -3 "$base/$c.err")"; done

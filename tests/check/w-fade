@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# Play, pause and a jump in the song are heard softly, without a click, and the player's volume is never touched, whoever is killed meanwhile.
+#
+# What the speaker is given is recorded round each press and measured. The song is one even tone, another in its second
+# half, so that whatever else is in the recording was made by the press.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+pw=$dir-sound; mkdir -p "$pw"
+"$here/sound-server" start "$pw" one || fail "pipewire, wireplumber and pw-play are needed (tests/check/tools.nix)"
+sound() { env PIPEWIRE_RUNTIME_DIR="$pw" XDG_RUNTIME_DIR="$pw" "$@"; }
+echo '{"living": false, "sounds": "off"}' >"$pw/seed.json"
+export DESK_ENV="ISLAND_TRIAL=1 PIPEWIRE_RUNTIME_DIR=$pw" DESK_STATE=$pw/seed.json
+begin 1280x800
+trap 'kill $song $dump 2>/dev/null || true; "$desk" stop; "$here/sound-server" stop "$pw"' EXIT
+song= dump=
+
+python3 - "$out/tone.wav" <<'PY'
+import array, math, sys, wave
+rate, half, a = 48000, 90, array.array("h")
+for f in (420, 700):
+    one = [int(16000 * math.sin(2 * math.pi * f * i / rate)) for i in range(rate // 20)]
+    a.extend(v for v in one * (20 * half) for _ in (0, 1))
+with wave.open(sys.argv[1], "wb") as w: w.setnchannels(2); w.setsampwidth(2); w.setframerate(rate); w.writeframes(a.tobytes())
+PY
+"$desk" run env PAUSED=silence PIPEWIRE_RUNTIME_DIR="$pw" desk-python -W ignore "$repo/tests/dev/film/live/song.py" "$out/tone.wav" "" 10 >"$out/song.log" 2>&1 & song=$!
+player() { "$desk" run busctl --user "$1" org.mpris.MediaPlayer2.music /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player "${@:2}"; }
+is() { [ "$(player get-property PlaybackStatus 2>/dev/null)" = "s \"$1\"" ]; }
+# The player's stream: its id, and what is told of it.
+stream() { sound pw-dump | python3 -c '
+import json, sys
+for o in json.load(sys.stdin):
+    i = o.get("info") or {}; p = i.get("props") or {}
+    if p.get("application.id") == "music" and p.get("media.class") == "Stream/Output/Audio":
+        s = next(x for x in i["params"]["Props"] if "channelVolumes" in x)
+        print(o["id"], json.dumps({"volume": s["channelVolumes"], "mute": s["mute"], "one": s["volume"], "soft": s["softVolumes"]})); break
+else: sys.exit(1)'; }
+# As a mixer does it.
+turn() { sound pw-cli set-param "$id" Props "{ channelVolumes: [ $1, $1 ] }" >/dev/null; }
+mute() { sound pw-cli set-param "$id" Props "{ mute: $1 }" >/dev/null; }
+said() { stream | cut -d' ' -f2-; }
+wait_ is Paused || fail "the player is not there: $(tail -3 "$out/song.log")"
+wait_ stream >/dev/null || fail "the player has no stream"
+id=$(stream | cut -d' ' -f1); turn 0.512; sleep 1.5
+was=$(said | python3 -c 'import json,sys; print(json.load(sys.stdin)["volume"])')
+# Every volume that anybody is told of from here on.
+env PIPEWIRE_RUNTIME_DIR="$pw" pw-dump -m >"$out/told.json" 2>/dev/null & dump=$!
+
+record() { env PIPEWIRE_RUNTIME_DIR="$pw" pw-record -P '{ stream.capture.sink = true, node.name = watari-hear }' --raw --format f32 --rate 48000 --channels 1 "$out/$1.f32" 2>/dev/null & ear=$!; sleep 0.7; }
+stop() { sleep "${1:-1.3}"; kill $ear; wait $ear 2>/dev/null || true; }
+# measure NAME KIND: the times of the fade, from windows of 5 ms, and the largest step from one sample to the next.
+measure() { python3 - "$out/$1.f32" "$2" "$1" <<'PY'
+import array, math, sys
+a = array.array("f"); a.frombytes(open(sys.argv[1], "rb").read()); kind, name = sys.argv[2:]
+# On a busy machine the player writes too late now and then, and there is nothing for some ms. That is not what is measured
+# here: a gap counts as what is round it, unless it is as long as a dip.
+gaps, i = [], 0
+while i < len(a):
+    j = i
+    while j < len(a) and a[j] == 0: j += 1
+    if 20 < j - i < 48 * 35 and i > 0 and j < len(a): gaps.append((i, j))
+    i = j + 1
+edge = {k for g in gaps for at in g for k in range(at - 3, at + 4)}
+W = 240; env = [max(map(abs, a[i:i + W])) for i in range(0, len(a) - W, W)]
+wide = [max(env[max(0, i - 4):i + 5]) for i in range(len(env))]; env = [min(wide[max(0, i - 4):i + 5]) for i in range(len(env))]
+full = sorted(env)[-len(env) // 5]; env = [e / full for e in env]
+def end(why): print(f"note: {name}: {why}", [round(e, 2) for e in env[::2]]); sys.exit(3)
+if full < 0.05: end("nothing is heard")
+low = [i for i, e in enumerate(env) if e < 0.01]
+if not low: end("it is never quiet")
+said = []; first, last = low[0], low[-1]
+if kind == "dip" and last - first + 1 != len(low): end("it comes up in between")
+if kind == "play": first = 0
+frm, to = 0, len(env)
+if kind != "play":
+    down = (first - max(i for i in range(first) if env[i] > 0.98)) * 5; said.append(f"down in {down} ms")
+    frm = first - down // 5
+    if not (120 if kind == "pause" else 50) <= down <= (300 if kind == "pause" else 200): end(f"down in {down} ms")
+if kind == "dip": said.append(f"quiet for {(last - first) * 5} ms")
+if kind != "pause":
+    up = (next(i for i in range(last, len(env)) if env[i] > 0.98) - last) * 5; said.append(f"up in {up} ms")
+    to = last + up // 5
+    if not (140 if kind == "play" else 110) <= up <= 380: end(f"up in {up} ms")
+# A tone goes on by itself: x[n] = 2cos(w)x[n-1] - x[n-2]. What is left over is a step that somebody made.
+# Judged from 60 ms before the fade, when its helper joins PipeWire, to 20 ms after it.
+judged = [i for i in range(max(2, (frm - 12) * W), min(len(a), (to + 4) * W)) if i not in edge]
+own = full * 2 * math.sin(math.pi * 700 / 48000)
+most = max(abs(a[i] - a[i - 1]) for i in judged)
+odd = max(min(abs(a[i] - 2 * math.cos(2 * math.pi * f / 48000) * a[i - 1] + a[i - 2]) for f in (420, 700)) for i in judged) / full
+if max(env) > 1.02: end(f"louder than the song: {max(env):.2f}")
+# The volume goes in steps of 5 ms, each up to 9 % in the shortest fade, and a busy machine may take two at once.
+if odd > 0.2: print(f"note: {name}: a click of {odd:.2f} of the song, a step of {most / own:.2f} of its own"); sys.exit(3)
+print(f"ok: {name}: {', '.join(said)}; the largest click is {odd * 100:.1f} % of the song, one without a fade up to 100 %; {len(gaps)} gaps of the player's own")
+PY
+}
+# heard NAME KIND SECONDS WHAT...: does that, and measures it. A busy machine loses a block of the song now and then, with or
+# without a press, and that is a click or a hole too. What the fade does wrong would be there each time, so a few tries tell them apart.
+# The volume has to be right after each of them.
+# Far from the end of the song, which a key that is held would reach.
+back() { player call SetPosition ox /t/0 10000000 >/dev/null; sleep 0.5; }
+heard() {
+  local name=$1 kind=$2 long=$3 r; shift 3
+  for _ in 1 2 3 4 5 6; do
+    back; record "$name"; "$@"; stop "$long"; r=0; measure "$name" "$kind" || r=$?; same
+    [ $r != 0 ] || return 0; [ $r = 3 ] || fail "$name could not be measured"
+    [ "$kind" = dip ] || { "$desk" say play; sleep 1.2; }
+  done
+  fail "$name is not soft in any of six tries"
+}
+# The volume is as it was, and it is what is heard.
+same() {
+  for _ in $(seq 60); do said | python3 -c 'import json,sys; s=json.load(sys.stdin); v=json.loads(sys.argv[1]); sys.exit(not (s["volume"] == v and s["one"] == 1 and not s["mute"] and (all(abs(a-b) < 1e-5 for a, b in zip(s["soft"], v)) or all(a == 1 for a in s["soft"]))))' "${1:-$was}" && return; sleep 0.05; done
+  fail "the volume was $was and is $(said)"
+}
+
+# How long the first press waits, before anything has been started, and the next one.
+"$desk" run env PIPEWIRE_RUNTIME_DIR="$pw" python3 - <<'PY'
+import subprocess, time
+p = subprocess.Popen(["watari", "fade"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1); took = []
+for _ in range(4):
+    t = time.monotonic(); p.stdin.write("down 90 org.mpris.MediaPlayer2.music\tMusic\tmusic\n"); p.stdout.readline(); took.append(round((time.monotonic() - t) * 1000)); p.stdin.write("up 50\n"); time.sleep(0.4)
+p.stdin.close(); p.wait(3); print(f"ok: 90 ms down take {took[0]} ms at the first press and {took[1:]} after it")
+PY
+same
+heard play play 1.3 "$desk" say play; is Playing || fail "it does not play"
+"$desk" say music; opened music; "$desk" keyed music; sleep 0.5
+heard seek dip 1.3 "$desk" key -k Right
+heard next dip 1.3 "$desk" say next
+heard previous dip 1.3 "$desk" say previous
+at() { player get-property Position | cut -d' ' -f2; }
+heard held dip 1.6 "$desk" key -P Right -s 1000 -p Right; [ "$(at)" -gt 40000000 ] || fail "the key that is held does not wind: $(at)"
+heard pause pause 1.3 "$desk" key -k space; is Paused || fail "it does not pause"
+heard play-again play 1.3 "$desk" key -k space; is Playing || fail "it does not play again"
+# Twice, the second one on the way down: it goes on.
+"$desk" key -k space; sleep 0.07; "$desk" key -k space; sleep 1; is Playing || fail "a second press on the way down should let it play on"; same
+ok "pressed again on the way down it plays on"
+for _ in 1 2 3 4 5 6 7; do "$desk" key -k space; sleep 0.05; done; sleep 1.2; is Paused || fail "seven quick presses should end in a pause"; same
+"$desk" key -k space; sleep 1; is Playing || fail "it does not play after many presses"; same; ok "seven quick presses end as the last one says"
+
+python3 - "$out/told.json" "$was" <<'PY' || fail "a mixer was told of another volume"
+import json, sys
+text, d, i, seen, soft = open(sys.argv[1]).read(), json.JSONDecoder(), 0, set(), set()
+while i < len(text):
+    while i < len(text) and text[i].isspace(): i += 1
+    try: all_, i = d.raw_decode(text, i)
+    except ValueError: break
+    for o in all_:
+        n = o.get("info") or {}
+        if (n.get("props") or {}).get("application.id") != "music": continue
+        for s in n["params"].get("Props", []):
+            if "channelVolumes" in s: seen.add((json.dumps(s["channelVolumes"]), s["mute"], s["volume"])); soft.add(s["softVolumes"][0])
+print(f"ok: in {len(soft)} steps of the fades every mixer was told the same volume: {seen}"); sys.exit(not (seen == {(sys.argv[2], False, 1.0)} and len(soft) > 30))
+PY
+
+# The user's hand on the volume during a fade.
+"$desk" key -k space; sleep 0.08; turn 0.125; sleep 0.8
+new=$(said | python3 -c 'import json,sys; print(json.load(sys.stdin)["volume"])'); [ "$new" != "$was" ] || fail "the volume set during a fade was lost"; same "$new"
+"$desk" key -k space; sleep 0.08; mute true; sleep 1; said | grep -q '"mute": true' || fail "the mute set during a fade was lost"
+record muted; "$desk" key -k Left; stop; python3 -c 'import array,sys; a=array.array("f"); a.frombytes(open(sys.argv[1],"rb").read()); sys.exit(max(map(abs,a)) > 1e-4)' "$out/muted.f32" || fail "a muted player was heard"
+mute false; turn 0.512; sleep 0.3; same; ok "a volume or a mute set during a fade holds"
+
+helper() { local p; for p in $(pgrep -f 'watari fade$'); do tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null | grep -qx "PIPEWIRE_RUNTIME_DIR=$pw" && echo "$p"; done; }
+low() { said | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(not s["soft"][0] < s["volume"][0] * 0.9)'; }
+# Down and held there by a key, so that whoever is killed is killed in the middle.
+midway() {
+  back; is Playing || { "$desk" say play; sleep 1; }; is_open music || "$desk" say music; opened music; "$desk" keyed music; sleep 0.5
+  "$desk" key -P Right -s 1000 -p Right & key=$!; wait_ low || fail "it is not low while a key is held: $(player get-property PlaybackStatus), at $(player get-property Position), helper '$(helper)', $(said)"; [ -n "$(helper)" ] || fail "what fades is not found"
+}
+# Another island has come, with the player in it.
+again() { for _ in $(seq 100); do [ "$(cat "$dir/run/island/pid" 2>/dev/null)" != "$1" ] && break; sleep 0.1; done; cp "$dir/run/island/pid" "$dir/island-pid"; made; sleep 2; }
+# The island is killed: what fades brings it back by itself.
+midway; old=$(cat "$dir/run/island/pid"); kill -9 "$old"; same; wait $key || true
+sleep 0.5; [ -z "$(helper)" ] || fail "the fade stays without its island"; ok "the island was killed while the player was low, and the volume is back"; again "$old"
+# What fades is killed itself: the island puts that right.
+midway; kill -9 $(helper); wait $key || true; sleep 1; same; ok "the fade itself was killed while the player was low, and the volume is back"
+# The same island starts another one for the next press.
+midway; [ "$(cat "$dir/run/island/pid")" = "$(cat "$dir/island-pid")" ] || fail "it is another island"; wait $key || true; sleep 1; same; ok "after that the same island fades again, with a new one"
+# Both at once, as when a session is ended by force: the next island does.
+midway; old=$(cat "$dir/run/island/pid"); kill -9 $(helper) "$old"; low || fail "nothing was left low, so nothing is tried"; wait $key || true
+again "$old"; same; ok "both were killed while the player was low, and the next island puts it right"
+
+# A player that ends its stream in a pause and makes a new one to play: that one comes softly too, at the volume it had.
+kill $song 2>/dev/null; pkill -f "song.py $out/tone.wav"; wait_ eval '! stream >/dev/null' || fail "the first player stays"
+"$desk" run env PAUSED=gone PIPEWIRE_RUNTIME_DIR="$pw" desk-python -W ignore "$repo/tests/dev/film/live/song.py" "$out/tone.wav" "" 10 >"$out/song.log" 2>&1 & song=$!
+wait_ is Paused || fail "the player that makes its stream anew is not there"; sleep 1
+for n in 1 2; do
+  "$desk" say play; wait_ is Playing || fail "it does not play with a new stream"; sleep 1.5; same; id=$(stream | cut -d' ' -f1)
+  "$desk" say play; wait_ is Paused || fail "it does not pause with a new stream"; sleep 0.6; ! stream >/dev/null || fail "the stream should have ended"
+done
+ok "a stream that is made anew has its volume each time"
+
+# What WirePlumber keeps for the next time this player starts.
+sleep 1.5; kept=$(find "$pw/home" -name 'stream-properties' | head -1); [ -n "$kept" ] || fail "WirePlumber keeps no volumes here"
+python3 - "$kept" "$was" <<'PY' || fail "WirePlumber keeps another volume: $(cat "$kept")"
+import json, re, sys
+line = next(l for l in open(sys.argv[1]) if "music" in l.lower()); v = [float(x) for x in re.search(r'"channelVolumes":\s*\[([^\]]*)\]', line.replace("\\", ""))[1].split(",")]
+sys.exit(not all(abs(a - b) < 1e-4 for a, b in zip(v, json.loads(sys.argv[2]))))
+PY
+ok "WirePlumber keeps the volume as it was"
+clean

@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# To Hyprland and back in a virtual machine: no frame at a wrong scale or place.
+#
+# Hyprland needs a graphics card, so it runs in a virtual machine that has one (tests/guest), and the
+# film is what leaves that card. Everything there is drawn by the processor, some twenty times slower
+# than on a real screen, so this judges what shows, never how long it takes.
+#   FILM=1  keeps the pictures, in to-hyprland and to-xmonad
+#   OLD=1   without the workaround for Hyprland's zoom: this has to fail
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+out=${CHECK_OUT:-$(mktemp -d)}/w-hypr
+. "$repo/tests/guest/start.sh"
+ready_guest
+[ -z "${OLD:-}" ] || sed -i '/^hl.animation({ leaf = .monitorAdded/,/^end)/d' "$h/.config/hypr/hyprland.lua"
+trap stop_guest EXIT
+start_guest
+fail() { guest_failed "$@"; }
+said() { in_guest "grep -ac '$1' /tmp/watari.log" | head -1; }
+until_said() { # what Watari says, how often it has by then, seconds
+  for _ in $(seq "$3"); do kill -0 $vm 2>/dev/null || fail "the guest ended by itself (was there no memory left?)"; n=$(said "$1"); [ "${n:-0}" -ge "$2" ] && return; sleep 1; done
+  in_guest "grep -a ^watari /tmp/watari.log | tail -n 5; cat /tmp/to.log; uptime"; fail "no \"$1\""
+}
+in_guest ". /work/session xmonad" >/dev/null
+until_said "xmonad is ready" 1 40
+in_guest 'for t in "one 3a5a8a" "two 8a3a5a"; do me "pane $t >/tmp/pane.log 2>&1 &"; usleep 700000; done; usleep 1500000; cat /tmp/pane.log'
+# Waits until the island is there and at rest: it is part of the desktop that is left.
+calm() {
+  for _ in $(seq 60); do case $(in_guest 'for w in covered moving; do me "qs ipc -c island call island $w 2>&1 | tail -1"; done' | tr '\n' ' ') in "0 0 ") break ;; esac; sleep 1; done
+}
+wrong=
+cross() {
+  in_guest 'me "point .3 .7 >/dev/null 2>&1 &"; usleep 500000'
+  local d=$out/to-$1; mkdir -p "$d"; python3 "$guest/film.py" "$out/qmp" "$d" & local f=$!
+  sleep 0.5; local began; began=$(date +%s%3N); in_guest "me watari to $1 >/tmp/to.log 2>&1 &"
+  until_said "$1 is ready" "$2" 240
+  for _ in $(seq 120); do said=$(in_guest 'tail -1 /home/me/.local/state/watari/timeline'); case $said in *" to $1:"*) break ;; esac; sleep 1; done
+  case $said in *" to $1:"*"island drawn"*) echo "   $said" ;; *) echo "FAILED: the island never took the picture over: $said"; wrong=1 ;; esac
+  # The film goes on until the island has the picture, so it also shows what comes after the old desktop.
+  sleep 2; touch "$d/stop"; wait $f; rm -f "$d/stop"
+  local drawn; drawn=$(sed -n 's/.*island drawn \([0-9]*\).*/\1/p' <<<"$said")
+  echo "$1:"; python3 "$guest/film.py" judge "$d" ${drawn:+$((began + drawn))} || wrong=1
+  # Once nothing moves, the pointer has to be where it was.
+  calm
+  if [ "$1" = hyprland ]; then
+    p=$(in_guest 'me "HYPRLAND_INSTANCE_SIGNATURE=\$(ls -t /run/user/501/hypr | head -1) hyprctl cursorpos"' | tail -1); echo "   the pointer is at $p of 800, 500"
+    [ "$p" = "240, 350" ] || { echo "FAILED: the pointer went away"; wrong=1; }
+  else
+    in_guest 'me "grim -c -t ppm /tmp/p0.ppm; point .95 .95 >/dev/null 2>&1 & usleep 1500000; grim -c -t ppm /tmp/p1.ppm; grim -c -t ppm /tmp/p2.ppm"; cp /tmp/p?.ppm /work/'
+    python3 "$here/cross.py" pointer "$w/p0.ppm" "$w/p1.ppm" "$w/p2.ppm" .3 .7 || wrong=1
+  fi
+}
+# On a busy machine the island comes long after the windows, and the first picture has to have it.
+calm
+cross hyprland 1
+# After its first frames Hyprland has to draw without the workaround's shader again.
+for _ in $(seq 40); do shader=$(in_guest 'me "HYPRLAND_INSTANCE_SIGNATURE=\$(ls -t /run/user/501/hypr | head -1) hyprctl getoption decoration:screen_shader"'); case $shader in *still.frag*) sleep 1 ;; *) break ;; esac; done
+case $shader in *still.frag*) echo "FAILED: Hyprland keeps the shader of its first frames"; wrong=1 ;; *str*) ;; *) echo "FAILED: Hyprland does not answer: $shader"; wrong=1 ;; esac
+# The layout is French, and Super with a number goes by the key's position: also 6, which types "-" there. Then back to 1 for the way home.
+hypr() { in_guest "me \"export HYPRLAND_INSTANCE_SIGNATURE=\\\$(ls -t /run/user/501/hypr | head -1); hyprctl $1\""; }
+case $(hypr "getoption input:kb_layout") in *"str: fr"*) ;; *) echo "FAILED: Hyprland does not have the machine's keyboard layout"; wrong=1 ;; esac
+for n in 6 1; do
+  python3 "$guest/film.py" press "$out/qmp" meta_l $n
+  for _ in $(seq 60); do at=$(hypr activeworkspace | head -1); case $at in "workspace $n ("*) break ;; esac; sleep 1; done
+  case $at in "workspace $n ("*) echo "   Super and the key $n of a French keyboard: $at" ;; *) echo "FAILED: Super and the key $n of a French keyboard led to: $at"; wrong=1 ;; esac
+done
+# As on xmonad and niri, the pointer does not follow the focus to another window, but does follow it to another screen.
+lua() { hypr "eval '$1'" >/dev/null; sleep 5; hypr cursorpos | tail -1; }
+# until_at -ge|-lt : waits until the pointer is right or left of the first screen's edge, as the guest is slow.
+until_at() { for _ in $(seq 40); do [ "${p%%,*}" "$1" 800 ] && break; sleep 1; p=$(hypr cursorpos | tail -1); done; }
+used() { hypr activewindow | sed -n 's/^\ttitle: //p'; }
+was=$(used); to=$([ "$was" = one ] && echo two || echo one)
+p=$(lua "hl.dispatch(hl.dsp.focus({ window = [[title:$to]] }))"); [ "$(used)" = "$to" ] || { echo "FAILED: the keyboard is not at $to, but at $(used)"; wrong=1; }
+[ "$p" = "240, 350" ] || { echo "FAILED: the pointer went along with the keyboard, to $p"; wrong=1; }
+hypr "output create headless B2" >/dev/null; sleep 20
+p=$(lua "hl.dispatch(hl.dsp.focus({ monitor = [[B2]] }))"); until_at -ge; echo "   on another screen the pointer is at $p"
+[ "${p%%,*}" -ge 800 ] || { echo "FAILED: the pointer does not go along to another screen: $p"; wrong=1; }
+p=$(lua "hl.dispatch(hl.dsp.focus({ monitor = [[Virtual-1]] }))"); until_at -lt; echo "   and back at $p"
+[ "${p%%,*}" -lt 800 ] || { echo "FAILED: nor back: $p"; wrong=1; }
+hypr "output remove B2" >/dev/null; in_guest 'me "point .3 .7 >/dev/null 2>&1 &"'
+sleep 5; calm
+[ -n "${OLD:-}" ] || cross xmonad 2
+[ -n "${FILM:-}" ] || rm -rf "$out"/to-*
+[ -z "$wrong" ] || exit 1
+echo "ok: to Hyprland and back, the still picture lies where the desktop was from its first moment on, and the pointer stays"

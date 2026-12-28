@@ -1,0 +1,316 @@
+#!/usr/bin/env bash
+# Our four pointers and your earlier one, as seen on the screen: chosen by command, key and control centre, over open programs, on all three desktops.
+#
+#   tests/check/w-pointer [xmonad mine programs scales x11 login cross niri hyprland crossguest]
+#
+# Without arguments all but the last. x11 needs minato/.tools or X_TOOLS, login needs cage in PATH or CAGE;
+# crossguest is a crossing to Hyprland and back, in the guest. w-lock-calm checks the pointer over the lock.
+#
+# The picture is compared pixel by pixel with the file the pointer should come from (w-pointer.py), so an
+# old pointer, one in other colours and a foreign one all fail. niri runs in a window of Minato,
+# Hyprland in a virtual machine with a graphics card (tests/guest), which takes minutes and is
+# skipped where less than 5 GB of memory is free.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"; . "$here/own-pids.sh"
+trap 'echo "FAILED at line $LINENO of ${0##*/}: $BASH_COMMAND"' ERR
+parts=("$@"); [ $# -gt 0 ] || parts=(xmonad mine programs scales x11 login cross niri hyprland)
+root=$out; styles=(arrow drop feather glass); X=640 Y=500
+look() { python3 "$here/w-pointer.py" "$@"; }
+# Each desktop below defines: grab PICTURE, named, $icons, and move, which moves the mouse a little.
+fixed() { local f; f=$(sed -n 1p "$1/pointer"); [[ $f == xw-pointer-$2-* ]] || fail "$1/pointer says $f, not $2"; echo "$f"; }
+_seen() { grab "$out/now.ppm" && said=$(look ${way:-sees} "$out/now.ppm" "$icons/$name" $X $Y "${shapes[@]}"); }
+# The pointer of that name shows on the screen, although the mouse has not moved since the change.
+sees() { # what, name, shapes…
+  local what=$1; name=$2; shift 2; if [ $# -gt 0 ]; then shapes=("$@"); else shapes=(default); fi
+  for _ in $(seq "${patience:-40}"); do _seen && return; sleep 0.1; done
+  cp "$out/now.ppm" "$out/failed.ppm"; fail "$what: the pointer is not $name (${shapes[*]}); best match: $said"
+}
+named() { readlink "$icons/xw-pointer"; }
+chosen() { for _ in $(seq 60); do [[ $(named) == xw-pointer-$1-* ]] && return; sleep 0.05; done; fail "$2 did not choose $1, but $(named)"; }
+
+desktop() {
+  local tools=$here/.tools; . "$here/gtk.sh"
+  icons=$dir/home/.local/share/icons; export XCURSOR_PATH=$icons:$dir/home/.icons
+  "$desk" start "1280x1000${1:+@$1}" >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+  ln -sfn "$repo/gtk/.config/xw-gtk" "$dir/home/.config/xw-gtk"; state=$dir/home/.local/state
+  on() { "$desk" run env XDG_DATA_HOME="$dir/home/.local/share" XDG_STATE_HOME="$state" "$@"; }
+  grab() { "$desk" run grim -c -t ppm "$1"; }
+  pointer() { on watari pointer "$@"; }
+  move() { printf 'm %s %s 1280 1000\ns 40\nm %s %s 1280 1000\n' $((X - 1)) $Y $X $Y >"$dir/kin"; sleep 0.2; }
+  on watari theme dark
+}
+xmonad_() {
+  desktop; made; move
+  local s before=
+  for s in drop feather glass arrow; do
+    pointer $s; sees "watari pointer $s" "$(fixed "$state/xw" $s)"; cp "$out/now.ppm" "$out/$s.ppm"
+    [ -z "$before" ] || look other "$icons/$before" "$icons/$name" || fail "$name looks like $before"
+    before=$name; [ "$(pointer)" = $s ] || fail "watari pointer says $(pointer)"
+  done
+  ok "each of the four shows as soon as it is chosen"
+  # When the shape changes, the pointer breathes once (grows and shrinks back), and then nothing more is drawn.
+  local n t still; pointer drop & for n in $(seq 12); do grab "$out/breath-$n.ppm"; done; wait $!
+  sees "after its breath" "$(named)"
+  # In at least one picture it is neither at its normal size: it is larger, with its tip in the same place.
+  still=; for n in $(seq 12); do for t in arrow drop; do ! look sees "$out/breath-$n.ppm" "$icons/xw-pointer-$t-dark-mauve" $X $Y default >/dev/null || still+=" $n"; done; done
+  [ "$(wc -w <<<"$still")" -lt 12 ] || fail "it does not breathe: every picture shows it at its normal size"
+  "$desk" key -M logo -M ctrl -M shift -k p -m shift -m ctrl -m logo; chosen feather "Super+Ctrl+Shift+P"; "$desk" shot "$out/strip.png"; sees "by its key" "$(named)"
+  for _ in 1 2 3; do "$desk" key -M logo -M ctrl -M shift -k p -m shift -m ctrl -m logo; done; chosen drop "the key, three times quickly"; sees "three times quickly" "$(named)"
+  ok "its key takes the next one, and three quick presses go on by three"
+  # It is drawn in the accent and for the theme.
+  before=$(named); "$desk" say accent peach; for _ in $(seq 60); do [ "$(named)" != "$before" ] && break; sleep 0.05; done
+  [[ $(named) == xw-pointer-drop-dark-peach ]] || fail "with the accent peach it is $(named)"
+  sees "another accent" "$(named)"; look other "$icons/$before" "$icons/$(named)" || fail "it does not have the accent"
+  # A theme with fewer accents has the nearest of its own.
+  worn() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["wears"]["peach"])' "$repo/quickshell/.config/quickshell/island/themes/$1.json"; }
+  for t in $(on watari theme list | tr -d "*") dark; do on watari theme $t; [ "$(named)" = xw-pointer-drop-$t-$(worn $t) ] || fail "in $t it is $(named)"; sees "the theme $t" "$(named)"; done
+  ok "it follows the accent and the theme at once"
+  # The control centre, by keys. The choice is saved.
+  ask open control; shown control; "$desk" keyed control
+  # From "quiet" towards the lower right, and then up to the pointers.
+  key d; key d; says "s['at']=='quiet'"
+  for n in Right Right Down Down Up Up Up Up Up; do _says "s['at'].startswith('pointer ')" && break; key -k $n; sleep 0.3; done
+  for _ in 1 2 3 4; do _says "s['at']=='pointer glass'" && break; key -k Right; sleep 0.3; done
+  says "s['at']=='pointer glass'"; key -k Return; says "s['pointer']=='glass'"; chosen glass "the control centre"
+  for _ in $(seq 60); do [ "$(ask pointer)" = "glass xw-pointer-glass-dark-peach" ] && break; sleep 0.1; done; [ "$(ask pointer)" = "glass xw-pointer-glass-dark-peach" ] || fail "the island does not have the pictures of the four: $(ask pointer)"
+  for t in $(on watari theme list | tr -d "*"); do on watari theme $t; themed=$t; sleep 1.5; shot control; done; on watari theme dark
+  key -k Escape; opened ""; move; sees "from the control centre" "$(named)"
+  kept() { grep -q "\"pointer\": *\"$1\"" "$state/island.json"; }; wait_ kept glass || fail "island.json does not say glass"
+  pointer arrow; wait_ kept arrow || fail "the island did not notice the command"
+  sed -i 's/"pointer": *"arrow"/"pointer":"drop"/' "$state/island.json"; chosen drop "an edit of island.json"
+  ok "the control centre changes it, and island.json has the choice, also one made elsewhere"
+  [ "$(named)" != "" ]; "$desk" say launcher; opened launcher; "$desk" keyed launcher; sleep 0.3; key "pointer: feather"; sleep 1; key -k Return; chosen feather "the launcher"
+  for _ in $(seq 60); do kept feather && break; sleep 0.05; done; key -k Escape; pointer drop
+  on watari doctor >"$out/doctor.txt" 2>&1 || true; grep -i "the pointer" "$out/doctor.txt" | grep -q drop || fail "the doctor says: $(grep -i -A1 pointer "$out/doctor.txt")"
+  mv "$icons" "$icons.away"; on watari doctor >"$out/doctor-none.txt" 2>&1 || true; mv "$icons.away" "$icons"
+  grep -i -A2 "the pointer" "$out/doctor-none.txt" | grep -q "watari pointer drop" || fail "with its files missing the doctor says: $(grep -i -A2 pointer "$out/doctor-none.txt")"
+  ok "the launcher changes it, and the doctor knows whether its files are there and what brings them back"
+  # Some seconds after the start the wallpaper bubbles are drawn in advance: before that the island is not at rest.
+  ahead
+  # At rest: no pointer is being drawn, and Minato draws no frame in two seconds.
+  for _ in $(seq 60); do [ "$(sed -n 3p "$state/xw/pointer")" = all ] && break; sleep 0.1; done
+  # And the last movement has run out, which takes longer on a busy machine.
+  rest; sleep 1; [ -z "$(own_pids "$dir/run" "watari pointer")" ] || fail "a Watari still draws pointers"
+  echo stats >"$dir/run/minato"; sleep 0.3; echo stats >"$dir/run/minato"; sleep 2; echo stats >"$dir/run/minato"; sleep 0.3
+  tail -1 "$dir/minato.log" | grep -q "stats: frames 0 " || fail "at rest frames are drawn: $(tail -1 "$dir/minato.log")"; [ "$(ask moving)" = 0 ] || fail "the island moves at rest: $(ask movers)"
+  # Going fast through the accents ends with the last one, and pointers no longer needed are deleted.
+  for a in pink mauve red maroon peach yellow green teal; do on watari theme accent "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["accents"][int(sys.argv[2])])' "$repo/quickshell/.config/quickshell/island/themes/dark.json" "$(python3 -c 'print("pink mauve red maroon peach yellow green teal".split().index("'$a'"))')")"; done
+  [ "$(named)" = xw-pointer-drop-dark-teal ] || fail "going fast through the accents ended with $(named)"
+  for _ in $(seq 100); do [ "$(sed -n 3p "$state/xw/pointer")" = all ] && break; sleep 0.1; done; sleep 0.5
+  n=$(find "$icons" -maxdepth 1 -name '*xw-pointer-*' | wc -l); [ "$n" -le 2 ] || fail "$n pointers are kept"; du -sh "$icons"; echo "   $n are kept"
+  # A pointer with a broken file, or drawn from older colours of the same name, is drawn again completely.
+  local one=$icons/$(named); all() { [ "$(sed -n 3p "$state/xw/pointer")" = all ] && [ -e "$one/.whole" ] && [ -e "$one/look-glass.png" ]; }
+  : >"$one/cursors/text"; on watari doctor >"$out/doctor-broken.txt" 2>&1 || true; grep -i -A2 "the pointer" "$out/doctor-broken.txt" | grep -q "watari pointer drop" || fail "the doctor does not see an empty file"
+  pointer drop; [ -s "$one/cursors/text" ] || fail "an empty file stays empty"; wait_ all || wait_ all || fail "drawn again, it is not finished: $(cat "$state/xw/pointer")"
+  echo older >"$one/.made"; pointer drop; wait_ all || wait_ all || fail "drawn again from other colours, it is not finished: $(cat "$state/xw/pointer")"
+  # A default pointer you had before stays, and ours does not hide it.
+  [ "$(readlink "$icons/default")" = xw-pointer ] || fail "the X server has no pointer"; rm "$icons/default"; mkdir -p "$dir/home/.icons/default" "$icons/default"
+  echo mine >"$icons/default/index.theme"; pointer arrow; [ "$(cat "$icons/default/index.theme")" = mine ] || fail "your own default was overwritten"
+  rm -r "$icons/default"; pointer drop; [ ! -L "$icons/default" ] || fail "ours hides the one in ~/.icons"; rm -r "$dir/home/.icons"
+  clean; ok "at rest nothing is drawn, old pointers are deleted, a broken one is repaired, and your own default stays"
+}
+# There was a pointer called "Somebody" before, larger than usual, in GTK's settings. It stays until another is chosen.
+gtk_() { on gsettings get org.gnome.desktop.interface "$1" | tr -d "'"; }
+mine_() {
+  export DESK_HOME=$out/before; look make "$DESK_HOME/.icons/Somebody"; mkdir -p "$DESK_HOME/.config/dconf" "$out/gtk"
+  printf "[org/gnome/desktop/interface]\ncursor-theme='Somebody'\ncursor-size=32\n" >"$out/gtk/before"
+  "$here/.tools/bin/dconf" compile "$DESK_HOME/.config/dconf/user" "$out/gtk"
+  local welcome=$out/welcome; mkdir -m 2750 "$welcome"
+  export DESK_ENV="XCURSOR_SIZE=32 ISLAND_LOGIN=$welcome" DOTS=32 XCURSOR_PATH; unset XCURSOR_SIZE XCURSOR_THEME; desktop; made; move
+  local own=$dir/home/.icons sum t; sum=$(cksum <"$own/Somebody/cursors/left_ptr")
+  mine() { # what
+    [ "$(sed -n 1,2p "$state/xw/pointer" | tr '\n' ' ')" = "Somebody yours " ] && [ "$(named)" = "$own/Somebody" ] || fail "$1: it is $(sed -n 1,2p "$state/xw/pointer"), the link $(named)"
+    [ "$(gtk_ cursor-theme) $(gtk_ cursor-size)" = "Somebody 32" ] || fail "$1: GTK has $(gtk_ cursor-theme) $(gtk_ cursor-size)"
+    local was=$icons; icons=$own; sees "$1" Somebody left_ptr; icons=$was
+  }
+  mine "before anything was chosen"; [ "$(cat "$state/xw/pointer-yours")" = "Somebody"$'\n'32 ] || fail "saved is $(cat "$state/xw/pointer-yours")"
+  for t in ukiyo light dark; do on watari theme $t; mine "the theme $t"; done
+  "$desk" say accent peach; for _ in $(seq 100); do [[ $(sed -n 3,4p "$state/xw/pointer" | tr '\n' ' ') == "all xw-pointer-arrow-dark-peach " ]] && break; sleep 0.1; done
+  mine "another accent"; [ "$(sed -n 4p "$state/xw/pointer")" = xw-pointer-arrow-dark-peach ] || fail "the island's pictures are $(sed -n 4p "$state/xw/pointer")"
+  ok "your earlier pointer stays until you choose another, in its size, through themes and accents"
+  pointer drop; sees "ours, as large as the earlier one" "$(fixed "$state/xw" drop)"; [ "$(gtk_ cursor-size)" = 32 ] || fail "GTK's size is $(gtk_ cursor-size)"
+  pointer yours; mine "watari pointer yours"
+  "$desk" key -M logo -M ctrl -M shift -k p -m shift -m ctrl -m logo; chosen arrow "the key, after the earlier one"
+  for _ in 1 2 3 4; do "$desk" key -M logo -M ctrl -M shift -k p -m shift -m ctrl -m logo; done; for _ in $(seq 60); do [ "$(named)" = "$own/Somebody" ] && break; sleep 0.1; done; mine "all the way round by the key"
+  ok "watari pointer yours brings it back, and the key includes it"
+  ask open control; shown control; "$desk" keyed control; key d; key d; says "s['at']=='quiet'"
+  for _ in $(seq 60); do [ "$(ask pointer)" = "yours xw-pointer-arrow-dark-peach" ] && break; sleep 0.1; done; [ "$(ask pointer)" = "yours xw-pointer-arrow-dark-peach" ] || fail "the island says $(ask pointer)"
+  [ -s "$icons/xw-pointer-arrow-dark-peach/look-yours.png" ] || fail "the island has no picture of it"
+  for n in Right Right Down Down Up Up Up Up Up; do _says "s['at'].startswith('pointer ')" && break; key -k $n; sleep 0.3; done
+  for _ in 1 2 3 4 5; do _says "s['at']=='pointer glass'" && break; key -k Left; sleep 0.3; done; says "s['at']=='pointer glass'"
+  key -k Return; chosen glass "the control centre"; key -k Right; says "s['at']=='pointer yours'"; key -k Return; for _ in $(seq 60); do [ "$(named)" = "$own/Somebody" ] && break; sleep 0.1; done; sleep 1; shot control; key -k Escape; opened ""; move; mine "from the control centre"
+  ok "the control centre has it as the fifth"
+  # The login looks for the newer names, and this pointer has only an older one.
+  for _ in $(seq 100); do cmp -s "$own/Somebody/cursors/left_ptr" "$welcome/icons/default/cursors/default" && break; sleep 0.1; done
+  cmp "$own/Somebody/cursors/left_ptr" "$welcome/icons/default/cursors/default" && [ -s "$welcome/island.json" ] || fail "the login does not have the earlier pointer"
+  pointer arrow; for _ in $(seq 100); do cmp -s "$icons/xw-pointer/cursors/default" "$welcome/icons/default/cursors/default" && break; sleep 0.1; done
+  cmp "$icons/xw-pointer/cursors/default" "$welcome/icons/default/cursors/default" || fail "the login still has the earlier pointer"
+  ask open control; shown control; "$desk" keyed control; says "s['pointer']=='arrow'"; shot control; key -k Escape; opened ""
+  ask open settings; opened settings; sleep 1; grab "$out/settings.ppm"; key -k Escape; opened ""; pointer yours
+  ok "the login has the earlier pointer too"
+  # The same theme once more, and then the pointer is uninstalled.
+  on watari theme dark; mine "the same theme once more"; [ "$(cksum <"$own/Somebody/cursors/left_ptr")" = "$sum" ] && [ "$(find "$own" -type f | wc -l)" = 2 ] || fail "the earlier pointer's folder was changed"
+  on watari doctor >"$out/doctor.txt" 2>&1 || true; grep -i "the pointer" "$out/doctor.txt" | grep -q yours || fail "the doctor says: $(grep -i -A1 "the pointer" "$out/doctor.txt")"
+  mv "$own" "$own.away"; on watari theme dark; [[ $(named) == xw-pointer-arrow-* ]] || fail "with the earlier pointer uninstalled it is $(named)"; ! pointer yours 2>"$out/none.txt" || fail "it takes a pointer that is not installed"; grep -q "no longer installed" "$out/none.txt" || fail "it says $(cat "$out/none.txt")"
+  [ "$(pointer list | wc -l)" = 4 ] || fail "the list still has it"; mv "$own.away" "$own"; [ "$(pointer list | wc -l)" = 5 ] || fail "it is not found again"
+  ok "its folder is not changed, and once it is uninstalled there are four"
+}
+# Over the windows of programs that are already open.
+programs_() {
+  desktop; local p
+  export __EGL_VENDOR_LIBRARY_DIRS=$here/.tools/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$here/.tools/lib LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe QT_PLUGIN_PATH=$here/.tools/lib/qt-6/plugins
+  cat >"$out/qt.qml" <<'Q'
+import Quickshell
+import QtQuick
+FloatingWindow { color: "#406080"; MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor } }
+Q
+  for p in gtk3 gtk4 qt ghostty; do
+    case $p in
+    gtk3) set -- yad --width=900 --height=700 --text=three ;;
+    gtk4) set -- zenity --info --width=900 --height=700 --text=four ;;
+    qt) set -- qs -p "$out/qt.qml" ;;
+    ghostty) set -- ghostty --gtk-single-instance=false -e sleep 1000 ;;
+    esac
+    pointer arrow; on XCURSOR_THEME=xw-pointer XCURSOR_SIZE=24 setsid "$@" >"$out/$p.log" 2>&1 & local pid=$!
+    for _ in $(seq 100); do grep -q '"wins":\[{' "$dir/run/xmonad/_DESK" && break; sleep 0.1; done; sleep 2; move
+    sees "$p as it opens" "$(named)" default text pointer; cp "$out/now.ppm" "$out/$p.ppm"
+    pointer drop; sees "over the open $p" "$(named)" default text pointer
+    "$desk" say accent green; for _ in $(seq 60); do [[ $(named) == *-green ]] && break; sleep 0.05; done; sees "another accent over the open $p" "$(named)" default text pointer
+    "$desk" say accent theme; pkill -P $pid 2>/dev/null || true; "$desk" key -M logo -k c -m logo; sleep 1.5
+    ok "over an open window of $p it changes at once, and has the accent"
+  done
+}
+# On a screen with another scale it is drawn at that size, not enlarged.
+scales_() {
+  local one dots s
+  for one in "1.25 30" "1.6667 40"; do
+    read -r one dots <<<"$one"; (desktop "$one"; export DOTS=$dots; made; move
+      for s in drop feather glass arrow; do pointer $s; sees "$s at $one" "$(named)"; cp "$out/now.ppm" "$out/$s-$one.ppm"; done
+      "$desk" say accent peach; for _ in $(seq 60); do [[ $(named) == *-peach ]] && break; sleep 0.05; done; sees "the accent at $one" "$(named)"); "$desk" stop
+    ok "at a scale of $one each is drawn at $dots pixels"
+  done
+}
+# X11 programs: one that opens gets the current pointer. One that is running may keep the one it has loaded.
+x11_() {
+  local x=${X_TOOLS:-$repo/minato/.tools} on_; [ -x "$x/bin/xwayland-satellite" ] || { echo "skipped: xwayland-satellite is missing (nix-build minato/tools.nix -o minato/.tools)"; return; }
+  # As watari run sets it for Minato, and so for the X server, whose own pointer such a program shows.
+  # Only these two from there: the folder also has a dbus-run-session that finds no config file outside NixOS.
+  mkdir -p "$out/x11"; ln -sf "$x"/bin/{xwayland-satellite,Xwayland} "$out/x11/"
+  export DESK_PATH=$out/x11 XCURSOR_THEME=xw-pointer XCURSOR_SIZE=24; desktop; on_=$(sed -n 's/^minato: DISPLAY=//p' "$dir/minato.log" | tail -1); [ -n "$on_" ] || fail "there is no DISPLAY"
+  program() { on env -u WAYLAND_DISPLAY DISPLAY="$on_" GDK_BACKEND=x11 XCURSOR_THEME=xw-pointer XCURSOR_SIZE=24 setsid yad --width=900 --height=700 --text="$1" >"$out/$1.log" 2>&1 & for _ in $(seq 150); do grep -q "\"title\":\"\?YAD\|yad" "$dir/run/xmonad/_DESK" -i && break; sleep 0.1; done; sleep 2; move; }
+  pointer drop; program one; sees "an X11 program as it opens" "$(named)" default left_ptr text; cp "$out/now.ppm" "$out/one.ppm"
+  pointer arrow; sleep 1; move; name=$(named); if _seen; then echo "   the running program has the new one too"; else echo "   the running program keeps the drop"; fi
+  "$desk" key -M logo -k c -m logo; sleep 1.5; program two; if _seen; then echo "   the next program has the arrow"; else echo "   the next program has the one from when the X server started"; fi; cp "$out/now.ppm" "$out/two.ppm"
+  ok "an X11 program has one of ours"
+}
+# What the island leaves for the login, shown in cage, the compositor the login runs on.
+login_() {
+  local cage welcome=$out/welcome; cage=${CAGE:-$(command -v cage || true)}
+  mkdir -m 2750 "$welcome"; export DESK_ENV="ISLAND_LOGIN=$welcome"; desktop; made; pointer drop
+  for _ in $(seq 150); do cmp -s "$icons/xw-pointer/cursors/default" "$welcome/icons/default/cursors/default" && break; sleep 0.1; done
+  cmp "$icons/xw-pointer/cursors/default" "$welcome/icons/default/cursors/default" || fail "the login does not have the drop"
+  sleep 1; [ -z "$(find "$welcome" -perm /007)" ] || fail "others can read it: $(ls -lR "$welcome")"
+  du -sh "$welcome/icons" | sed 's/^/   /'; cp -a "$welcome/icons" "$out/icons"; ok "the login has the pointer, and only its own group can read it"
+  [ -n "$cage" ] || { echo "skipped: cage is missing, so the pointer is not looked at there"; return; }
+  local was; was=$(named); pointer arrow; printf 'import Quickshell\nimport QtQuick\nFloatingWindow { color: "#406080"; MouseArea { anchors.fill: parent; cursorShape: Qt.ArrowCursor } }\n' >"$out/plain.qml"
+  on env XCURSOR_PATH="$out/icons:/usr/share/icons" XCURSOR_THEME=default XCURSOR_SIZE=24 WLR_BACKENDS=wayland WLR_RENDERER=pixman setsid "$cage" -s -- env QT_QUICK_BACKEND=software qs -p "$out/plain.qml" >"$out/cage.log" 2>&1 &
+  for _ in $(seq 150); do grep -q '"wins":\[{' "$dir/run/xmonad/_DESK" && break; sleep 0.1; done; sleep 4; move; mkdir -p "$out/seen"; cp -a "$out/icons/default" "$out/seen/$was"; icons=$out/seen
+  sees "in cage" "$was"; cp "$out/now.ppm" "$out/cage.ppm"; ok "and it shows in the login's compositor"
+}
+# To another desktop and back: the pointer comes along, and one chosen there comes back.
+bring() { in_guest 'rm -rf /work/icons; mkdir /work/icons; cd /home/me/.local/share/icons && n=$(readlink xw-pointer) && mkdir -p /work/icons/$n/cursors && cat $n/cursors/default >/work/icons/$n/cursors/default && echo $n >/work/icons/name; chmod -R a+rX /work/icons' >/dev/null; icons=$w/icons; bring_=$(cat "$icons/name"); }
+cross_() {
+  export CHECK_OUT=$out THEME=dark SIZE=1280x1000; . "$here/crossing.sh"; local other=${1:-niri}
+  crossing_ready
+  # Here the earlier pointer is set only by ~/.icons/default.
+  if [ "$crossing" != guest ]; then look make "$h/.icons/Somebody"; mkdir "$h/.icons/default"; printf '[Icon Theme]\nInherits=Somebody\n' >"$h/.icons/default/index.theme"; fi
+  crossing_begin xmonad
+  if [ "$crossing" = guest ]; then
+    patience=600; named() { bring; echo "$bring_"; }; grab() { python3 "$here/w-guests.py" grab "$out/qmp" "$1"; }; move() { python3 "$here/w-guests.py" go "$out/qmp" 49 50; python3 "$here/w-guests.py" go "$out/qmp" 50 50; }
+  else icons=$h/.local/share/icons; grab() { WAYLAND_DISPLAY=$(_door) grim -c -t ppm "$1"; }; move() { WAYLAND_DISPLAY=$(_door) setsid point .5 .5 >/dev/null 2>&1 & sleep 0.5; }; fi
+  has() { local n; n=$(named); [[ $n == xw-pointer-$1-* ]] || fail "on $now it is $n, not $1"; move; sees "$1 on $now" "$n"; cp "$out/now.ppm" "$out/$now-$1.ppm"; }
+  pane one 3a5a8a
+  if [ "$crossing" != guest ]; then
+    theirs_() { local was=$icons; [ "$(sed -n 1p "$h/.local/state/xw/pointer")" = Somebody ] || fail "on $now it is $(sed -n 1p "$h/.local/state/xw/pointer")"; icons=$h/.icons; move; sees "the earlier pointer on $now" Somebody left_ptr; icons=$was; }
+    theirs_; go "$other"; theirs_; go xmonad; theirs_; ok "the earlier pointer comes along from xmonad to $other and back"
+  fi
+  inside watari pointer drop; has drop
+  go "$other"; has drop; inside watari pointer glass; has glass
+  go xmonad; has glass; inside watari pointer arrow; has arrow
+  ok "from xmonad to $other and back the pointer stays, and so does one chosen there"
+}
+crossguest_() { export CROSSING=guest; cross_ hyprland; }
+niri_() {
+  local tools=$(readlink -f "$here/.tools") h=$out/home; rt=$out/run around="" fp="" dir=$dir-niri
+  rm -rf "${dir:?}"; mkdir -p "$dir/run" "$built" "$h/.config/watari" "$h/.local/state/xw" "$h/.local/share" "$rt"; chmod 700 "$dir/run" "$rt"
+  trap 'for p in ${fp:+"$fp"} ${around:+"-$around"}; do kill -- "$p" 2>/dev/null || true; sleep 0.5; done; rm -rf "${rt:?}" "${dir:?}"' EXIT
+  printf 'import XMonad\nmain = xmonad def {borderWidth = 0, layoutHook = Full}\n' >"$dir/around.hs"
+  cmp -s "$dir/around.hs" "$built/around.hs" || cp "$dir/around.hs" "$built/"
+  ghc --make "$built/around.hs" -outputdir "$built/around.o" -o "$built/around" -O0 >"$out/ghc.log" 2>&1
+  printf '#!/bin/sh\necho "$WAYLAND_DISPLAY" >"%s"\nHOME=%s exec "%s"\n' "$dir/display" "$dir" "$built/around" >"$dir/init"; chmod +x "$dir/init"
+  (cd "$repo/watari" && cargo build -q --release); local minato; minato=$("$here/build-minato")
+  export __EGL_VENDOR_LIBRARY_DIRS=$tools/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$tools/lib LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+  XDG_RUNTIME_DIR=$dir/run MINATO_SIZE=1280x1000 setsid "$minato" --headless -c "exec '$dir/init'" >"$out/around.log" 2>&1 & around=$!
+  for _ in $(seq 100); do [ -s "$dir/display" ] && break; sleep 0.1; done; sleep 0.5
+  local p; for p in quickshell fontconfig ghostty; do ln -s "$repo/$p/.config/$p" "$h/.config/$p"; done
+  cp -rL "$repo/niri/.config/niri" "$h/.config/niri"; rm -f "$h/.config/niri/"{theme,accent,pointer}.kdl
+  ln -s "$repo/wallpapers/wallpapers" "$h/wallpapers"; ln -s "$repo/scripts/scripts" "$h/scripts"; ln -s "$tools/share/fonts" "$h/.local/share/fonts"
+  echo dark >"$h/.local/state/xw/theme"; echo '{}' >"$h/.local/state/island.json"; echo 'winit = 1' >"$h/.config/watari/screens"; ln -s "$dir/run/$(cat "$dir/display")" "$rt/host"
+  icons=$h/.local/share/icons state=$h/.local/state; unset XCURSOR_PATH XCURSOR_THEME;
+  export HOME=$h XDG_CONFIG_HOME=$h/.config XDG_STATE_HOME=$state XDG_DATA_HOME=$h/.local/share XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=host WATARI_SLOW=3 PATH=${CARGO_TARGET_DIR:-$repo/watari/target}/release:$PATH
+  watari run niri >"$out/watari.log" 2>&1 & fp=$!
+  for _ in $(seq 300); do grep -aq "^watari: niri is ready, " "$out/watari.log" && break; sleep 0.1; done
+  local s; for s in "$rt"/wayland-*; do [ ! -S "$s" ] || export WAYLAND_DISPLAY=${s##*/}; done; NIRI_SOCKET=$(echo "$rt"/niri.*.sock); export NIRI_SOCKET
+  mkfifo "$rt/kin"; setsid sh -c 'exec 3<>"$1"; exec vinput <&3' x "$rt/kin" >/dev/null 2>&1 </dev/null &
+  fail() { echo "FAILED: niri: $*"; tail -5 "$out/watari.log" "$state/watari/niri.log"; exit 1; }
+  grab() { grim -c -t ppm "$1"; }
+  move() { printf 'm %s %s 1280 1000\ns 40\nm %s %s 1280 1000\n' $((X - 1)) $Y $X $Y >"$rt/kin"; sleep 0.3; }
+  sleep 4; move; local a
+  for a in drop feather glass arrow drop; do watari pointer $a; sees "watari pointer $a" "$(fixed "$state/xw" $a)"; done
+  # niri's shortcuts ignore keys typed by a program, so this runs the command behind the key.
+  a=$(sed -n 's/^ *Mod+Ctrl+Shift+P .*{ spawn \(.*\); }.*/\1/p' "$h/.config/niri/keys.kdl"); [ -n "$a" ] || fail "niri has no key for it"
+  eval "$a"; chosen feather "what its key does"; sees "by its key" "$(named)"
+  local before; before=$(named); watari ui accent peach; for _ in $(seq 100); do [ "$(named)" != "$before" ] && break; sleep 0.05; done; [[ $(named) == *-peach ]] || fail "with the accent peach it is $(named)"
+  sees "another accent" "$(named)"
+  watari ui pointer next; chosen glass "the island"; sees "from the island" "$(named)"
+  watari theme light; sees "another theme" "$(named)"
+  niri msg action spawn -- sh -c 'echo "$XCURSOR_THEME" >"$0"' "$out/told"; for _ in $(seq 50); do [ -s "$out/told" ] && break; sleep 0.1; done
+  [ "$(cat "$out/told")" = xw-pointer ] || fail "its programs get the theme $(cat "$out/told"), which is deleted later"
+  ok "niri: by command, by key, from the island, with the accent and with the theme"
+  local one dots; for one in "1.25 30" "1.6667 40"; do
+    read -r one dots <<<"$one"; export DOTS=$dots; watari screens winit "$one"; sleep 2; move; watari pointer drop; way=scaled sees "at $one" "$(named)"; cp "$out/now.ppm" "$out/niri-$one.ppm"; watari pointer arrow; way=scaled sees "at $one" "$(named)"
+  done; ok "niri: at the scales 1.25 and 1.6667 as well"
+}
+hyprland_() {
+  local out_=$out; . "$repo/tests/guest/start.sh"; out=$out_/guest; trap stop_guest EXIT
+  ready_guest; mkdir -p "$h/.local/state"; SIZE=1280x1000 start_guest
+  fail() { guest_failed "Hyprland: $*"; }
+  in_guest 'LAYOUT=us; . /work/session hyprland; echo dark >/home/me/.local/state/xw/theme' >/dev/null
+  me() { printf 'export HYPRLAND_INSTANCE_SIGNATURE=$(ls -t /run/user/501/hypr | head -1)\n%s\n' "$1" >"$w/do"; in_guest 'me ". /work/do"'; }
+  for _ in $(seq 240); do [ "$(in_guest "grep -ac 'hyprland is ready' /tmp/watari.log")" = 1 ] && break; sleep 1; done
+  # The pointers are drawn in the guest, and copied here to compare with.
+  icons=$out/icons; grab() { python3 "$here/w-guests.py" grab "$out/qmp" "$1"; }
+  named() { bring; echo "$bring_"; }
+  python3 "$here/w-guests.py" go "$out/qmp" 50 50; X=640 Y=500 patience=600; local s
+  for s in drop feather glass arrow; do me "watari pointer $s" >/dev/null; bring; [[ $bring_ == xw-pointer-$s-* ]] || fail "$bring_ is on, not $s"; sees "watari pointer $s" "$bring_"; done
+  # An earlier pointer, as Watari saves it before the first change.
+  look make "$w/Somebody"; chmod -R a+rX "$w/Somebody"; me 'mkdir -p ~/.icons; cp -r /work/Somebody ~/.icons/; printf "Somebody\n\n" >~/.local/state/xw/pointer-yours; watari pointer yours' >/dev/null
+  icons=$w; sees "the earlier pointer" Somebody left_ptr; cp "$out/now.ppm" "$out/yours.ppm"; me "rm ~/.local/state/xw/pointer-yours; watari pointer arrow" >/dev/null; bring; sees "ours again" "$bring_" default
+  # Super, Ctrl, Shift and P of the guest's own keyboard.
+  python3 "$repo/tests/guest/film.py" press "$out/qmp" meta_l ctrl shift p
+  for _ in $(seq 100); do bring; [[ $bring_ == xw-pointer-drop-* ]] && break; sleep 0.5; done; [[ $bring_ == xw-pointer-drop-* ]] || fail "its key left $bring_"
+  # Hyprland hides the pointer at any key until the mouse moves, but not after this key.
+  sees "after its key, and the mouse has not moved" "$bring_"; cp "$out/now.ppm" "$out/key.ppm"
+  for _ in $(seq 60); do [[ $(me "hyprctl getoption cursor:hide_on_key_press") == *"1"* ]] && break; sleep 1; done; me "hyprctl -j getoption cursor:hide_on_key_press"
+  python3 "$here/w-guests.py" keys "$out/qmp" a; sleep 5; name=$bring_ shapes=(default); ! _seen || fail "after that no other key hides it"
+  python3 "$here/w-guests.py" go "$out/qmp" 49 50; python3 "$here/w-guests.py" go "$out/qmp" 50 50; sees "once the mouse moves" "$bring_"
+  me "watari ui pointer next" >/dev/null; for _ in $(seq 200); do bring; [[ $bring_ == xw-pointer-feather-* ]] && break; sleep 0.5; done; sees "from the island" "$bring_"
+  local before=$bring_; me "watari ui accent peach" >/dev/null; for _ in $(seq 200); do bring; [ "$bring_" != "$before" ] && break; sleep 0.5; done; [[ $bring_ == *-peach ]] || fail "with the accent peach it is $bring_"; sees "another accent" "$bring_"
+  local one dots; for one in "1.25 30" "1.6667 40"; do
+    read -r one dots <<<"$one"; export DOTS=$dots; me "watari screens Virtual-1 $one; hyprctl monitors | grep scale"; sleep 15; me "hyprctl monitors | grep scale"; python3 "$here/w-guests.py" go "$out/qmp" 49 50; python3 "$here/w-guests.py" go "$out/qmp" 50 50
+    me "watari pointer drop" >/dev/null; bring; way=scaled sees "at $one" "$bring_"; cp "$out/now.ppm" "$out/hyprland-$one.ppm"
+  done
+  keep_made; ok "Hyprland: at two scales, by command, by key, from the island, and with the accent"
+}
+built=${DESK_BUILT:-$dir-built}
+rm -rf "$root"
+for p in "${parts[@]}"; do (out=$root/$p; mkdir -p "$out"; "${p}_") || exit 1; "$desk" stop; done

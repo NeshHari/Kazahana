@@ -1,0 +1,38 @@
+title: Living wallpapers
+seek: Animated wallpapers that draw no frames at rest
+short: Wallpapers
+group: Every day
+order: 340
+says: Four scenes, each in dark and light and in the colours of two themes, rendered by shaders in response to what you do.
+find: garyu nagisa yoake susuki dragon shore moon sun grass shader background picture animated
+---
+! The background of this page is one of them, rendered by the desktop's own shader. It reacts when you move to another page.
+
+::: piece strand
+Nagisa, Garyu, Yoake and Susuki, each in a dark and a light version for two themes.
+:::
+
+## Scenes
+
+::: wallpapers
+Nagisa | 渚 | a shore from above, with waves running over raked sand
+Garyu | 臥龍 | a sleeping dragon that doubles as a mountain range, with embers between its scales
+Yoake | 夜明け | misty ridges over a lake
+Susuki | 薄 | silver grass, with fireflies at night and petals by day
+:::
+
+Nagisa and Garyu belong to Catppuccin and Rosé Pine, Yoake and Susuki to Ukiyo and Gruvbox Material. The scene is the same in both themes, the colours are each theme's own.
+
+## Triggers and Power Usage
+
+They react to workspace switches, opening and closing windows, unlocking, the time of day and the wind outside. Rendering stops within six seconds.
+
+On battery the fine grain is left out. {M-C-S-w} turns them into static images, and the setting survives a reboot.
+
+## Readability
+
+Terminal text over a living wallpaper keeps a contrast of at least 7:1, and secondary text 4.5:1, even while the scene moves. Your own images are not checked, so you may want a less transparent terminal with those.
+
+## Custom Wallpapers
+
+Images in `~/wallpapers` and `~/Pictures/Wallpapers` show up in the [wallpaper chooser](shabon). On the lock screen, Enaga sits on a branch in front of them.

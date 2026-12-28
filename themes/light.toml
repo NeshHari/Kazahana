@@ -1,0 +1,102 @@
+# Catppuccin Latte. Where a role has a colour that is not Latte's, Latte's own is not
+# readable enough there (see THEMES.md).
+name = "light"
+title = "Catppuccin Latte"
+label = "Light"
+pair = "dark"
+light = true
+opacity = 0.88          # more than the dark one's, to stay readable over the wallpaper (wallpapers/CONTRAST.md)
+accent = "mauve"
+
+# Mochi, as in dark.toml.
+[fonts]
+# The theme's own set; the others are in themes/fonts/sets.toml. watari fonts changes it.
+name = "mochi"
+sets = ["pebble", "crayon", "fraunces"]
+label = "Mochi"
+about = "Dough rolled by hand: puffy headings over a calm round text"
+text = "Nunito"
+text_weight = 500
+display = "Bagel Fat One"
+weight = 400
+spacing = 0.015
+grow = 1.06
+figures = "Nunito"
+figure_weight = 850
+clock = "Bagel Fat One"
+clock_weight = 400
+
+[colours]
+rosewater = "#dc8a78"
+flamingo = "#dd7878"
+pink = "#ea76cb"
+mauve = "#8839ef"
+red = "#d20f39"
+maroon = "#e64553"
+peach = "#fe640b"
+yellow = "#df8e1d"
+green = "#40a02b"
+teal = "#179299"
+sky = "#04a5e5"
+sapphire = "#209fb5"
+blue = "#1e66f5"
+lavender = "#7287fd"
+text = "#4c4f69"
+subtext1 = "#5c5f77"
+subtext0 = "#6c6f85"
+overlay2 = "#7c7f93"
+overlay1 = "#8c8fa1"
+overlay0 = "#9ca0b0"
+surface2 = "#acb0be"
+surface1 = "#bcc0cc"
+surface0 = "#ccd0da"
+base = "#eff1f5"
+mantle = "#e6e9ef"
+crust = "#dce0e8"
+
+[roles]
+ground = "base"
+terminal = "#f7f8fa"   # a little lighter than the ground: the terminal is seen over the wallpaper
+raised = "mantle"
+surface = "#f7f8fa"   # cards a little lighter than the ground: Latte's text keeps 7:1 on them
+hover = "surface0"
+line = "surface1"
+text = "text"
+soft = "subtext1"
+faint = "overlay1"
+focus = "blue"
+unfocus = "surface0"
+tab = "lavender"
+tab_rest = "surface1"
+urgent = "red"
+error = "red"
+warning = "#9e5f09"   # Latte's yellow and peach are too pale to read on its base
+success = "#337d20"   # Latte's green, a little deeper
+
+accents = ["pink", "mauve", "red", "maroon", "peach", "yellow", "green", "teal", "sky", "sapphire", "blue", "lavender"]
+
+# The companion of each accent: see dark.toml. Mauve goes to blue here: Latte's pink would
+# turn muddy once it is dark enough for light text. It goes only six tenths of the way, to
+# stay a violet. Red goes a third of the way to mauve, because towards peach it would end
+# in brown.
+[companions]
+pink = "mauve"
+mauve = ["blue", 0.6]
+red = ["mauve", 0.35]
+maroon = "pink"
+peach = "red"
+yellow = "peach"
+green = "teal"
+teal = "blue"
+sky = "lavender"
+sapphire = "blue"
+blue = "mauve"
+lavender = "mauve"
+
+# Every window's shadow, the same in xmonad, niri and Hyprland.
+[shadow]
+radius = 24
+x = 0
+y = 8
+colour = "#4c4f69"
+opacity = 0.32

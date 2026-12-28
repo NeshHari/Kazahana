@@ -1,0 +1,39 @@
+/* Written by themes/build from themes/gruvbox-light.toml. Change that, not this. */
+@define-color window_bg_color #fbf1c7;
+@define-color window_fg_color #4f3829;
+@define-color headerbar_bg_color #fbf1c7;
+@define-color headerbar_fg_color #4f3829;
+@define-color headerbar_backdrop_color #fbf1c7;
+@define-color sidebar_bg_color #fbf1c7;
+@define-color sidebar_fg_color #4f3829;
+@define-color sidebar_backdrop_color #fbf1c7;
+@define-color secondary_sidebar_bg_color #fbf1c7;
+@define-color secondary_sidebar_fg_color #4f3829;
+@define-color secondary_sidebar_backdrop_color #fbf1c7;
+@define-color view_bg_color #f9f5d7;
+@define-color view_fg_color #4f3829;
+@define-color card_bg_color #f9f5d7;
+@define-color card_fg_color #4f3829;
+@define-color dialog_bg_color #f9f5d7;
+@define-color dialog_fg_color #4f3829;
+@define-color popover_bg_color #f9f5d7;
+@define-color popover_fg_color #4f3829;
+@define-color destructive_bg_color #bf4343;
+@define-color destructive_fg_color #fbf1c7;
+@define-color destructive_color #bf4343;
+@define-color error_bg_color #bf4343;
+@define-color error_fg_color #fbf1c7;
+@define-color error_color #bf4343;
+@define-color warning_bg_color #9e5f04;
+@define-color warning_fg_color #fbf1c7;
+@define-color warning_color #9e5f04;
+@define-color success_bg_color #62751f;
+@define-color success_fg_color #fbf1c7;
+@define-color success_color #62751f;
+.dim-label, .dimmed {
+  opacity: 0.73;
+}
+.large-title, .title-1, .title-2, .title-3, .title-4, headerbar .title, windowtitle .title, preferencesgroup .heading {
+  font-family: "Bagel Fat One";
+  font-weight: 400;
+}

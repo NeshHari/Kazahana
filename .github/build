@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Builds and tests one part, for .github/workflows/build.yml. It can be run by hand too, on Arch and not as
+# root, but use a throwaway container: it installs the packages and their dependencies.
+#
+#   .github/build minato|watari|utakata|xmonad
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# Builds the package, which runs its tests, installs it, and checks that it works.
+package() {
+	local made
+	(cd "$1/pkg" && rm -f ./*.pkg.tar.* && makepkg --syncdeps --noconfirm)
+	made=$(echo "$1"/pkg/*.pkg.tar.*)
+	# namcap checks the package. E is an error, W a warning.
+	namcap "$made" | tee /tmp/namcap
+	if grep -q ' E: ' /tmp/namcap; then echo "namcap finds something wrong in $made"; return 1; fi
+	sudo pacman -U --noconfirm "$made"
+	works "$1"
+}
+# Whether it runs: Minato without a screen, the others by printing their version.
+works() {
+	local said
+	[[ $1 == minato ]] || { "$1" --version; return; }
+	said=$(XDG_RUNTIME_DIR=$(mktemp -d) timeout 5 minato --headless -c true 2>&1) || true
+	echo "$said"
+	[[ $said == *WAYLAND_DISPLAY=* ]]
+}
+
+case ${1-} in
+minato | utakata) package "$1"; tests/check/style clippy "$1" ;;
+watari)
+	tests/check/style clippy suikin watari
+	(cd suikin && cargo test --release --locked)
+	cd watari
+	cargo build --release --locked
+	cargo test --release --locked --workspace
+	target/release/watari --version
+	;;
+xmonad)
+	# As setup.sh does it: it wants our settings in the home folder, and gets xmonad's source itself.
+	mkdir -p "$HOME/.config"
+	ln -sfn "$PWD/xmonad/.config/xmonad" "$HOME/.config/xmonad"
+	./setup.sh xmonad
+	"$HOME/.local/bin/xmonad" --version
+	;;
+*) sed -n '2,5p' "$0" >&2; exit 1 ;;
+esac

@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# The packages of Minato and Utakata, without building the programs: the licence notices of all their libraries are
+# collected, and packaging stops if one is missing. Needs cargo, jq, and the network for libraries not fetched yet.
+#
+#   tests/check/package
+set -u
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+bad=0; ok() { echo "ok: $1"; }; no() { echo "FAILED: $1"; bad=1; }
+mkdir -p "$t/a repo/minato" "$t/bin" "$t/src/target/release" "$t/out"
+cp -R "$repo/minato"/{Cargo.toml,Cargo.lock,README.md,src,protocols,vendor,pkg} "$t/a repo/minato/"
+cp "$repo"/{THIRD-PARTY.md,LICENSE} "$t/a repo/"
+mkdir "$t/a repo/utakata"; cp -R "$repo/utakata"/{Cargo.toml,Cargo.lock,README.md,crates,docs,pkg} "$t/a repo/utakata/"
+mkdir "$t/a repo/suikin"; cp -R "$repo/suikin"/{Cargo.toml,Cargo.lock,src} "$t/a repo/suikin/" # Utakata's sounds are made by it
+printf '#!/bin/sh\nsed -n "s/^symbol /0000 D /p" "$1"\n' >"$t/bin/nm"; chmod +x "$t/bin/nm"; PATH="$t/bin:$PATH"
+minato="$t/a repo/minato" program="$t/src/target/release/minato"
+printf '%s\n' "org_kde_kwin_server_decoration" "symbol 8minatoXDG_TOPLEVEL_INTERFACE" >"$program"
+
+# The variables makepkg sets.
+startdir="$minato/pkg" srcdir="$t/src" pkgdir="$t/out"
+# shellcheck disable=SC1091,SC2034,SC2154
+. "$minato/pkg/PKGBUILD"
+(prepare) >"$t/said" 2>&1 || { cat "$t/said"; echo "FAILED: the libraries could not be fetched"; exit 1; }
+gather() { (cd "$minato" && pkg/notices "$program" "$@") 2>"$t/said"; }
+stops() { # the reason, the expected message, licences...
+  if gather "${@:3}" >/dev/null; then no "packaging does not stop at $1"
+  elif grep -q "$2" "$t/said"; then ok "packaging stops at $1"
+  else no "at $1 it said $(cat "$t/said")"; fi
+}
+
+if gather "${license[@]:1}" >"$t/src/NOTICES.txt"; then ok "the package names every licence it needs"; else no "the package: $(cat "$t/said")"; fi
+missing=$(cd "$minato" && cargo tree --locked --offline -e normal,no-proc-macro --prefix none --format '{p}' | sed 's/ (.*//' | sort -u | grep -v '^minato v' |
+  while read -r one; do grep -qF "$one (" "$t/src/NOTICES.txt" || echo "$one"; done)
+[ -z "$missing" ] && ok "every library is named in the notices" || no "not in the notices: $missing"
+for one in "${license[@]:1}"; do
+  grep -q "($one" "$t/src/NOTICES.txt" && ok "$one is used by a library" || no "nothing is under $one"
+done
+stops "a library whose licence the package does not name" 'is under "ISC"' MIT Apache-2.0 HPND-sell-variant
+echo "symbol 38ORG_KDE_KWIN_SERVER_DECORATION_MANAGER_INTERFACE" >>"$program"
+stops "a protocol whose licence the package does not name" "LGPL-2.1-or-later, and the program has" "${license[@]:1}"
+echo "org_kde_kwin_server_decoration" >"$program"
+stops "a stripped program" "was it stripped" "${license[@]:1}"
+to="$t/a repo/utakata/pkg"
+# Utakata's, in a subshell, since makepkg reads each PKGBUILD by itself.
+(
+  program="$t/src/target/release/utakata"; printf '%s\n' "symbol 8wl_clientWL_SEAT_INTERFACE" "symbol 8miscZWP_POINTER_GESTURES_V1_INTERFACE" >"$program"
+  # shellcheck disable=SC1091
+  . "$to/PKGBUILD"; startdir=$to
+  (prepare) >"$t/said" 2>&1 || { cat "$t/said"; exit 1; }
+  minato="$t/a repo/utakata"; cd "$minato"
+  ../minato/pkg/notices "$program" "${license[@]:1}" >"$t/src/utakata.txt" 2>"$t/said" || { cat "$t/said"; exit 1; }
+  missing=$(cargo tree --locked --offline -p utakata -e normal,no-proc-macro --prefix none --format '{p}' | sed 's/ (.*//' | sort -u | grep -v '^utakata\|^suikin' |
+    while read -r one; do grep -qF "$one (" "$t/src/utakata.txt" || echo "$one"; done)
+  [ -z "$missing" ] || { echo "not in the notices: $missing"; exit 1; }
+  for one in "${license[@]:1}"; do grep -q "($one" "$t/src/utakata.txt" || { echo "nothing is under $one"; exit 1; }; done
+  ! ../minato/pkg/notices "$program" MIT Apache-2.0 Zlib >/dev/null 2>"$t/said" && grep -q "Unicode-3.0" "$t/said" || { echo "a licence joined with AND can be left out unnoticed"; exit 1; }
+) && ok "Utakata's package names the licences it needs, and every library is in its notices" || no "Utakata's package"
+sed -i 's/^## MIT$/## Something/' "$t/a repo/THIRD-PARTY.md"
+stops "a missing licence text, for libraries that bring none" "not in THIRD-PARTY.md" "${license[@]:1}"
+
+to="$pkgdir/usr/share/licenses/minato"
+(package) || no "package() ended with an error"
+[ -s "$to/NOTICES.txt" ] && [ -s "$to/THIRD-PARTY.md" ] && [ -s "$to/smithay.txt" ] && [ -s "$to/wayland-backend.txt" ] && ok "the notices are in the package" || no "in the package: $(ls "$to")"
+[ "${license[0]}" = GPL-3.0-or-later ] && cmp -s "$repo/LICENSE" "$to/LICENSE" && ok "the repository's own licence is named and included" || no "the repository's own licence is not named or not included"
+exit $bad

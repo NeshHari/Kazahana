@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Packs our shaders and their test values into a zip for kazahana-shaders.ipynb, and nothing else.
+
+  tests/dev/colab/pack [FILE.zip]        without a name: kazahana-shaders.zip on your Desktop, or here
+
+It takes every .qsb in seseragi/shaders and seseragi/effects/shaders, and the output of values.mjs
+(run with node). It stops if a shader has no values, or needs a number or a picture that values.mjs
+does not give: add it there.
+"""
+import json, pathlib, re, struct, subprocess, sys, zipfile, zlib
+
+here = pathlib.Path(__file__).resolve().parent
+repo = here.parents[2]
+
+
+def glsl(data):
+    """The GLSL 330 text in a .qsb, which is zlib data after a length. Before each text stand its kind
+    (1, GLSL), its version, two zeros for the plain variant, and its length."""
+    raw = zlib.decompress(data[4:])
+    at = raw.find(struct.pack(">4i", 1, 330, 0, 0))
+    if at < 0:
+        raise ValueError("no GLSL 330 in it")
+    long = struct.unpack_from(">I", raw, at + 16)[0]
+    return raw[at + 20:at + 20 + long].decode()
+
+
+def wants(text):
+    """The numbers and the pictures a shader asks for."""
+    block = re.search(r"struct buf\s*\{(.*?)\};", text, re.S)
+    numbers = {name: int(many or 1) * {"float": 1, "vec2": 2, "vec3": 3, "vec4": 4, "mat4": 16}[kind]
+               for kind, name, many in re.findall(r"(\w+) (\w+)(?:\[(\d+)\])?;", block[1])} if block else {}
+    return {n: k for n, k in numbers.items() if not n.startswith("qt_")}, set(re.findall(r"uniform sampler2D (\w+);", text))
+
+
+def main():
+    files, texts, wrong = {}, {}, []
+    for folder in ("seseragi/shaders", "seseragi/effects/shaders"):
+        for file in sorted((repo / folder).glob("*.qsb")):
+            name = file.name.removesuffix(".qsb")
+            if name in files:
+                sys.exit(f"Two shaders are called {name}. The notebook would mix them up.")
+            files[name] = file.read_bytes()
+            texts[name] = glsl(files[name])
+    values = json.loads(subprocess.run(["node", here / "values.mjs"], check=True, capture_output=True, text=True).stdout)
+
+    used = set()
+    def look(where, shader, given, pictures):
+        ends = [end for end in ("frag", "vert") if f"{shader}.{end}" in texts]
+        if "frag" not in ends:
+            wrong.append(f"{where}: there is no {shader}.frag.qsb")
+            return
+        numbers, samplers = {}, set()
+        if "vert" not in ends:
+            used.add("plain.vert")  # what every shader without corners of its own is drawn with
+        for end in ends:
+            used.add(f"{shader}.{end}")
+            some, others = wants(texts[f"{shader}.{end}"])
+            numbers.update(some)
+            samplers |= others
+        for name, many in numbers.items():
+            has = given.get(name)
+            count = 0 if has is None else len(has) if isinstance(has, list) else 1
+            if count != many:
+                wrong.append(f"{where}: {shader} wants {many} for {name}, and values.mjs gives {count}")
+        wrong.extend(f"{where}: {shader} knows no {name}" for name in given.keys() - numbers.keys() - {"area"})
+        wrong.extend(f"{where}: {shader} wants the picture {name}" for name in samplers - set(pictures))
+
+    for size, screen in values["screens"].items():
+        known = {p["name"] for p in screen["pictures"]}
+        for p in screen["pictures"]:
+            look(f"{size}, {p['name']}", p["shader"], p["set"], {})
+        for item in screen["items"]:
+            where = f"{size}, {item['name']}"
+            rings = item.get("rings")
+            if rings:
+                look(where, "rings", {k: v for k, v in rings.items() if k != "width"}, {})
+            made = set()
+            for part in item["parts"]:
+                look(where, part["shader"], part["set"], {**part["with"], **({"rings": 1} if rings else {})})
+                wrong.extend(f"{where}: there is no picture {p}" for p in {item["over"], *part["with"].values()} - known - made)
+                made |= {part["into"]} if "into" in part else set()
+    wrong.extend(f"{name}: values.mjs has nothing for this shader" for name in sorted(files.keys() - used))
+    if wrong:
+        sys.exit("Nothing was packed:\n  " + "\n  ".join(dict.fromkeys(wrong)))
+
+    desktop = pathlib.Path.home() / "Desktop"
+    out = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else (desktop if desktop.is_dir() else pathlib.Path()) / "kazahana-shaders.zip"
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        # A fixed date, so that the same shaders always give the same file.
+        for name, data in [*((f"shaders/{n}.qsb", d) for n, d in files.items()), ("values.json", json.dumps(values).encode())]:
+            z.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
+    print(f"{len(files)} shaders and their test values, {out.stat().st_size // 1000} KB: {out}")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] in (["-h"], ["--help"]):
+        print(__doc__.strip())
+    else:
+        main()

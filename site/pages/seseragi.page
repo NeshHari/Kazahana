@@ -1,0 +1,128 @@
+title: Seseragi
+seek: Seseragi, a fluid motion engine for Qt Quick
+sign: せせらぎ
+said: se · se · ra · gi
+group: The parts
+order: 245
+says: The fluid motion engine. Everything on this desktop moves like something liquid: it has weight and thickness, runs together, tears, and flows on from wherever you catch it.
+what: fluid motion engine: windows, panels, drops and bubbles flow, run together and tear, and never stop dead when you change your mind
+word: The murmur of a small stream, or the stream itself.
+why: Water that meets a stone flows around it without stopping. A window that gets a new place halfway does the same.
+gives: minato the motion of its windows; onogoro its motion, its liquid shapes, the song in the bar, and everything that fills up; shabon the momentum of the row; shibuki the drop, the burst and the ring; uneri the liquid; enaga its nods and hops; utakata the same animations as the rest
+try: Drag a drop into another, then pull them apart. Throw one, or click anywhere and the nearest flows there.
+find: song progress brim kasa bowl volume battery download memory timer focus fluid fluidity liquid physics momentum honey spring springs animation motion qml engine feel easing characters less motion reduced
+---
+::: stage fluid
+Drops of a thick liquid. Drag one and it lags, stretches and grows a tail. Two that touch run together, and pulled apart the neck between them gets thin until it tears. This demo needs JavaScript.
+:::
+
+! An easing curve only knows where it starts and where it ends. A fluid has weight, thickness and a speed of its own, and it reacts to what it touches. Seseragi computes that. The drops above run on its functions, in your browser.
+
+## What Flows
+
+| | |
+| --- | --- |
+| **Shapes run together** | the island and its panels are one surface. Where two parts come close, a neck forms. Its volume is taken from both, and it tears when they part |
+| **Honey** | the highlight in a menu. Its front arrives first, the body hardly moves and then catches up, and the thread between them gets thin |
+| **A drop you carry** | lags behind your hand, stretches and grows a tail. Let go and it lands, sinks and spreads until it fills its basin, without bouncing back |
+| **Soap bubbles** | swing as one strand. Two that touch grow a neck, and when it tears both ends swing |
+| **Water** | when the wallpaper changes. Surface tension drives the short waves and gravity the long ones, so the short ones run ahead, and viscosity takes the finest first |
+| **What you throw** | keeps the speed of your hand over its last 0.08 seconds, loses it to drag, and gives way at the end of its range |
+| **Windows and panels** | have mass. They take a new target at any moment and keep their momentum |
+| **Rows** | neighbours are coupled. Push one and the others follow, and all of them arrive together |
+
+## Presets
+
+How something flows comes down to two numbers: the time until it is at rest, and how far it runs past its goal. This site reads them from the same file as the desktop. Pull the ball, or pick a preset.
+
+::: piece springs
+Each preset is two numbers. `flow` is at rest after 0.4 seconds and runs 3.5% past its goal.
+:::
+
+::feels
+
+## Fluid at Any Frame Rate
+
+- **Interruptible.** Only position and velocity are stored. A new target changes neither, so there is no visible jump.
+- **Independent of the refresh rate.** Windows, panels, rows and honey are solved exactly, as damped springs, rather than approximated. So 30, 60 and 144 Hz follow the same curve.
+- **An even clock.** Qt's frame times jitter. Seseragi measures the interval of your screen from the last nine frames and steps by that.
+- **It comes to rest.** Once the remaining movement is too small to see, the clock stops and nothing is drawn.
+- **Shared.** Windows on xmonad, niri and Hyprland and the panels of the island all use the same presets.
+
+## The Song in the Bar
+
+`Brim` is a thick liquid that shows two things at once: how far the song has come, and what it sounds like right now. This is the one in Today. In the bar it is thinner, because the title is above it.
+
+::: piece brim
+A pill that is filled as far as the song has come, with waves on its surface. This demo needs JavaScript.
+:::
+
+- **Sound comes in at the front** and runs back from there as waves. The surface is the last 32 loudness values, two seconds of the song. It moves as much at 5% volume as at 60%.
+- **If you seek, it flows** to the new position. The next song runs in from the start.
+- **A stream has no length,** so the whole pill is full and the sound comes in at the middle.
+- **It draws 30 times a second,** 20 on battery, and only while something plays. Paused, with less motion or on a machine that is too busy, it lies flat.
+
+## What Fills Up
+
+A bar that fills looks the same whether it shows volume or memory. `Kasa` gives each its own liquid, so you can tell them apart by how they move. Drag the first two.
+
+::: piece kasa
+Six bars, each with a liquid of its own: volume swings, brightness lights up, a battery takes in drops, a download is pushed from behind, memory creeps, and processor cores are choppy. This demo needs JavaScript.
+:::
+
+At rest they are plain bars and nothing is drawn. You find them in the control centre, the mixer, the player, [System](widgets#system) and the battery in the bar. A notification that reports progress fills like the download.
+
+## Time Is Water
+
+`Bowl` is a round glass. It fills up to the share it shows, so half full is a level line. The middle stays pale to keep the number readable.
+
+::: piece bowl
+Three round glasses: a timer that runs out, a focus session that comes in as a tide, and to-dos that fall in as drops. This demo needs JavaScript.
+:::
+
+- **What you add to a timer is poured in.** At the end the last drop falls out of the glass.
+- **Paused, the water lies flat.**
+- **In the bar the glass is too small for waves.** It moves only when something happens to it, and in the last seconds of a timer.
+
+Both stay plain on a machine that is too slow, on a nearly empty battery and with less motion.
+
+## Using It in Your Own Project
+
+It only depends on Qt Quick, so it works with or without [Quickshell](https://quickshell.org) and does not need the rest of Kazahana. Save this next to the `seseragi` folder and open it with Qt's `qml`. Click the pill to expand it, and click again midway to reverse it.
+
+```qml
+import QtQuick
+import "seseragi"
+
+Rectangle {
+    id: pill
+    property bool open: false
+    width: wide.value; height: 40; radius: 20; color: "#e8486f"
+    Spring { id: wide; to: pill.open ? 600 : 200; feel: Water.drop }
+    TapHandler { onTapped: pill.open = !pill.open }
+}
+```
+
+## Components
+
+| For | Use |
+| --- | --- |
+| shapes that merge and split like liquid | `Pool` |
+| a highlight that moves between buttons | `Pour` |
+| a panel that resizes to fit its content | `Pond` |
+| a thick liquid with the sound on its surface | `Brim` |
+| a bar that fills, by what it measures | `Kasa` |
+| a round glass for time and for what is done | `Bowl` |
+| soap bubbles on a strand | `Foam` and `Soap` |
+| dragging with momentum | `Hand` |
+| items in a row that move together | `Body` |
+| items in a row that appear in sequence | `Wave` |
+| animating a number, e.g. a width, position or opacity | `Spring` |
+| light, glass, shadows, the splash, the visualiser | the effects, e.g. `Glass`, `Plunge` and `Uneri` |
+
+`qs -p seseragi/gallery.qml` opens a gallery of most of them, with sliders for their parameters.
+
+## Less Motion
+::find reduced motion
+
+Turn it on in the launcher or in the settings. Everything then jumps straight to its target, windows included. This site follows your system's preference, and its island has a toggle.

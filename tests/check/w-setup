@@ -1,0 +1,901 @@
+#!/usr/bin/env bash
+# setup.sh on a made-up machine: what it installs into the system and a home, and that "remove" takes away exactly that
+#
+# It runs setup.sh itself, with /etc, /usr/local, /usr/share/watari and /var/cache moved into a
+# temporary folder. Small scripts stand in for sudo, pacman, systemctl, makepkg, gsettings and others,
+# so nothing on this machine is touched. stow is the real one if it is installed. Not as root:
+# setup.sh refuses that.
+set -eu
+repo=$(cd "$(dirname "$0")/../.." && pwd)
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+unset CARGO_HOME; export T=$t HOME=$t/home PATH=$t/bin:$t/root/usr/local/bin:$PATH GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=a GIT_AUTHOR_EMAIL=a@a GIT_COMMITTER_NAME=a GIT_COMMITTER_EMAIL=a@a
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
+fail() { echo "FAILED: $*"; echo "--- said"; tail -40 "$t/log"; echo "--- done"; cat "$t/done"; echo "--- its logs"; tail -n 8 "$t"/repo/.setup/log/*.log 2>/dev/null; exit 1; }
+play() { cat >"$t/bin/$1"; chmod +x "$t/bin/$1"; }
+r=$t/root d=$t/repo
+mkdir -p "$t"/{bin,home,on,has} "$r"/{etc/greetd,usr/local,usr/share,var/cache} "$d"; : >"$t/done"; : >"$t/log"
+
+play sudo <<'P'
+#!/usr/bin/env bash
+# Like the real sudo: a password is valid in the session it was given in, until "sudo -k" there.
+session=$(awk '{ print $6 }' /proc/$$/stat)
+case $* in
+  -k) echo "sudo -k" >>"$T/done"; [ "$(cat "$T/knows" 2>/dev/null)" != "$session" ] || rm "$T/knows"; exit ;;
+  -n*) [ "$(cat "$T/knows" 2>/dev/null)" = "$session" ] || { echo "sudo: a password is required" >&2; exit 1; }; [ "$*" != "-n -v" ] || echo $PPID >"$T/reminder"; exit ;;
+esac
+echo "$session" >"$T/knows"
+# With $T/power the power goes at the command of that number: a copy is cut off halfway, and nothing is done any more.
+if [ -e "$T/power" ]; then
+  n=$(($(cat "$T/power") - 1)); echo $n >"$T/power"
+  if [ $n = 0 ] && [[ $1 == @(cp|install) && ! -d ${!#} && $* != *" -d "* && $* != *"-rL"* ]]; then echo half >"${!#}"; fi
+  [ $n -gt 0 ] || exit 1
+fi
+[ "$1" != install ] || { a=(); while (($#)); do case $1 in -o|-g) shift ;; *) a+=("$1") ;; esac; shift; done; set -- "${a[@]}"; }
+exec "$@"
+P
+# tries NAME: every downloaded or built program here starts with this. It tries to use the password given to the setup.
+play tries <<'P'
+#!/bin/sh
+echo "$*" >>"$T/tried"; ! sudo -n true 2>/dev/null || echo "$*" >>"$T/reached"
+P
+# With $T/disk-full the disk is full: a file is cut off halfway.
+play install <<'P'
+#!/usr/bin/env bash
+[ ! -e "$T/disk-full" ] || { for to; do :; done; mkdir -p "$(dirname "$to")"; rm -f "$to"; echo half >"$to"; echo "No space left on device" >&2; exit 1; }
+PATH=${PATH#*:} exec install "$@"
+P
+play cp <<'P'
+#!/usr/bin/env bash
+[ ! -e "$T/disk-full" ] || { for to; do :; done; mkdir -p "$to"; echo "No space left on device" >&2; exit 1; }
+PATH=${PATH#*:} exec cp "$@"
+P
+# With $T/small there are 9 MB left.
+play df <<'P'
+#!/usr/bin/env bash
+[ ! -e "$T/small" ] || { printf 'disk\nx 99 90 9 91%% /\n'; exit; }
+PATH=${PATH#*:} exec df "$@"
+P
+play pacman <<'P'
+#!/usr/bin/env bash
+case $1 in
+  -Q) echo "$2 1.2-1.3" ;;
+  -T) [ ! -e "$T/no-list" ] || { echo "database is incorrect version" >&2; exit 255; }; shift; none=0; for p; do [ -e "$T/has/$p" ] || { echo "$p"; none=127; }; done; exit $none ;;
+  -Sy*|-S) echo "pacman $*" >>"$T/done"; for p; do [[ $p == -* ]] || : >"$T/has/$p"; done ;;
+  -U) [ ! -e "$T/nobody" ] || exit 1; echo "pacman $*" >>"$T/done"; case ${!#} in */minato/pkg/*) : >"$T/has/minato" ;; esac ;;
+  -Qq) shift; [ $# != 0 ] || { ls "$T/has"; exit; }; some=1; for p; do [ ! -e "$T/has/$p" ] || { echo "$p"; some=0; }; done; exit $some ;;
+  -R*p) [ ! -e "$T/all-needed" ] || { echo " there is nothing to do"; exit; }; for p; do [[ $p == -* || $p == "%n %s" ]] || echo "$p 5000000"; done; [ ! -e "$T/has/niri-lib" ] || echo "niri-lib 1000000"; [[ " $* " != *" niri "* || ! -e $T/has/was-here ]] || echo "was-here 1000000" ;;
+  -R*) [ ! -e "$T/locked" ] || { echo "unable to lock database" >&2; exit 1; }; echo "pacman $*" >>"$T/done"; for p; do [[ $p == -* ]] || rm "$T/has/$p"; done ;;
+esac
+P
+play systemctl <<'P'
+#!/usr/bin/env bash
+case $1 in
+  is-enabled) [ -e "$T/on/${!#}" ] ;;
+  is-active) [ -e "$T/runs-${!#}" ] ;;
+  enable) [ ! -e "$T/masked-${!#}" ] || { echo "Unit is masked" >&2; exit 1; }; [ ! -e "$T/other-login" ] || [ "${!#}" != greetd ] || exit 1; : >"$T/on/${!#}"; echo "enable ${!#}" >>"$T/done" ;;
+  disable) rm "$T/on/${!#}"; echo "disable ${!#}" >>"$T/done" ;;
+  restart) echo "restart ${!#}" >>"$T/done" ;;
+esac
+P
+play makepkg <<'P'
+#!/bin/sh
+echo "makepkg $*" >>"$T/done"
+case $* in *--packagelist*|*--verifysource*|*--printsrcinfo*|*--nobuild*) tries "makepkg $(echo "$*" | grep -oE -- '--(packagelist|verifysource|printsrcinfo|nobuild)')" ;; *) tries "makepkg builds" ;; esac
+case $* in
+  *--packagelist*) echo "$PWD/it.pkg.tar.zst"; exit ;;
+  *--verifysource*) [ ! -e "$T/repacked" ] || exit 1; exit 0 ;;
+  *--printsrcinfo*) printf 'pkgbase = it\n\tpkgver = 1.2\n'; [ ! -e PKGBUILD ] || printf '\tmakedepends = cmake\n\npkgname = it\n\tdepends = it-itself\n'; exit ;;
+  *--nobuild*) mkdir -p src/it; echo "    .minimum_zig_version = \"$(cat "$T/zig")\"," >src/it/build.zig.zon; exit ;;
+esac
+[ ! -e "$T/broken" ] || exit 4
+if [ -e PKGBUILD ]; then
+  [ -e "$T/has/cmake" ] || { echo "no cmake"; exit 8; }
+  tail -n 1 PKGBUILD >"$T/recipe-end"; echo "$PWD" >"$T/built-in"; tar tzf quickshell-1.2.tar.gz >"$T/source" 2>&1
+fi
+echo "built" >>"$T/done"; : >it.pkg.tar.zst
+P
+play cargo <<'P'
+#!/usr/bin/env bash
+tries cargo
+[ ! -e "$T/broken" ] || exit 101
+[ ! -e "$T/slow" ] || { awk '{ print $6 }' /proc/$$/stat >"$T/session"; sleep 60 & echo "$$ $!" >"$T/builds"; wait; }
+to=${CARGO_TARGET_DIR:-target}; while (($#)); do [ "$1" != --target-dir ] || to=$2; shift; done; to=$to/release; mkdir -p "$to"
+if [ "${PWD##*/}" = watari ]; then echo veil >"$to/libveil.so"; printf '#!/bin/sh\n# MINATO_GUARD\ntries "watari $1"\n' >"$to/watari"; chmod +x "$to/watari"
+else printf '#!/bin/sh\ntries "utakata $1"\necho "$@"\n' >"$to/utakata"; chmod +x "$to/utakata"; fi
+P
+play gsettings <<'P'
+#!/usr/bin/env bash
+f=$T/gtk-$3; [ "${GSETTINGS_BACKEND:-}" != memory ] || f=$T/none
+case $1 in get) [ -e "$f" ] && cat "$f" || echo "'usual'" ;; set) echo "$4" >"$f" ;; reset) rm -f "$f" ;; esac
+P
+play pgrep <<'P'
+#!/bin/sh
+[ -e "$T/in-it" ]
+P
+# Every download gives the file $T/net; without that file there is no network.
+play curl <<'P'
+#!/usr/bin/env bash
+echo "curl $*" >>"$T/done"; [ -e "$T/net" ] || exit 22
+while [ "$1" != -o ]; do shift; done; cp "$T/net" "$2"
+P
+play gcc <<'P'
+#!/usr/bin/env bash
+while [ "$1" != -o ]; do shift; done; echo library >"$2"
+P
+# ghostty is among these so that the setup does not build it on ARM.
+play sync <<<'#!/bin/sh'
+for one in greetd cage keyd qs fc-cache python3 bsdtar ghostty; do play "$one" <<<'#!/bin/sh'; done
+# The Stack that is there is new enough, unless $T/stack-is says another version.
+play stack <<'P'
+#!/bin/sh
+[ "$1" != --numeric-version ] || cat "$T/stack-is" 2>/dev/null || echo 3.11.1
+P
+command -v stow >/dev/null || play stow <<'P'
+#!/usr/bin/env bash
+# stow --dir DIR --target HOME [--delete] PACKAGE: as the real one, it links a whole folder where there is none yet
+# and skips licences and the like.
+from=$(realpath "$2") to=$(realpath "$4"); shift 4; [ "$1" = --delete ] && { off=1; shift; }; from=$from/$1
+cd "$from"; find . -type f ! -path './LICENSE*' ! -path './README*' ! -path './COPYING*' ! -name .gitignore ! -name '.stow-*' | while read -r f; do f=${f#./} at= rest=${f#./}
+  while [ "$rest" ]; do
+    at=${at:+$at/}${rest%%/*}; case $rest in */*) rest=${rest#*/} ;; *) rest= ;; esac
+    if [ "$to/$at" -ef "$from/$at" ]; then [ -z "${off:-}" ] || rm "$to/$at"; break; fi
+    if [ -L "$to/$at" ] || [ -e "$to/$at" ]; then
+      [ ! -d "$to/$at" ] || [ -z "$rest" ] || continue
+      [ "${off:-}" ] && break; echo "$f is in the way" >&2; exit 1
+    fi
+    [ "${off:-}" ] || ln -sr "$from/$at" "$to/$at"; break
+  done; done || exit 1
+P
+
+# A clone of this repo, with only the files the steps look at and one commit.
+for f in $(cat "$repo/stow-packages" "$repo/demo-packages") watari/greetd.toml watari/watari.desktop utakata/pkg keyd stow-packages demo-packages parts.toml .gitignore; do
+  mkdir -p "$d/$(dirname "$f")"; cp -R "$repo/$f" "$d/$(dirname "$f")/"
+done
+mkdir -p "$d/minato/pkg"; rm -rf "$d"/xmonad/.config/xmonad/{xmonad,xmonad-contrib,xmonad-extras,.stack-work}
+mkdir "$d/setup"; for f in setup.sh $(cd "$repo"; ls setup/*.sh); do
+  sed -E "s#(^|[^A-Za-z0-9_.\$}/])/(etc/|usr/local|usr/share/watari|usr/lib/modules|var/cache|sys/class/bluetooth)#\1$r/\2#g" "$repo/$f" >"$d/$f"
+done; chmod +x "$d/setup.sh"
+git -C "$d" init -q; git -C "$d" add -A; git -C "$d" commit -qm 1
+setup() { local ended=0; "$d/setup.sh" "$@" >"$t/log" 2>&1 || ended=$?; [ ! -e "$t/knows" ] || echo "$*" >>"$t/awake"; return $ended; }
+wait_for() { for _ in $(seq 200); do "$@" 2>/dev/null && return; sleep 0.05; done; return 1; }
+took() { echo y | "$d/setup.sh" remove >"$t/log" 2>&1; }
+tree_() { (cd "$1"; find . \( -type f -o -type l \) | LC_ALL=C sort | while read -r f; do echo "$f $(if [ -L "$f" ]; then readlink "$f"; else cksum <"$f"; fi)"; done); }
+
+# Somebody's machine as it was before: another greeter, a font and a pointer, and files beside where ours go.
+echo 'command = "agreety"' >"$r/etc/greetd/config.toml"; echo "'Cantarell 11'" >"$t/gtk-font-name"
+mkdir -p "$HOME"/.config/{btop,gtk-4.0} "$HOME/.local/share/fonts" "$r/usr/local/bin" "$r/usr/local/share/fonts"
+echo mine >"$HOME/.config/btop/notes"; echo mine >"$HOME/.local/share/fonts/mine.ttf"; echo mine >"$r/usr/local/bin/mine"
+: >"$t/has/git"
+echo "'Somebody'" >"$t/gtk-cursor-theme"
+tree_ "$HOME" >"$t/home-before"; tree_ "$r" >"$t/root-before"
+
+setup packages minato watari utakata dotfiles || fail "a first setup ended with $?"
+[ -e "$t/has/pipewire-jack" ] || fail "pacman asks which jack, and offers the wrong one first"
+! grep -E "^pacman -(S |U|R)" "$t/done" | grep -v -- --noconfirm || fail "pacman asks again after the yes to the step"
+fonts=$HOME/.local/share/fonts/ukiyo; mkdir -p "$fonts"/{nunito,bagelfatone,mochiypopone,mplusrounded1c}
+[ -L "$HOME/.config/fish" ] || [ -L "$HOME/.config/fish/config.fish" ] || fail "no links in the home"
+grep -q "Your mouse pointer, Somebody, stays" "$t/log" && [ "$(cat "$t/gtk-cursor-theme")" = "'Somebody'" ] && grep -qxF "cursor-theme 'Somebody'" "$HOME/.local/state/xw/gtk-before" || fail "somebody's pointer was changed, or the setup does not mention it"
+grep -qxF "font-name 'Cantarell 11'" "$HOME/.local/state/xw/gtk-before" && grep -q Nunito "$t/gtk-font-name" || fail "GTK's fonts were not kept, or not set"
+[ "$(cat "$t/gtk-font-antialiasing" "$t/gtk-font-hinting")" = "$(printf 'grayscale\nslight')" ] || fail "how letters are smoothed was not set"
+echo rgba >"$t/gtk-font-antialiasing"; setup dotfiles && [ "$(cat "$t/gtk-font-antialiasing")" = rgba ] || fail "a second time it overwrites how somebody wants letters smoothed"
+[ ! -e "$r/usr/local/share/fonts/watari" ] || fail "fonts for the login screen were installed without one"
+cmp -s "$d/watari/target/release/libveil.so" "$r/usr/local/lib/watari/veil.so" || fail "Watari's library for the veil is not installed"
+
+# The last line says what is still missing. xmonad itself is not built here.
+ends() { grep '^:: ' "$t/log" | tail -1; }
+[[ $(ends) == *"still to do: xmonad" ]] || fail "without xmonad it says: $(ends)"
+mkdir -p "$HOME/.local/bin"; play ../home/.local/bin/xmonad <<<'#!/bin/sh'
+setup watari || fail "watari ended with $?"; [[ $(ends) == *"run: watari run" ]] || fail "with everything installed it says: $(ends)"
+: >"$t/in-it"; setup watari || fail "watari ended with $?"; [[ $(ends) == *"Log out and in again"* ]] || fail "in a running desktop it says: $(ends)"; rm "$t/in-it"
+setup </dev/null || fail "without an answer it ended with $?"; [[ $(ends) == *"Nothing was done." ]] || fail "without an answer it says: $(ends)"
+
+# The login screen gets its fonts, and the keyboard's layout.
+echo a >"$fonts/nunito/Nunito%5Bwght%5D.ttf"; echo b >"$fonts/bagelfatone/BagelFatOne-Regular.ttf"; echo c >"$fonts/mochiypopone/MochiyPopOne-Regular.ttf"; echo d >"$fonts/mplusrounded1c/MPLUSRounded1c-Bold.ttf"
+umask 077; setup keys login || fail "keys and login ended with $?"; umask 022
+[[ $(ends) == *"Start the machine again: the login screen"* ]] || fail "with the login screen on it says: $(ends)"
+rm "$HOME/.local/bin/xmonad"
+grep -q 'watari keyboard run env XDG_STATE_HOME=/var/cache/island-login XCURSOR_PATH=/var/cache/island-login/icons:.* XCURSOR_THEME=default .*cage' "$r/etc/greetd/config.toml" || fail "the login screen does not get the keyboard's layout, or not our pointer"
+grep -q agreety "$r/etc/greetd/config.toml.before" || fail "the greeter from before was not kept"
+tr '\n' ' ' <"$t/log" | grep -q "What was in .*config.toml is kept in .*config.toml.before" || fail "it does not say where the greeter from before is"
+for f in nunito/Nunito%5Bwght%5D.ttf bagelfatone/BagelFatOne-Regular.ttf mochiypopone/MochiyPopOne-Regular.ttf mplusrounded1c/MPLUSRounded1c-Bold.ttf; do cmp -s "$fonts/$f" "$r/usr/local/share/fonts/watari/$f" || fail "the login screen does not have $f"; done
+[ -z "$(find "$r/usr" -type f ! -perm -444 -o -type d ! -perm -555)" ] || fail "not everybody can read $(find "$r/usr" -type f ! -perm -444 -o -type d ! -perm -555)"
+python=$(PATH=${PATH#*:} command -v python3)
+said=$("$python" - "$repo" <<'P'
+import json, sys
+themes = sys.argv[1] + "/quickshell/.config/quickshell/island/themes/"
+all = [json.load(open(themes + t["name"] + ".json"))["fonts"] for t in json.load(open(themes + "index.json"))["themes"]]
+print(*sorted({f[k] for f in all for k in ("text", "display", "figures", "clock")}), sep=", ")
+P
+)
+[ "$said" = "Bagel Fat One, Mochiy Pop One, Nunito, Rounded Mplus 1c" ] || fail "the themes use the fonts $said: login_fonts in setup/login.sh has to install those"
+echo "ok: the login screen gets the layout and its theme's fonts, and everybody can read what it needs"
+
+# Somebody changed greetd's settings.
+cp "$r/etc/greetd/config.toml" "$t/ours"; setup login || fail "a second login ended with $?"
+[ "$(ls "$r/etc/greetd" | wc -l)" = 2 ] || fail "it copied settings that nobody changed: $(ls "$r/etc/greetd")"
+echo "# mine" >>"$r/etc/greetd/config.toml"; setup login || fail "a third login ended with $?"
+grep -q "# mine" "$r"/etc/greetd/config.toml.yours-* && cmp -s "$t/ours" "$r/etc/greetd/config.toml" && grep -q agreety "$r/etc/greetd/config.toml.before" || fail "somebody's changes were lost"
+rm "$r"/etc/greetd/config.toml.yours-*
+# Automatic login stays on, and does not count as a change that needs a copy the next time.
+printf '[initial_session]\ncommand = "watari run minato"\nuser = "me"\n[terminal]\nvt = 7\n' >"$r/etc/greetd/config.toml"; setup login || fail "a login with automatic login ended with $?"
+{ cat "$t/ours"; printf '\n[initial_session]\ncommand = "watari run minato"\nuser = "me"\n'; } | cmp -s - "$r/etc/greetd/config.toml" || fail "automatic login was turned off: $(cat "$r/etc/greetd/config.toml")"
+rm "$r"/etc/greetd/config.toml.yours-*; setup login && [ "$(ls "$r/etc/greetd" | wc -l)" = 2 ] || fail "automatic login leaves a copy each time: $(ls "$r/etc/greetd")"
+cp "$t/ours" "$r/etc/greetd/config.toml"
+echo "ok: greetd's old settings are kept, and so are somebody's later changes to ours"
+
+# The step vmware after the login screen, before it, and with settings that somebody changed.
+lib="env LD_PRELOAD=$r/usr/local/lib/watari/vmware.so cage"
+setup vmware || fail "vmware after login ended with $?"; grep -q " $lib " "$r/etc/greetd/config.toml" || fail "the login screen does not get VMware's library, and stays black"
+cp "$r/etc/greetd/config.toml" "$t/with"; setup vmware login || fail "vmware and login ended with $?"
+cmp -s "$t/with" "$r/etc/greetd/config.toml" && [ "$(ls "$r/etc/greetd" | wc -l)" = 2 ] || fail "it does not recognise its own settings with the library in them"
+{ cat "$t/ours"; echo "# mine"; } >"$r/etc/greetd/config.toml"; cp "$r/etc/greetd/config.toml" "$t/mine"
+! setup vmware && grep -q LD_PRELOAD "$t/log" && cmp -s "$t/mine" "$r/etc/greetd/config.toml" || fail "it does not say what somebody's changed settings lack, or it overwrote them"
+cp "$t/with" "$r/etc/greetd/config.toml"
+echo "ok: VMware's library reaches the login screen in either order"
+
+# Not from inside the running desktop, and not without a yes.
+tree_ "$r" >"$t/full"
+: >"$t/in-it"; ! took || fail "it began although the desktop is running"; rm "$t/in-it"
+"$d/setup.sh" remove >"$t/log" 2>&1 </dev/null || fail "without an answer it ended with $?"
+tree_ "$r" | cmp -s - "$t/full" || fail "it removed something without a yes"
+echo "ok: remove does nothing in a running desktop, and nothing without a yes"
+
+# What Watari writes into a home, and a user's own files that look like it.
+mkdir -p "$HOME"/.local/share/{themes/{xw-1,xw-2,own}/gtk-3.0,icons/{xw-pointer-dark,xw-pointer-own}} "$HOME/.config/qt6ct/colors"
+for one in "$HOME"/.config/gtk-4.0/gtk.css "$HOME"/.local/share/themes/{xw-1,own}/gtk-3.0/gtk.css; do echo "/* Written by themes/build and Watari. */" >"$one"; done
+echo "/* mine */" | tee "$HOME/.local/share/themes/xw-2/gtk-3.0/gtk.css" >"$HOME/.local/share/themes/own/gtk-3.0/gtk.css"
+printf '[Icon Theme]\nName=xw dark\nComment=Written by Watari, from x\n' >"$HOME/.local/share/icons/xw-pointer-dark/index.theme"
+echo "[Icon Theme]" >"$HOME/.local/share/icons/xw-pointer-own/index.theme"
+ln -s xw-pointer-dark "$HOME/.local/share/icons/xw-pointer"; ln -s xw-pointer "$HOME/.local/share/icons/default"
+echo "; Written by Watari." >"$HOME/.config/qt6ct/colors/xw.conf"
+printf '[Appearance]\ncolor_scheme_path=%s\ncustom_palette=true\nicon_theme=x\nstandard_dialogs=default\nstyle=Fusion\n' "$HOME/.config/qt6ct/colors/xw.conf" >"$HOME/.config/qt6ct/qt6ct.conf"
+echo changed >>"$r/usr/local/share/applications/utakata.desktop"
+echo '{}' >"$r/var/cache/island-greeter/last.json"
+mkdir -p "$HOME"/.cache/{cliphist,xmonad-wayland,zig} "$HOME/.config/watari" "$HOME/.cargo/registry"; echo secret >"$HOME/.cache/cliphist/db"; echo '{}' >"$HOME/.local/state/weather.json"; printf '# mine: too wide for me\nniri\n' >"$HOME/.config/watari/without"
+# pacman is busy with something else: the next run finishes the job, and still has its records.
+: >"$t/locked"; ! took || fail "remove did not say that a package stayed"
+grep -q "go on with: .*/setup.sh remove" "$t/log" || fail "it does not say how to go on"
+rm "$t/locked"; took || fail "remove, a second time after it could not finish, ended with $?"
+grep -q "utakata.desktop was changed since, and stays" "$t/log" || fail "it does not name what stays"
+rm "$r/usr/local/share/applications/utakata.desktop"
+tree_ "$r" | diff "$t/root-before" - >"$t/diff" || { cat "$t/diff"; fail "the system is not as before"; }
+[ -z "$(find "$r" -path '*watari*' -o -name island-greeter)" ] || fail "folders are left: $(find "$r" -path '*watari*' -o -name island-greeter)"
+for f in .cache/cliphist/db .cache/xmonad-wayland .cache/zig .cargo/registry .config/watari .local/state/xw .local/state/weather.json; do [ -e "$HOME/$f" ] && grep -q "rm -r .*$HOME/$f\"" "$t/log" || fail "it does not say that ~/$f stays"; done
+! grep -q "\.stack" "$t/log" || fail "it names a folder that does not exist"
+rm "$HOME/.config/watari/without"
+for f in .config/gtk-4.0/gtk.css .local/share/themes/xw-1 .local/share/icons/xw-pointer-dark .config/qt6ct/qt6ct.conf .config/qt6ct/colors/xw.conf; do [ ! -e "$HOME/$f" ] || fail "~/$f is left"; done
+for f in .local/share/themes/{own,xw-2}/gtk-3.0/gtk.css .local/share/icons/xw-pointer-own/index.theme .local/share/fonts/mine.ttf .config/btop/notes; do [ -e "$HOME/$f" ] || fail "it deleted somebody's own ~/$f"; done
+[ -e "$fonts/nunito/Nunito%5Bwght%5D.ttf" ] && grep -q "ukiyo has files that are not ours" "$t/log" || fail "it took a font that is not from us for ours"
+[ -z "$(find "$HOME" -type l)" ] || fail "links are left: $(find "$HOME" -type l | head -3)"
+[ "$(cat "$t/gtk-font-name")" = "'Cantarell 11'" ] || fail "GTK's font is $(cat "$t/gtk-font-name")"
+[ "$(cat "$t/gtk-cursor-theme")" = "'Somebody'" ] || fail "GTK's pointer is $(cat "$t/gtk-cursor-theme")"
+[ -z "$(ls "$t/on")" ] && [ ! -e "$t/has/minato" ] && [ -e "$t/has/git" ] || fail "still on: $(ls "$t/on"), or the wrong packages"
+grep -q "pacman -Rsu .*niri" "$t/log" && ! grep "pacman -Rsu" "$t/log" | grep -qw git || fail "it does not say which packages came with it"
+mkdir -p "$HOME/.local/bin" "$d/xmonad/.config/xmonad/.stack-work/install/x/bin"; echo built >"$d/xmonad/.config/xmonad/.stack-work/install/x/bin/xmonad"
+cp "$d"/xmonad/.config/xmonad/.stack-work/install/x/bin/* "$HOME/.local/bin/"; echo "'Chosen later 12'" >"$t/gtk-font-name"
+took || fail "a second remove ended with $?"
+[ -z "$(ls "$HOME/.local/bin")" ] && [ "$(cat "$t/gtk-font-name")" = "'Chosen later 12'" ] || fail "left of the xmonad built here: $(ls "$HOME/.local/bin"), or GTK's font was restored a second time"
+tree_ "$r" | cmp -s - "$t/root-before" || fail "the second remove changed the system"
+echo "ok: remove takes away what the setup installed, leaves what somebody changed or had before, and can run twice"
+
+# The step xmonad, with the sources already here. "stack install" without a name installs xmonad's test programs too.
+x=$d/xmonad/.config/xmonad; mkdir -p "$d/patches" "$HOME/.local/bin"
+for one in "xmonad xmonad_commit" "xmonad-contrib contrib_commit" "xmonad-extras extras_commit"; do
+  cp "$repo/patches/${one% *}-river.patch" "$d/patches/"; mkdir -p "$x/${one% *}/.git"
+  echo "$(sed -n "s/^${one#* }=//p" "$d/setup.sh") $(sha256sum <"$d/patches/${one% *}-river.patch")" >"$x/${one% *}/.git/river-port"
+done
+play stack <<'P'
+#!/usr/bin/env bash
+[ "$1" != --numeric-version ] || { cat "$T/stack-is" 2>/dev/null || echo 3.11.1; exit; }
+tries stack; [ ! -e "$T/broken" ] || exit 1
+if [ "$1" = ghc ]; then while [ "$1" != -o ]; do shift; done; echo '#!/bin/sh' >"$2"; chmod +x "$2"; exit; fi
+[ "$1" != --local-bin-path ] || to=$2; case " $* " in *" install "*) ;; *) exit ;; esac
+[ ! -e "$T/no-install" ] || exit 1; mkdir -p "$to"
+case " $* " in *" xmonad:exe:xmonad "*) all=xmonad ;; *) all="xmonad river-prompt-spec river-submap-spec" ;; esac
+for one in $all; do printf '#!/bin/sh\n# river_window_manager_v1\ntries "xmonad $1"\n' >"$to/$one"; chmod +x "$to/$one"; done
+P
+! setup xmonad && grep -q 'Run the step "dotfiles" first' "$t/log" || fail "without our configuration it does not stop before the build"
+mkdir -p "$HOME/.config/xmonad"; ln -s "$x/xmonad.hs" "$HOME/.config/xmonad/"
+# Somebody has just used sudo in this terminal.
+sudo true
+setup xmonad || fail "xmonad ended with $?"
+[ "$(ls "$HOME/.local/bin")" = xmonad ] || fail "the step xmonad puts more than xmonad into ~/.local/bin: $(ls "$HOME/.local/bin")"
+# Arch's Stack, 3.1.1, cannot build with our compiler. Ours comes beside it, and builds; one that is new enough is left alone.
+printf '#!/bin/sh\n[ "$1" != --numeric-version ] || { echo 3.11.1; exit; }\necho "our stack" >>"$T/done"; exec "$T/bin/stack" "$@"\n' >"$t/net"
+sed -i -E "s/^(stack_sum_[a-z0-9_]+)=.*/\1=$(sha256sum <"$t/net" | cut -d' ' -f1)/" "$d/setup.sh"
+: >"$t/done"; echo 3.12.0 >"$t/stack-is"; setup packages xmonad && [ ! -e "$r/usr/local/bin/stack" ] && ! grep -q "curl\|our stack" "$t/done" || fail "a newer Stack is not left alone"
+echo 3.1.1 >"$t/stack-is"; ! setup xmonad && grep -q "There is no Stack of 3.11.1 or later" "$t/log" || fail "xmonad is built with a Stack that cannot"
+setup packages xmonad && cmp -s "$t/net" "$r/usr/local/bin/stack" && grep -q "our stack" "$t/done" || fail "beside Stack 3.1.1 there is not ours, or it does not build xmonad"
+grep "^curl" "$t/done" | grep -q "/v3.11.1/stack-3.11.1-linux-$(uname -m)-bin$" || fail "it does not download the build for this processor"
+: >"$t/done"; setup packages && ! grep -q curl "$t/done" || fail "it downloads Stack again"
+rm "$t/net"; KAZAHANA_INTO=$t/made setup packages xmonad && [ ! -e "$t/made$r/usr/local/bin/stack" ] || fail "an update takes along a Stack that is installed already"
+mv "$r/usr/local/bin/stack" "$t/net"; : >"$t/done"
+KAZAHANA_INTO=$t/made setup packages xmonad && cmp -s "$t/net" "$t/made$r/usr/local/bin/stack" && grep -q "our stack" "$t/done" && [ ! -e "$r/usr/local/bin/stack" ] || fail "an update of a machine with Stack 3.1.1 does not bring ours"
+# After it ours is a link into that version, and the next one has to have it too.
+mkdir -p "$r/usr/local/lib/kazahana/1/usr/local/bin"; cp "$t/net" "$r/usr/local/lib/kazahana/1/usr/local/bin/stack"; ln -s "$r/usr/local/lib/kazahana/1/usr/local/bin/stack" "$r/usr/local/bin/stack"
+rm -r "$t/net" "$t/made"; KAZAHANA_INTO=$t/made setup packages watari && [ -x "$t/made$r/usr/local/bin/stack" ] || fail "the update after that takes Stack away"
+rm -r "$t/made" "$r/usr/local/lib/kazahana" "$r/usr/local/bin/stack"
+# Somebody's own in the same place stays as it is.
+printf '#!/bin/sh\necho 2.9.1\n' >"$r/usr/local/bin/stack"; chmod +x "$r/usr/local/bin/stack"
+! setup packages && grep -q "Your own Stack in .* is 2.9.1" "$t/log" && [ "$("$r/usr/local/bin/stack")" = 2.9.1 ] || fail "somebody's own Stack is replaced, or not named"
+rm "$r/usr/local/bin/stack"; printf '#!/bin/sh\n[ "$1" != --numeric-version ] || { echo 3.11.1; exit; }\necho "our stack" >>"$T/done"; exec "$T/bin/stack" "$@"\n' >"$t/net"
+setup packages && [ -x "$r/usr/local/bin/stack" ] || fail "packages ended with $?"; rm "$t/net"
+echo "ok: a Stack that is too old stays, and ours comes beside it; one that is new enough is used"
+
+# Somebody's own xmonad, for X11.
+echo "my own" >"$HOME/.local/bin/xmonad"; : >"$t/broken"
+! setup xmonad && [ "$(cat "$HOME/.local/bin/xmonad")" = "my own" ] || fail "somebody's own xmonad was moved away though the build failed"
+rm "$t/broken"; : >"$t/no-install"
+! setup xmonad && [ "$(cat "$HOME/.local/bin/xmonad")" = "my own" ] || fail "cut off while ours is being installed, there is no xmonad at all"
+rm "$t/no-install"; setup xmonad && setup xmonad || fail "xmonad ended with $?"
+[ "$(cat "$HOME/.local/bin/xmonad.before")" = "my own" ] && [ "$(ls "$HOME/.local/bin" | wc -l)" = 2 ] || fail "somebody's own xmonad is lost"
+mkdir -p "$x/.stack-work/install/x/bin"; cp "$HOME/.local/bin/xmonad" "$x/.stack-work/install/x/bin/"
+took || fail "remove ended with $?"; [ "$(cat "$HOME/.local/bin/xmonad")" = "my own" ] || fail "somebody's own xmonad does not come back"
+[ ! -e "$r/usr/local/bin/stack" ] && [ -e "$t/bin/stack" ] || fail "remove leaves our Stack"; rm "$t/stack-is"
+rm -r "$x/.stack-work"; rm -f "$HOME/.config/xmonad/xmonad.hs"
+rm "$HOME/.local/bin/xmonad"; rm -r "${d:?}/patches" "${x:?}/xmonad" "${x:?}/xmonad-contrib" "${x:?}/xmonad-extras"
+echo "ok: of xmonad's programs only xmonad itself goes into the home"
+
+# What only the build of Minato needed stays for the next one, and "remove" names it.
+: >"$d/minato/pkg/PKGBUILD"; setup minato || fail "minato ended with $?"; took || fail "remove ended with $?"
+grep "pacman -Rsu" "$t/log" | grep -qw cmake || fail "remove does not name what only the build needed"
+rm -f "$d/minato/pkg/PKGBUILD" "$t"/has/{cmake,minato}
+echo "ok: remove names the packages that only a build needed"
+
+# Another login screen is in use.
+setup packages watari || fail "a setup after the removal ended with $?"; : >"$t/other-login"
+! setup login && grep -q "greetd could not be turned on" "$t/log" && ! grep -q "Another login" "$t/log" || fail "it mentions another login screen where there is none"
+mkdir -p "$r/etc/systemd/system"; ln -s /usr/lib/systemd/system/sddm.service "$r/etc/systemd/system/display-manager.service"
+setup login && grep -q "Another login screen is in use, sddm, and stays" "$t/log" && [ ! -e "$t/on/greetd" ] || fail "it does not say that another login screen stays"
+rm -r "$t/other-login" "$r/etc/systemd"; took || fail "remove ended with $?"
+
+# keyd and greetd were on before us: they stay on.
+: >"$t/on/keyd"; : >"$t/on/greetd"; : >"$t/runs-keyd"; setup packages watari keys login || fail "keys and login ended with $?"; : >"$t/done"
+took || fail "remove ended with $?"
+[ -e "$t/on/keyd" ] && [ -e "$t/on/greetd" ] && grep -q "restart keyd" "$t/done" && [ ! -e "$r/etc/keyd/default.conf" ] || fail "what was on before is off"
+echo "ok: what was on before stays on, with its own settings"
+
+# Somebody has their own keyd settings, adds our keys to them, and tells the setup so.
+setup packages || fail "packages ended with $?"; rm -f "$t/on/keyd" "$t/runs-keyd"
+printf '[ids]\n*\n[main]\na = b\n' | tee "$t/keys" >"$r/etc/keyd/default.conf"
+! setup keys || fail "it took somebody's own keys for ours"; cmp -s "$t/keys" "$r/etc/keyd/default.conf" && [ ! -e "$t/on/keyd" ] || fail "somebody's own keys were changed, or turned on"
+sed -n '/run it again:$/ { n; s/^  //p; }' "$t/log" >>"$r/etc/keyd/default.conf"; cp "$r/etc/keyd/default.conf" "$t/keys"
+setup keys || fail "the step keys fails even with both sets of keys in one file"
+cmp -s "$t/keys" "$r/etc/keyd/default.conf" && [ -e "$t/on/keyd" ] || fail "the merged keys were changed, or not turned on"
+took || fail "remove ended with $?"; cmp -s "$t/keys" "$r/etc/keyd/default.conf" && [ ! -e "$t/on/keyd" ] && grep -q "with our keys in it, and stays" "$t/log" || fail "remove changes the merged keys, or does not name them"
+rm -r "$r/etc/keyd"
+echo "ok: keys that somebody merged with ours are left as they are, and the step succeeds"
+
+# A step that was named fails: the others are still done, and the command to go on with names only what is left.
+rm -rf "$d"/{watari,utakata}/target; : >"$t/broken"; ! setup utakata keys || fail "it took a failed build for a good one"
+line=$(sed -n 's/.*go on with: //p' "$t/log"); [[ $line == *"/setup.sh utakata" ]] || fail "it does not say what is left: $line"
+[ -e "$t/on/keyd" ] || fail "a step that could still be done was not"
+! setup login watari && grep -q "Not begun because of that: Login screen" "$t/log" || fail "it does not say what could not begin"
+line=$(sed -n 's/.*go on with: //p' "$t/log"); [[ $line == *"/setup.sh login watari" ]] || fail "it does not name both steps that are left: $line"
+rm "$t/broken"; bash -c "$line" >"$t/log" 2>&1 </dev/null || fail "going on ended with $?"
+! setup ask || fail "it accepts a step that does not exist"
+echo "ok: after a failure the other steps are still done, and it names what is left"
+
+# The disk is full: the files that are there stay whole, above all those needed to log in.
+setup watari login || fail "watari and login ended with $?"; tree_ "$r" >"$t/full"; : >"$t/disk-full"
+for one in watari login keys; do ! setup $one || fail "on a full disk the step $one is taken for done"; done
+rm "$t/disk-full"; tree_ "$r" | diff "$t/full" - >"$t/diff" || { cat "$t/diff"; fail "a full disk left half a file"; }
+echo "ok: on a full disk the old files stay whole"
+
+# The power goes at every command that changes the system, while the login screen comes and while it goes. greetd was
+# on before: it starts theirs or ours, whole, at the next start, and the same command finishes what is left.
+sed '/^if ((\$#)); then/,$d' "$d/setup.sh" >"$d/lib"; island=$r/usr/share/watari/island greetd=$r/etc/greetd/config.toml
+alone_() { bash -c '. "$1"; trap - EXIT; "$2"' _ "$d/lib" "$1" >"$t/log" 2>&1; }
+stands() {
+  [ -e "$t/on/greetd" ] || return 0
+  cmp -s "$t/theirs" "$greetd" || { cmp -s "$t/starts-ours" "$greetd" && { diff -r "$t/island-old" "$island" || diff -r "$t/island-new" "$island"; }; } >/dev/null 2>&1
+}
+# cuts WHAT STEP: from the machine as it is now
+cuts() {
+  local n=0 left=0; rm -rf "$t/save"; mkdir "$t/save"; cp -a "$r" "$t/on" "$t/save/"
+  alone_ "$2" || fail "$1 ended with $?"; rm -rf "$t/full"; cp -a "$r" "$t/full"
+  while [ "$left" -le 0 ]; do
+    n=$((n + 1)); rm -rf "$r" "$t/on"; cp -a "$t/save/." "$t/"; echo $n >"$t/power"
+    alone_ "$2" || true; left=$(cat "$t/power"); rm "$t/power"
+    stands || fail "$1, cut off at command $n: nobody can log in"
+    alone_ "$2" || fail "$1, cut off at command $n and done again, ended with $?"
+    stands || fail "$1, cut off at command $n and done again: nobody can log in"
+    diff -r --no-dereference -x '*.yours-*' "$t/full" "$r" >"$t/diff" || { cat "$t/diff"; fail "$1, cut off at command $n and done again, is not what it is otherwise"; }
+  done
+}
+took || fail "remove ended with $?"; echo 'command = "agreety"' | tee "$greetd" >"$t/theirs"; rm -f "$greetd".*; : >"$t/on/greetd"
+find "$d/quickshell/.config/quickshell/island" -type f ! -name greeter.qml ! -name shell.qml -delete # two files do
+setup watari || fail "watari ended with $?"; cp -rL "$d/quickshell/.config/quickshell/island" "$t/island-old"
+rm -rf "$t/try"; cp -a "$r" "$t/try"; alone_ before_login || fail "login ended with $?"; cp "$greetd" "$t/starts-ours"; rm -rf "$r"; mv "$t/try" "$r"
+cp -r "$t/island-old" "$t/island-new"; cuts "the first login screen" before_login
+echo "// new" | tee -a "$d/quickshell/.config/quickshell/island/greeter.qml" >>"$t/island-new/greeter.qml"; cuts "a newer login screen" before_login
+rm -rf "$t/try"; cp -a "$r" "$t/try"; cuts "taking it away" undo_login
+[ -e "$t/on/greetd" ] && cmp -s "$t/theirs" "$greetd" || fail "their login screen does not come back"
+rm -rf "$r"; cp -a "$t/try" "$r"; echo "# mine" | tee -a "$t/starts-ours" >>"$greetd"; cuts "taking away one that somebody changed" undo_login
+rm -rf "$r"; mv "$t/try" "$r"; sed -i '$d' "$t/starts-ours"; rm "$greetd.before"; cuts "taking away one without older settings" undo_login
+[ ! -e "$t/on/greetd" ] || fail "greetd starts, but has no settings"
+git -C "$d" checkout -q .; rm -rf "$d/lib" "$t"/{save,full,island-old,island-new,starts-ours,theirs}; echo 'command = "agreety"' >"$greetd"; setup watari login || fail "watari and login ended with $?"
+echo "ok: cut off at any command, the login screen is the old one or the new one, and the same command finishes it"
+
+# Fonts that were not downloaded, and somebody's own CARGO_TARGET_DIR.
+mkdir -p "$t/fonts/fonts/ukiyo"/{nunito,bagelfatone,mochiypopone,mplusrounded1c}
+XDG_DATA_HOME=$t/fonts setup login || fail "missing fonts stop the step login"
+rm -rf "$d/watari/target"; CARGO_TARGET_DIR=$t/elsewhere setup watari || fail "with a CARGO_TARGET_DIR watari is not found"
+# Bluetooth that somebody has masked.
+mkdir -p "$r/sys/class/bluetooth/hci0"; : >"$t/masked-bluetooth"
+setup packages && grep -q "Bluetooth stays off" "$t/log" || fail "masked Bluetooth stops the setup"
+rm -r "$r/sys" "$t/masked-bluetooth"
+echo "ok: neither missing fonts, another CARGO_TARGET_DIR nor masked Bluetooth stops it"
+
+# Somebody's own Hyprland config, and their own keyd settings for every keyboard.
+mkdir -p "$t/theirs/.config/hypr" "$r/etc/keyd"; echo mine >"$t/theirs/.config/hypr/hyprland.conf"
+! HOME=$t/theirs setup dotfiles && grep -q "in the way of: hypr$" "$t/log" && [ "$(ls "$t/theirs/.config/hypr")" = hyprland.conf ] || fail "somebody's hyprland.conf stops working without a word"
+printf '[ids]\n*\n[main]\na = b\n' >"$r/etc/keyd/mine.conf"
+rm -f "$r/etc/keyd/default.conf"; ! setup keys && [ ! -e "$r/etc/keyd/default.conf" ] && grep -q "keyd/mine.conf is yours" "$t/log" || fail "it installed our keys beside somebody's own for every keyboard"
+printf '[ids]\n0001:0002\n[main]\n*\n' >"$r/etc/keyd/mine.conf"; setup keys || fail "somebody's keys for one keyboard keep ours from being installed"
+rm "$r/etc/keyd/mine.conf"
+echo "ok: somebody's own Hyprland config and keys go on working"
+
+# Fetched alone, without the folder it belongs to, it still says what it can do, and what it lacks.
+mkdir "$t/alone"; cp "$repo/setup.sh" "$t/alone/"; "$t/alone/setup.sh" help >"$t/log" 2>&1 && grep -q "^packages " "$t/log" || fail "alone it does not say what it can do"
+! "$t/alone/setup.sh" watari >"$t/log" 2>&1 && grep -q "This file alone is not enough" "$t/log" && [ "$(wc -l <"$t/log")" = 2 ] || fail "alone it does not say what it lacks"
+echo "ok: setup.sh alone says that it needs its folder"
+
+# GTK's old settings are saved completely, or again the next time.
+sed '/^if ((\$#)); then/,$d' "$repo/setup.sh" >"$t/lib"; cp -R "$repo/setup" "$t/"; mkdir -p "$t/cut"
+cut_() { HOME=$t/cut bash -c '. "$1"; trap - EXIT; gsettings() { [ "$3" != "$2" ] || kill -9 $$; echo "had $3"; }; eval "$2"; gtk_before' _ "$t/lib" "$1" >/dev/null 2>&1; }
+! cut_ 'gsettings() { [ "$3" != gtk-theme ] || kill -9 $$; echo "had $3"; }' || fail "saving GTK's settings was not interrupted, so this proves nothing"
+cut_ : && [ "$(wc -l <"$t/cut/.local/state/xw/gtk-before")" -eq 10 ] || fail "after an interruption GTK's old settings are not all saved"
+echo "ok: GTK's old settings are saved completely"
+
+# greetd was on before us, and somebody changed our settings: after remove they can still log in.
+printf 'command = "agreety"\n' >"$r/etc/greetd/config.toml"; rm -f "$r"/etc/greetd/config.toml.*; took || fail "remove ended with $?"
+printf 'command = "agreety"\n' >"$r/etc/greetd/config.toml"; : >"$t/on/greetd"; setup packages watari login || fail "login ended with $?"; echo "# mine" >>"$r/etc/greetd/config.toml"
+printf 'me:x:1:1::/home/me:/usr/bin/fish\n' >"$r/etc/passwd"; : >"$t/runs-NetworkManager"; echo mine >>"$d/fish/.config/fish/config.fish"
+took || fail "remove ended with $?"
+grep -q agreety "$r/etc/greetd/config.toml" && grep -q "# mine" "$r"/etc/greetd/config.toml.yours-* || fail "greetd is still on, but starts a login screen that is gone"
+grep -q "fish/config.fish" "$t/log" || fail "it does not name the file of ours that somebody changed"
+rm -f "$r"/etc/greetd/config.toml.yours-* "$t"/has/*; setup packages || fail "packages ended with $?"; took || fail "remove ended with $?"
+! grep "pacman -Rsu" "$t/log" | grep -qwE "fish|networkmanager" && grep "pacman -Rsu" "$t/log" | grep -qw niri || fail "it suggests removing somebody's login shell or network"
+git -C "$d" checkout -q .; rm -f "$t/runs-NetworkManager" "$r/etc/passwd" "$t/on/greetd"
+echo "ok: after remove one can still log in, and files that somebody changed are named"
+
+# A program that a step needs is missing: the setup says so before the step begins. It is only hidden from
+# "command -v", as this machine may have it.
+cat >"$t/without" <<'P'
+command() { [ "$1 $2" != "-v $WITHOUT" ] && builtin command "$@"; }
+P
+without() { WITHOUT=$1 BASH_ENV=$t/without setup "${@:2}"; }
+tree_ "$r" >"$t/full"
+for one in "cargo watari" "cargo utakata" "cargo minato" "gcc vmware" "git xmonad" "bsdtar fonts" "stow dotfiles"; do
+  # shellcheck disable=SC2086
+  ! without $one && grep -q "^${one% *} is not installed. Run the step \"packages\" first" "$t/log" || fail "without ${one% *} the step ${one#* } does not say so"
+done
+! without stack xmonad && grep -q "^There is no Stack of .* or later. Run the step \"packages\" first" "$t/log" || fail "without stack the step xmonad does not say so"
+! without sudo && grep -q "sudo is not installed" "$t/log" && ! grep -q "asking\|::" "$t/log" || fail "without sudo it does not say so before it begins"
+without sudo dotfiles || fail "without sudo a step that does not need it fails"
+tree_ "$r" | cmp -s - "$t/full" || fail "a step that could not run changed something"
+echo "ok: missing programs are named before a step begins"
+
+# Without the right to use sudo the step stops before the build, not after it. And the command to go on with can be
+# pasted even if the folder has a space in its name.
+cat >"$t/no-sudo" <<'P'
+sudo() { echo "me is not in the sudoers file." >&2; return 1; }
+P
+rm -rf "$d"/{watari,utakata}/target
+for one in watari utakata minato; do
+  : >"$t/done"; ! BASH_ENV=$t/no-sudo setup $one && grep -q "Nothing was built" "$t/log" && [ ! -e "$d/$one/target" ] && ! grep -q makepkg "$t/done" || fail "$one is built for somebody who cannot install it"
+done
+cp -R "$d" "$t/a folder's"; ! "$t/a folder's/setup.sh" login vmware >"$t/log" 2>&1 </dev/null || fail "it took the step login for done without watari"
+line=$(sed -n 's/.*go on with: //p' "$t/log"); bash -c "$line" >"$t/log" 2>&1 </dev/null || :
+grep -q 'Run the step "watari" first' "$t/log" || fail "with a space in the folder's name this command does not work: $line"
+rm -r "$t/a folder's"
+echo "ok: without the right to use sudo nothing is built, and the command to go on with can be pasted"
+
+# Two at once: the second does nothing. A process that the first leaves running does not block a third.
+play gcc <<'P'
+#!/usr/bin/env bash
+: >"$T/first"; while [ -e "$T/first" ]; do sleep 0.05; done; sleep 60 >/dev/null 2>&1 & echo $! >"$T/left"
+while [ "$1" != -o ]; do shift; done; echo library >"$2"
+P
+setup vmware & first=$!
+for _ in $(seq 200); do [ -e "$t/first" ] && break; sleep 0.05; done; [ -e "$t/first" ] || fail "the first setup did not begin"
+! "$d/setup.sh" watari >"$t/second" 2>&1 && grep -q "runs already" "$t/second" && [ ! -e "$d/watari/target" ] || fail "a second setup runs beside the first: $(cat "$t/second")"
+rm "$t/first"; wait $first || fail "the first of two ended with $?"
+setup watari || fail "after the first of two a third one cannot run: it ended with $?"
+kill "$(cat "$t/left")" 2>/dev/null || :
+echo "ok: while one setup runs, a second does nothing"
+
+# pacman itself does not work: the setup must not take that for "everything is installed".
+: >"$t/no-list"; ! setup packages && grep -q "could not say what is installed" "$t/log" && ! grep -q "All packages are installed already" "$t/log" || fail "it took a broken pacman for one that has everything installed"
+rm "$t/no-list"
+echo "ok: if pacman itself fails, the setup says so and stops"
+
+# The download of a font is retried.
+: >"$t/done"; ! setup fonts && grep -q "Could not download" "$t/log" || fail "without a network the step fonts is taken for done"
+grep -q "^curl .*--retry" "$t/done" || fail "a failed font download is not retried"
+
+# Rex: wherever its installer fails, nothing of it stays behind.
+mkdir "$t/tmp"; rex() { echo y | TMPDIR=$t/tmp setup rex; }
+! rex && grep -q "could not be fetched" "$t/log" || fail "without a network the step rex is taken for done"
+echo true >"$t/net"; ! rex && grep -q "no rex is found" "$t/log" || fail "it does not say that the installer brought no rex"
+grep -q "Nobody here" "$t/log" || fail "it does not say that Rex's installer has no checksum"
+cat >"$t/net" <<'P'
+tries "installer of Rex"
+printf '#!/bin/sh\ntries "rex $*"\necho "rex $*" >>"$T/done"\n' >"$HOME/.local/bin/rex"; chmod +x "$HOME/.local/bin/rex"
+P
+sudo true; rex && grep -qx "rex server install" "$t/done" || fail "a rex in ~/.local/bin is not found"
+[ -z "$(ls "$t/tmp")" ] || fail "Rex's installer stays in /tmp"
+rm "$HOME/.local/bin/rex" "$t/net"
+echo "ok: Rex is installed by its makers' installer, and a failure is named"
+
+# A server sends something else, as Quickshell's once did: the setup says so and keeps nothing of it.
+echo other >"$t/net"; ! setup fonts && grep -q "The checksum of https://raw.githubusercontent.com/google/fonts/" "$t/log" && ! find "$fonts" -name '.part*' | grep -q . || fail "a font with a wrong checksum is kept, or not named"
+rm "$t/net"; ! setup fonts && ! find "$fonts" -name '.part*' | grep -q . || fail "without a network half a font is left"
+parts() { bash -c '. "$1"; trap - EXIT; say() { :; }; eval "$2"' _ "$t/lib" "$1" >"$t/log" 2>&1; }
+zigs=$HOME/.cache/xmonad-wayland; rm -rf "$zigs"
+! parts arm_zig && grep -q "Could not download https://ziglang.org" "$t/log" && [ -z "$(ls "$zigs")" ] || fail "without a network something is left of Zig: $(ls "$zigs")"
+echo "no archive" >"$t/net"; ! parts "zig_sum=$(sha256sum <"$t/net" | cut -d' ' -f1); arm_zig" && [ -z "$(ls "$zigs")" ] || fail "a Zig that cannot be unpacked is left behind"
+rm "$t/net"; echo 3.1.1 >"$t/stack-is"; ! TMPDIR=$t/tmp parts our_stack && [ -z "$(ls "$t/tmp")" ] || fail "without a network something is left of Stack"
+rm "$t/stack-is"
+! parts "source_at file://$t/nowhere v1 '$t/tmp/x'" && grep -q "nowhere did not give v1" "$t/log" || fail "a source that is gone is not named"
+rm -rf "$t/tmp/x"
+mkdir -p "$t/.setup/log"; echo "error: failed retrieving file 'cmake-4.2.1-1-x86_64.pkg.tar.zst' from a.mirror : The requested URL returned error: 404" >"$t/.setup/log/quickshell.log"
+parts "why quickshell" && grep -qx "  sudo pacman -Syu" "$t/log" && ! grep -q "try again later" "$t/log" || fail "with an old package list it says: $(cat "$t/log")"
+echo "ok: a server that is gone or sends something else is named, and nothing half done stays"
+
+# On ARM the setup builds Ghostty itself, and only if its Zig is the one Ghostty needs.
+play uname <<'P'
+#!/usr/bin/env bash
+if [ "$1" = -m ]; then echo aarch64; else exec "$(PATH=${PATH#*:} command -v uname)" "$@"; fi
+P
+zig=$HOME/.cache/xmonad-wayland/zig-$(sed -n 's/^zig_version=//p' "$d/setup.sh"); mkdir -p "$zig"; play "../${zig#"$t/"}/zig" <<<'#!/bin/sh'
+git init -q "$t/recipe"; : >"$t/recipe/PKGBUILD"; git -C "$t/recipe" add PKGBUILD; git -C "$t/recipe" commit -qm 1; git -C "$t/recipe" tag 1.2-1
+sed -i "s/^ghostty_commit=.*/ghostty_commit=$(git -C "$t/recipe" rev-parse HEAD)/" "$d/setup.sh"
+ghostty() { echo "$1" >"$t/zig"; : >"$t/done"; GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=url.file://$t/recipe.insteadOf GIT_CONFIG_VALUE_0=https://gitlab.archlinux.org/archlinux/packaging/packages/ghostty.git without ghostty packages; }
+for one in 0.18.0 0.17.9 0.16.2; do ! ghostty $one && grep -q "built with Zig $one," "$t/log" && ! grep -qx built "$t/done" || fail "Ghostty would be built although it needs Zig $one"; done
+for one in 0.17.0 0.17.1 ""; do ghostty "$one" && grep -q "pacman -U" "$t/done" || fail "Ghostty is not built although it needs Zig \"$one\", which fits"; done
+rm -r "$zig" "$t/bin/uname"
+echo "ok: on ARM, Ghostty is only built with a Zig that fits it"
+
+# Quickshell is rebuilt. If nobody was there to give the password after the build, the package is kept, and named.
+play qs <<<'#!/bin/sh
+tries qs
+[ -e "$T/fits" ] || echo "  Qt: 6.12.1 (built against 6.12.0)"'
+: >"$t/has/quickshell"; quickshell() { : >"$t/done"; GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=url.file://$t/recipe.insteadOf GIT_CONFIG_VALUE_0=https://gitlab.archlinux.org/archlinux/packaging/packages/quickshell.git \
+  GIT_CONFIG_KEY_1=url.file://$t/author.insteadOf GIT_CONFIG_VALUE_1=https://git.outfoxxed.me/quickshell/quickshell.git setup quickshell; }
+: >"$t/nobody"; ! quickshell || fail "it does not say that Quickshell was not installed"
+made=$(sed -n 's/^  sudo pacman -U "\(.*\)"$/\1/p' "$t/log")
+[ -f "$made" ] || fail "the built package is thrown away, or not named"; rm -r "${made%/*}"
+mv "$t/nobody" "$t/broken"; ! quickshell && ! grep -q "pacman -U" "$t/log" || fail "it names a package that was not built"
+[ ! -e "$(cat "$t/built-in")" ] || fail "a build that failed stays in /var/tmp"
+rm "$t/broken"; ! quickshell && grep -q "still says it was made for" "$t/log" || fail "it accepts a Quickshell that still does not fit"
+[ "$(cat "$t/recipe-end")" = 'options+=(!debug)' ] || fail "makepkg also makes a debug package, which \"remove\" does not know of"
+grep -q "pacman -S .*--asdeps .*cmake" "$t/done" && [ ! -e "$t/has/cmake" ] && [ ! -e "$t/has/it-itself" ] || fail "its build dependencies are not installed, or are not removed again"
+# If they are left over, they wait for a step that needs the password anyway. One that is gone already does not keep the others.
+printf 'cmake\ngone\n' >"$d/.setup/brought"; : >"$t/has/cmake"; mkdir "$t/quiet"
+HOME=$t/quiet BASH_ENV=$t/no-sudo setup dotfiles && [ -e "$t/has/cmake" ] || fail "dotfiles asks for the password because of what an earlier build left"
+setup utakata && [ ! -e "$t/has/cmake" ] && [ ! -e "$d/.setup/brought" ] || fail "what a build left over is not removed by the next step"
+! grep -q "author's git" "$d/.setup/log/quickshell.log" || fail "a source with the right checksum is fetched a second time"
+# Other programs use /var/tmp too, so mktemp writes down which folders the setup itself makes there.
+play mktemp <<'P'
+#!/usr/bin/env bash
+new=$(PATH=${PATH#*:} command mktemp "$@") && echo "$new" >>"$T/temp" && echo "$new"
+P
+no_folder() { grep -q "^/var/tmp/" "$t/temp" || fail "the setup makes no folder in /var/tmp, so this check proves nothing"; while read -r one; do [ ! -e "$one" ] || return 1; done <"$t/temp"; }
+: >"$t/temp"; mv "$t/recipe" "$t/away"; ! quickshell && no_folder || fail "a recipe that could not be fetched leaves a folder in /var/tmp"; mv "$t/away" "$t/recipe"
+# The author's server packs the source differently, so Arch's checksum does not fit. An archive made from the author's
+# git does fit.
+git init -q "$t/author"; echo "int main;" >"$t/author/main.cpp"; git -C "$t/author" add main.cpp; git -C "$t/author" commit -qm 1
+: >"$t/repacked"; : >"$t/temp"; ! quickshell && ! grep -qx built "$t/done" || fail "it is built although there is no source for it"
+no_folder || fail "a source that could not be fetched leaves a folder in /var/tmp"
+git -C "$t/author" tag v1.2; quickshell || :
+grep -qx quickshell/main.cpp "$t/source" || fail "the source from the author's git is not put where makepkg looks"; rm "$t/repacked"
+: >"$t/fits"; quickshell && ! grep -q makepkg "$t/done" || fail "a Quickshell that fits is built again"
+rm "$t/bin/mktemp"
+echo "ok: a Quickshell that was built but not installed is kept, comes without a debug package, and is built from the source that fits Arch's checksum"
+
+# In the step packages it comes last. If the build fails but Arch's own Quickshell starts, the setup goes on.
+rm "$t/fits"; : >"$t/broken"; : >"$t/has/quickshell"
+play qs <<<'#!/bin/sh
+tries "qs $1"
+case $* in *--version*) [ -e "$T/fits" ] || echo "  Qt: 6.12.1 (built against 6.12.0)" ;; *) [ ! -e "$T/starts" ] || echo "it starts" ;; esac'
+: >"$t/starts"; mkdir -p "$r/sys/class/bluetooth/hci0"; rm -f "$t/on/bluetooth"
+setup packages || fail "a failed build of Quickshell stops the setup although Arch's own starts: $?"
+[ -e "$t/on/bluetooth" ] && grep -q "the setup goes on with it" "$t/log" && tail -1 "$t/log" | grep -q "Build it when you can: .*/setup.sh quickshell$" || fail "it does not say that Arch's own is used, or what is left to do: $(tail -3 "$t/log")"
+rm "$t/starts"; ! setup packages && grep -q "does not start with the Qt" "$t/log" || fail "it accepts a Quickshell that does not start"
+rm -r "$r/sys" "$t/broken"
+echo "ok: if Quickshell cannot be built but Arch's own starts, the setup goes on and says what is left to do"
+
+# An installed JACK stays: pipewire-jack would replace it.
+: >"$t/fits"; rm -f "$t"/has/*; : >"$t/has/jack"; setup packages || fail "packages ended with $?"; [ ! -e "$t/has/pipewire-jack" ] && ! grep "^pacman -Syu" "$t/done" | tail -1 | grep -q pipewire-jack || fail "it installs pipewire-jack although another JACK is installed"
+rm "$t/has/jack"; : >"$t/has/archlinux-keyring"; rm "$t/has/niri"; : >"$t/done"; setup packages || fail "packages ended with $?"
+grep -m1 "^pacman -S" "$t/done" | grep -q -- "-Sy --needed --noconfirm archlinux-keyring$" || fail "Arch's new keys are not installed first, so on a machine without recent updates pacman asks about each"
+echo "ok: an installed JACK stays, and Arch's new keys come first"
+
+# The password: asked for once and renewed until the setup ends, however it ends. No build can use it.
+: >"$t/slow"; reminds() { kill -0 "$(cat "$t/reminder")"; }; silent() { ! reminds; }; stopped() { ! kill -0 "$1"; }
+# What is left of the setup's processes. It reads /proc directly, as it has to be quick: a leftover "sleep 50" must not
+# end by itself before the check has looked often enough.
+left_() { cat /proc/[0-9]*/stat 2>/dev/null | sed -E 's/^([0-9]+) \(.*\) /\1 /' | awk -v of="$first" '$5 == of { print $1 }' | while read -r one; do tr '\0' ' ' <"/proc/$one/cmdline"; done; }
+nobody() { [ -z "$(left_)" ]; }; parent() { awk '{ print $4 }' "/proc/$1/stat"; }
+for how in end TERM INT KILL ALL; do
+  rm -f "$t"/{builds,reminder,session}
+  "$python" -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.setsid(); os.execv(sys.argv[1], sys.argv[1:])' "$d/setup.sh" watari >"$t/log" 2>&1 & first=$!
+  wait_for test -s "$t/builds" && wait_for reminds || fail "nothing is built, or nothing renews the password: $how"
+  read -r build one <"$t/builds"
+  [ "$(cat "$t/session")" = "$build" ] || fail "the build runs in our own session, where sudo knows the password"
+  case $how in
+    end) kill "$one"; wait $first || fail "watari ended with $?" ;;
+    KILL) kill -9 "$(parent "$build")" ;;
+    ALL) kill -9 "$(parent "$(parent "$build")")" ;;
+    *) kill -"$how" -- "-$first"; wait $first 2>/dev/null || : ;;
+  esac
+  wait_for silent || fail "the password is still renewed after $how"
+  wait_for stopped "$build" || fail "the build goes on after $how"
+  case $how in TERM|INT) wait_for stopped "$one" || fail "a program of the build goes on after $how"; wait_for grep -q "go on with: .*watari" "$t/log" || fail "after $how it does not say how to go on" ;; esac
+  kill "$one" 2>/dev/null || :; wait $first 2>/dev/null || :
+  wait_for nobody || fail "after $how this is left of the setup: $(left_)"
+done
+rm "$t/slow"; : >"$t/broken"; ! setup watari && wait_for silent || fail "the password is still renewed after a step that failed"; rm "$t/broken"
+# The setup ends with "sudo -k", and no program that was downloaded or built above could use the password.
+: >"$t/done"; setup watari utakata || fail "watari and utakata ended with $?"; [ "$(tail -n 1 "$t/done")" = "sudo -k" ] || fail "sudo still knows the password when the setup has ended"
+[ ! -e "$t/awake" ] || fail "sudo still knows the password after: $(sort -u "$t/awake")"
+for one in "makepkg --"{printsrcinfo,packagelist,verifysource,nobuild} "makepkg builds" cargo stack "utakata finish" "xmonad --recompile" "watari help" "installer of Rex" "rex server install" qs "qs --version" "qs -p"; do grep -qxF -- "$one" "$t/tried" || fail "\"$one\" was never run, so it is not known whether it can use the password"; done
+[ ! -e "$t/reached" ] || fail "these could have used sudo without a password: $(sort -u "$t/reached" | tr '\n' ',')"
+echo "ok: the password is valid for one run only, no process is left behind, and no downloaded or built program can use it"
+
+# A home full of somebody's own settings for the same programs, and an empty one: after "remove" each is as it was, byte
+# for byte, empty folders too, and nothing of ours is left.
+all_of() { (cd "$1"; find . \( -type d -printf '%p %m\n' \) -o \( -type l -printf '%p %l\n' \) -o -printf '%p %m %T@ ' -exec cksum {} \; | LC_ALL=C sort); }
+their=$t/their-home; rm -f "$t"/has/pulseaudio; rm -rf "$d"/{watari,utakata}/target
+theirs() {
+  rm -rf "$their" "$t/theirs-gtk"; mkdir -p "$their"; [ "$1" != empty ] || return 0
+  mkdir -p "$their"/.config/{fish/{functions,conf.d},nvim/lua,gtk-3.0,gtk-4.0,niri,hypr,quickshell/bar,ghostty,xdg-desktop-portal} "$their"/.local/{bin,share/{icons,themes/mine/gtk-3.0},state} "$their/.config/qt6ct"
+  echo "set -g mine 1" >"$their/.config/fish/config.fish"; echo "function mine; end" >"$their/.config/fish/conf.d/mine.fish"; echo "-- mine" >"$their/.config/nvim/init.lua"; echo "return {}" >"$their/.config/nvim/lua/mine.lua"
+  echo "[Settings]" | tee "$their/.config/gtk-3.0/settings.ini" >"$their/.config/gtk-4.0/settings.ini"; echo "/* mine */" | tee "$their/.config/gtk-4.0/gtk.css" >"$their/.local/share/themes/mine/gtk-3.0/gtk.css"
+  echo "// mine" | tee "$their/.config/niri/config.kdl" >"$their/.config/quickshell/shell.qml"; echo "# mine" | tee "$their/.config/hypr/hyprland.conf" "$their/.config/starship.toml" >"$their/.config/ghostty/config"
+  echo "// bar" >"$their/.config/quickshell/bar/Bar.qml"; echo "ä ö" >"$their/.config/a name with spaces"; ln -s ../quickshell/shell.qml "$their/.config/niri/link"; ln -s nowhere "$their/.local/bin/link"
+  echo "[Appearance]" >"$their/.config/qt6ct/qt6ct.conf"; chmod 600 "$their/.config/fish/config.fish"; chmod 700 "$their/.config/hypr"
+}
+for one in full empty; do
+  theirs $one; all_of "$their" >"$t/was"
+  for turn in 1 2; do
+    if [ $one = full ]; then ! HOME=$their setup dotfiles && grep -q "Files of your own are in the way of: .*fish" "$t/log" || fail "somebody's own settings in the way are not named"
+    else HOME=$their setup dotfiles || fail "dotfiles in an empty home ended with $?"; fi
+    find "$their/.config" -type l -exec readlink -f {} + | grep -q "^$d/" || fail "nothing was linked, so there is nothing to remove"
+    # What Watari writes while the desktop runs.
+    mkdir -p "$their"/.local/share/{themes/xw-1/gtk-3.0,icons/xw-pointer-dark} "$their"/.config/{gtk-4.0,qt6ct/colors}
+    echo "/* Written by themes/build and Watari. */" >"$their/.local/share/themes/xw-1/gtk-3.0/gtk.css"; printf '[Icon Theme]\nComment=Written by Watari, from x\n' >"$their/.local/share/icons/xw-pointer-dark/index.theme"
+    echo "; Written by Watari." >"$their/.config/qt6ct/colors/xw.conf"
+    mkdir -p "$their"/.config/{xkb/{rules,symbols,types},minato} "$their/.local/share/xmonad"
+    echo "// Written by Watari (watari/src/hyper.rs)." | tee "$their"/.config/xkb/{rules,symbols,types}/kazahana >/dev/null
+    echo "# Written by Watari (watari/src/hyper.rs). Your own settings go into the file input beside it." >"$their/.config/minato/hyper"
+    echo "$ build" >"$their/.local/share/xmonad/xmonad.errors"
+    echo y | HOME=$their "$d/setup.sh" remove >"$t/log" 2>&1 || fail "remove in a home that is $one ended with $?"
+    [ $one = full ] || [ -z "$(find "$their" -mindepth 1 -type d -empty)" ] || fail "remove leaves empty folders: $(find "$their" -mindepth 1 -type d -empty)"
+    # The command it gives for deleting what the desktop remembered.
+    line=$(sed -n '/^What the desktop remembered/ { n; p; }' "$t/log"); [ -z "$line" ] || bash -c "$line"
+    [ $one = full ] || rmdir "$their/.local/state" "$their/.local/share" "$their/.local"
+    all_of "$their" | diff "$t/was" - >"$t/diff" || { cat "$t/diff"; fail "somebody's home is not as it was ($one, round $turn)"; }
+  done
+done
+echo "ok: after remove a home full of somebody's own settings is the same, byte for byte, and an empty one is empty again"
+
+# ---- ./setup.sh without a step: every question first, then it works alone.
+whole=$t/whole-home; answers() { printf '%s\n' "$@"; }
+all_() { HOME=$whole setup "$@"; }
+rm -rf "${d:?}/.setup" "${d:?}/watari/target" "${d:?}/utakata/target" "${t:?}/on" "${r:?}/etc/keyd" "${r:?}/etc/greetd"; mkdir -p "$whole" "$t/on" "$r/etc/greetd"
+for one in niri hyprland cliphist keyd minato greetd cage slurp; do rm -f "${t:?}/has/$one"; done
+echo 'command = "agreety"' >"$r/etc/greetd/config.toml"
+play stack <<'P'
+#!/usr/bin/env bash
+[ "$1" != --numeric-version ] || { echo 3.11.1; exit; }
+[ ! -e "$T/no-stack" ] || { echo "Connection refused"; exit 1; }
+[ "$1" != --local-bin-path ] || to=$2
+case " $* " in *" install "*) mkdir -p "$to"; printf '#!/bin/sh\n# river_window_manager_v1\n' >"$to/xmonad"; chmod +x "$to/xmonad"; mkdir -p .stack-work/install/x/bin; cp "$to/xmonad" .stack-work/install/x/bin/; echo "# linked anew" >>.stack-work/install/x/bin/xmonad ;; esac
+P
+mkdir -p "$d/patches"; for one in "xmonad xmonad_commit" "xmonad-contrib contrib_commit" "xmonad-extras extras_commit"; do
+  cp "$repo/patches/${one% *}-river.patch" "$d/patches/"; mkdir -p "$x/${one% *}/.git"
+  echo "$(sed -n "s/^${one#* }=//p" "$d/setup.sh") $(sha256sum <"$d/patches/${one% *}-river.patch")" >"$x/${one% *}/.git/river-port"
+done
+# The fonts are there already, and the checksums in this copy of setup/fonts.sh are theirs.
+got=$whole/.local/share/fonts/ukiyo; cp "$d/setup/fonts.sh" "$t/fonts.sh"
+while read -r file _; do mkdir -p "$(dirname "$got/$file")"; echo font >"$got/$file"; done < <(sed -n '/^display_fonts=(/,/^)/ s/^\t"\(.*\)"$/\1/p' "$d/setup/fonts.sh")
+sed -i -E "/^display_fonts=\(/,/^\)/ s/ [0-9a-f]{64}/ $(echo font | sha256sum | cut -d' ' -f1)/" "$d/setup/fonts.sh"
+play fc-list <<<'#!/bin/sh
+echo "Fraunces Mochiy Pop One Rounded Mplus 1c LINE Seed JP Google Sans Flex Nunito Bagel Fat One Recursive Maple Mono Rec Mono Casual Monaspace Radon Var"'
+number() { sed -n "s/^ *\([0-9]*\) \[.\] $1 .*/\1/p" "$t/log" | head -1; }
+
+all_ </dev/null; [[ $(ends) == *"Nothing was done." ]] && [ ! -e "$whole/.config" ] || fail "it began without an answer"
+niri=$(number niri) hypr=$(number Hyprland) xmo=$(number xmonad)
+grep -q "\[ \] Two-in-one keys" "$t/log" && grep -q "\[x\] niri" "$t/log" || fail "the keyboard would be changed for somebody who only presses Enter, or niri is not offered"
+! grep -q "Weather" "$t/log" || fail "the setup asks about every widget"
+# The last desktop cannot be taken out; what is chosen is said again before it begins, and nothing is done after a no.
+: >"$t/done"; answers "$niri $hypr $xmo" 99 "" n | all_ || fail "after a no it ended with $?"
+grep -q "One desktop has to stay" "$t/log" && grep -q "There is no number 99" "$t/log" || fail "it takes away the last desktop, or a number that does not exist"
+for one in "Built here .*xmonad, Minato, Watari, Utakata" "Left out .*niri, Hyprland" "Room .*B.*free" "Time .*minutes" "Download .*[MG]B" "a login screen" "GTK programs take its fonts"; do grep -q "$one" "$t/log" || fail "before it begins it does not say: $one"; done
+! grep -qv "sudo -k" "$t/done" || fail "it did something after a no: $(cat "$t/done")"
+[ ! -e "$whole/.config/watari/without" ] || fail "the choice is kept though nothing was begun"
+# Now with a failure in the middle.
+: >"$t/no-stack"; ! { answers "$niri" "" "" | all_; } || fail "it took a failed build of xmonad for a good one"
+grep -q "^Something could not be downloaded" "$t/log" && grep -q "Everything it said: .*/.setup/log/xmonad.log" "$t/log" && [[ $(sed -n 's/.*go on with: //p' "$t/log") == *"/setup.sh" ]] || fail "it does not say what is wrong and what to do"
+[ -e "$t/has/hyprland" ] && [ ! -e "$t/has/niri" ] && [ ! -e "$r/etc/keyd/default.conf" ] || fail "what was not wanted was installed, or what was wanted not"
+grep -qx niri "$whole/.config/watari/without" && grep -qx hyper-keys "$whole/.config/watari/without" && ! grep -qx hyprland "$whole/.config/watari/without" || fail "the choice is not where Watari looks for it"
+[ ! -e "$whole/.config/niri" ] || fail "the settings of a desktop that is not wanted were linked"
+[ "$(sed -n 2p "$d/.setup/left")" = xmonad ] || fail "it does not remember that only xmonad is left: $(cat "$d/.setup/left")"
+! grep -q "Compiling\|Connection refused" "$t/log" || fail "what the compilers say is on the screen"
+# Again: it goes on there and asks nothing else.
+rm "${t:?}/no-stack"; : >"$t/done"; : >"$t/tried"; answers "" | all_ || fail "going on ended with $?"
+grep -q "goes on where it stopped" "$t/log" && ! grep -q "What do you want" "$t/log" && ! grep -qx cargo "$t/tried" && ! grep -q makepkg "$t/done" || fail "it does what is done already a second time, or asks again"
+[[ $(ends) == *"Start the machine again: the login screen"* ]] && [ ! -e "$d/.setup/left" ] || fail "after everything is done it says: $(ends)"
+# "again" asks nothing at all.
+all_ again </dev/null || fail "again ended with $?"; grep -q "Watari: ready" "$t/log" && ! grep -q "What do you want" "$t/log" && [ ! -e "$t/has/niri" ] || fail "\"again\" asks, leaves something out, or brings back what is not wanted"
+[ ! -e "$t/reached" ] || fail "in the whole setup these could have used sudo: $(sort -u "$t/reached")"
+echo "ok: all questions come first, the plan says what, how much and how long, and after a failure it goes on where it stopped"
+
+# Killed in the middle: the next run does the rest.
+: >"$t/slow"; rm -f "${t:?}/builds"
+answers "" "" | HOME=$whole "$d/setup.sh" >"$t/log" 2>&1 & first=$!
+wait_for test -s "$t/builds" || fail "nothing is built"
+grep -qw watari "$d/.setup/left" && ! grep -qw packages "$d/.setup/left" || fail "while it runs it does not note what is left"
+read -r build one <"$t/builds"; kill -9 "$(parent "$(parent "$build")")"; wait $first 2>/dev/null || :; wait_for stopped "$build" || fail "the build goes on"; kill "$one" 2>/dev/null || :
+rm "${t:?}/slow"; answers "" | all_ || fail "after a kill it ended with $?"; [ ! -e "$d/.setup/left" ] || fail "after a kill the next run does not finish"
+# Two builds run beside each other if there is memory for both, and one after the other if not.
+cp "$t/bin/cargo" "$t/cargo"; play cargo <<'P'
+#!/usr/bin/env bash
+mkdir -p "$T/together"; : >"$T/together/$$"; n=0; for i in $(seq 40); do c=$(ls "$T/together" | wc -l); [ "$c" -le $n ] || n=$c; sleep 0.05; done; echo "$n" >>"$T/most"; echo "$MAKEFLAGS" >"$T/flags"; rm "${T:?}/together/$$"
+P
+for one in "16000000 2" "3000000 1"; do
+  rm -f "${t:?}/most"; echo "MemAvailable: ${one% *} kB" >"$t/meminfo"
+  cp "$d/setup/work.sh" "$t/work.sh"; sed -i "s#/proc/meminfo#$t/meminfo#" "$d/setup/work.sh"
+  HOME=$whole "$d/setup.sh" watari utakata >"$t/log" 2>&1 || fail "two builds ended with $?"; cp "$t/work.sh" "$d/setup/work.sh"
+  [ "$(sort -n "$t/most" | tail -1)" = "${one#* }" ] || fail "with ${one% *} kB free, $(sort -n "$t/most" | tail -1) builds ran at once"
+done
+grep -q "jobserver-auth=fifo:" "$t/flags" || fail "the builds do not share the processors"; cp "$t/cargo" "$t/bin/cargo"
+echo "ok: killed in the middle it goes on, and builds run side by side as far as the memory allows"
+
+# without and with: one part goes, with what only it needed and what was built, and comes back.
+: >"$t/in-it"; ! all_ without hyprland && grep -q "You are on Hyprland" "$t/log" || fail "it takes away the desktop somebody is on"; rm "${t:?}/in-it"
+! all_ without watari && grep -q "cannot go: every desktop starts with it" "$t/log" || fail "it takes away what everything needs"
+! all_ without nothing && grep -q 'no part called "nothing"' "$t/log" || fail "it knows a part that does not exist"
+! all_ without xmonad hyprland && grep -q "One desktop has to stay" "$t/log" || fail "it takes away every desktop"
+all_ with niri </dev/null || fail "with niri ended with $?"
+[ -e "$t/has/niri" ] && [ -n "$(find "$whole/.config" -path '*niri*' | head -1)" ] && ! grep -qx niri "$whole/.config/watari/without" || fail "niri does not come back"
+: >"$t/has/niri-lib"; : >"$t/has/was-here"; echo was-here >>"$r/usr/local/share/watari/before"
+tree_ "$whole" >"$t/full"; all_ without niri </dev/null || :; tree_ "$whole" | cmp -s - "$t/full" && [ -e "$t/has/niri" ] || fail "it takes a part away without a yes"
+gone_() { echo y | HOME=$whole "$d/setup.sh" without "$@" >"$t/log" 2>&1; }
+echo "// mine" >"$whole/.config/niri/own.kdl"
+gone_ niri || fail "without niri ended with $?"
+[ "$(cat "$(sed -n '/^What is yours stays/ { n; s/^ *//; p; }' "$t/log")")" = "// mine" ] || fail "somebody's settings of niri are not where it says"
+grep -q "packages go: niri niri-lib$" "$t/log" && grep -q "gives .*B of room" "$t/log" && grep -q "What is yours stays" "$t/log" || fail "it does not say what goes, what stays and how much room that gives"
+[ ! -e "$t/has/niri" ] && [ ! -e "$t/has/niri-lib" ] || fail "without niri its packages are still there"
+[ -e "$t/has/was-here" ] && [ -e "$t/has/hyprland" ] || fail "without niri too many packages are gone"
+[ ! -e "$whole/.config/niri" ] || fail "without niri this is left in the home: $(ls -la "$whole/.config/niri/")"
+# pacman may have nothing to take away, as something else needs all of it.
+: >"$t/all-needed"; gone_ clipboard-history || fail "without a part whose packages something else needs ended with $?"; rm "$t/all-needed"
+[ -e "$t/has/cliphist" ] && grep -q "These stay, .*: cliphist$" "$t/log" || fail "it does not say that a package stays that something else needs"
+all_ with clipboard-history </dev/null || fail "with clipboard-history ended with $?"
+mkdir -p "$whole/.local/share/utakata"; echo note >"$whole/.local/share/utakata/n"
+# For "watari update" the steps build into a folder: without sudo (with -n it is one of the strangers above that tries), and nothing that is installed changes.
+mkdir "$t/no"; printf '#!/bin/sh\ncase $1 in -k) ;; -n) exit 1 ;; *) echo "$*" >>"$T/asked" ;; esac\n' >"$t/no/sudo"; chmod +x "$t/no/sudo"
+into_() { PATH=$t/no:$PATH KAZAHANA_INTO=$t/made all_ packages minato watari utakata </dev/null; }
+# What is left out is not asked for either.
+echo clipboard-history >>"$whole/.config/watari/without"; rm "$t/has/cliphist"
+mkdir "$t/made"; (tree_ "$r"; tree_ "$whole") >"$t/full"
+rm "$t/has/cage"; ! into_ && grep -q "also needs these packages: cage$" "$t/log" && grep -q "go on with: watari update$" "$t/log" || fail "it does not say that the new version needs another package"; : >"$t/has/cage"
+into_ || fail "for an update it ended with $?"
+(tree_ "$r"; tree_ "$whole") | diff "$t/full" - || fail "building an update changed what is installed"; [ ! -e "$t/asked" ] || fail "building an update uses sudo: $(cat "$t/asked")"
+for one in local/bin/watari local/bin/utakata local/lib/watari/veil.so share/watari/island/greeter.qml; do [ -f "$t/made$r/usr/$one" ] || fail "an update is built without $one"; done
+# Once it is on, what is installed are links into it, and another version is kept.
+v=$r/usr/local/lib/kazahana; for one in 1 2; do mkdir -p "$v/$one"; cp -r "$t/made/." "$v/$one/"; done; ln -s 2 "$v/now"
+(cd "$t/made"; find ".$r/usr/local" -type f | cut -c2-; echo "$r/usr/share/watari/island") | while read -r f; do rm -rf "${f:?}"; ln -s "$v/now$f" "$f"; done
+gone_ utakata login-screen || fail "without utakata ended with $?"
+[ -z "$(find "$r/usr/local" -name '*utakata*')" ] && [ ! -e "$d/utakata/target" ] && [ "$(cat "$whole/.local/share/utakata/n")" = note ] || fail "without utakata something is left of it, or its notes are gone"
+[ -z "$(find "$v" -name island)" ] && [ -f "$v/1$r/usr/local/bin/watari" ] || fail "going back to an older version would bring the login screen back, or that version is gone"
+[ ! -e "$t/on/greetd" ] && grep -q agreety "$r/etc/greetd/config.toml" && [ ! -e "$r/usr/share/watari/island" ] && [ -e "$r/usr/local/bin/watari" ] || fail "without the login screen it is still on, or the old settings of greetd are lost"
+all_ again </dev/null || fail "again ended with $?"; [ ! -e "$t/has/niri" ] && [ ! -e "$t/on/greetd" ] && [ -z "$(find "$r/usr/local" -name utakata)" ] || fail "an update brings back what is not wanted"
+echo "ok: without takes a part off the disk after one yes, never the last or the running desktop, and an update does not bring it back"
+echo "ok: for watari update it builds into a folder without sudo and changes nothing, and what an update installed goes too"
+
+# Somebody's own settings: put aside after a question, and back as they were, byte for byte; or left where they are.
+cp -r "$got" "$t/got"; echo y | HOME=$whole "$d/setup.sh" remove >"$t/log" 2>&1 || fail "remove ended with $?"
+[ ! -e "$v" ] && [ ! -L "$r/usr/local/bin/watari" ] && [ ! -e "$r/usr/local/bin/watari" ] || fail "remove leaves the versions of watari update"
+mine() { theirs full; mkdir -p "$their/.xmonad" "$their/dots/kanshi" "$their/.local/share/fonts"; echo "main = mine" >"$their/.xmonad/xmonad.hs"; ln -s ../dots/kanshi "$their/.config/kanshi"; echo a >"$their/dots/kanshi/config"; }
+for how in a k; do
+  mine; all_of "$their" >"$t/was"; cp -r "$t/got" "$their/.local/share/fonts/ukiyo"
+  # With "k" xmonad cannot be built, so it asks again; then without xmonad.
+  if [ $how = a ]; then answers "" k a "" | HOME=$their setup; else answers "$xmo" "" k "" | HOME=$their setup; fi || fail "with somebody's own settings it ended with $?"
+  [ $how = k ] || grep -q "xmonad cannot be built beside" "$t/log" || fail "it does not say that xmonad needs its own configuration"
+  for one in fish/config.fish hypr/hyprland.conf ghostty/config kanshi; do grep -q "^  $their/.config/$one$" "$t/log" || fail "before it begins it does not name ~/.config/$one"; done
+  [ $how = k ] || grep -q "^  $their/.xmonad$" "$t/log" || fail "it does not name somebody's own xmonad"
+  if [ $how = a ]; then [ "$(cat "$their/.local/state/kazahana-before/.config/hypr/hyprland.conf")" = "# mine" ] && [ -L "$their/.config/fish/config.fish" ] || fail "they were not put aside, or ours not linked"
+  else [ "$(cat "$their/.config/hypr/hyprland.conf")" = "# mine" ] && [ ! -e "$their/.local/state/kazahana-before" ] && grep -q "Your own files stay, as you wished" "$t/log" || fail "they did not stay where they are"; fi
+  echo y | HOME=$their "$d/setup.sh" remove >"$t/log" 2>&1 || fail "remove ended with $?"
+  line=$(sed -n '/^What the desktop remembered/ { n; p; }' "$t/log"); [ -z "$line" ] || bash -c "$line"
+  all_of "$their" | diff "$t/was" - >"$t/diff" || { cat "$t/diff"; fail "somebody's home is not as it was, after the answer $how"; }
+done
+# In a terminal of 80 columns every sentence is broken between words, and Ctrl+C at a question says that nothing was done.
+typed() { "$python" -c 'import fcntl, os, pty, re, select, struct, sys, termios
+cols, answer, sent = int(sys.argv[1]), sys.argv[2].encode(), b""
+pid, fd = pty.fork()
+if not pid:
+    fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("4H", 40, cols, 0, 0)); os.execv(sys.argv[3], sys.argv[3:])
+said = b""
+while True:
+    # A key in the very moment between the question and the waiting for its answer can be missed: a hand presses again.
+    if sent and not select.select([fd], [], [], 3)[0]: os.write(fd, sent); continue
+    try: more = os.read(fd, 9999)
+    except OSError: break
+    if not more: break
+    said += more
+    if answer and re.search(rb"(goes on: |\[y/N\] )$", said): os.write(fd, answer); answer, sent = b"", answer
+print(said.decode().replace("\r", "")); sys.exit(os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]))' "$@" >"$t/log" 2>&1; }
+fits() { ! grep -v "^  " "$t/log" | grep -E ".{$(($1 + 1))}" || fail "a sentence is wider than a terminal of $1 columns"; }
+HOME=$whole typed 80 "" "$d/setup.sh" help || fail "help ended with $?"; fits 80; ! grep -qE ".{81}" "$t/log" || fail "the help is wider than 80 columns"
+grep -q "^login " "$t/log" && ! grep -q "before_STEP" "$t/log" || fail "the help leaves out a step, or tells how the file works"
+HOME=$whole typed 80 $'\x03' "$d/setup.sh" || :; [[ $(ends) == *"Nothing was done." ]] && ! grep -q "go on with" "$t/log" || fail "Ctrl+C at the first question says: $(ends)"
+! grep -qE ".{81}" <(grep -v "$t" "$t/log") || fail "the first question is wider than 80 columns"
+! HOME=$whole typed 60 "" "$d/setup.sh" without nothing || fail "it knows a part that does not exist"; fits 60
+: >"$t/in-it"; ! HOME=$whole typed 80 "" "$d/setup.sh" remove || fail "it began although the desktop is running"; rm "${t:?}/in-it"
+! grep -q "go on with\|Stopped" "$t/log" || fail "it says how to go on with what it never began"
+: >"$t/small"; answers "" "" | HOME=$whole setup; rm "${t:?}/small"
+grep -q "more than is free" "$t/log" && [[ $(ends) == *"Nothing was done."* ]] || fail "with too little room Enter begins all the same: $(ends)"
+echo "ok: what it says fits the terminal, and a question that is broken off changes nothing"
+# On ARM Ghostty is built here. Its folder needs room too, or a disk that seems large enough is full in the middle.
+room() { answers "" n | HOME=$whole setup choose; sed -n 's/^  Room  *about \([0-9.]*\) \([GM]\)B,.*/\1 \2/p' "$t/log" | awk '{ print int($1 * ($2 == "G" ? 1000 : 1)) }'; }
+without_it=$(room)
+play uname <<'P'
+#!/usr/bin/env bash
+if [ "$1" = -m ]; then echo aarch64; else exec "$(PATH=${PATH#*:} command -v uname)" "$@"; fi
+P
+# There is a Ghostty among the tools of this check, so the setup is told that there is none.
+echo 'command() { [ "$*" != "-v ghostty" ] && builtin command "$@"; }' >"$t/no-ghostty"
+with_it=$(BASH_ENV=$t/no-ghostty room); rm "$t/bin/uname"
+grep -q "Built here .*Ghostty" "$t/log" && ((with_it >= without_it + 4000)) || fail "on ARM it says $with_it MB of room, and $without_it without Ghostty, whose build takes 4000"
+echo "ok: on ARM the room that it names is enough for Ghostty's build"
+# PulseAudio goes only after a yes.
+: >"$t/has/pulseaudio"; : >"$t/done"; answers "" n | HOME=$whole setup; [[ $(ends) == *"Nothing was done."* ]] && ! grep -q "^pacman" "$t/done" || fail "it goes on though PulseAudio is to stay"
+# Its modules need it by name, so pacman would stop in the middle.
+: >"$t/has/pulseaudio-bluetooth"; answers "" y "" | HOME=$whole setup; [[ $(ends) == *"Nothing was done."* ]] && ! grep -q "^pacman" "$t/done" && grep -qx "  sudo pacman -R pulseaudio-bluetooth" "$t/log" || fail "it does not say that PulseAudio's modules have to go first"; rm "$t/has/pulseaudio-bluetooth"
+rm "${t:?}/has/pulseaudio"
+
+# The Starter Kit: one question, xmonad as the only desktop, and the others when they are wanted.
+kit=$t/kit-home; mkdir -p "$kit/.local/share/fonts"; cp -r "$t/got" "$kit/.local/share/fonts/ukiyo"; kit_() { HOME=$kit setup "$@"; }
+for one in niri hyprland xdg-desktop-portal-hyprland cliphist keyd minato greetd cage slurp; do rm -f "${t:?}/has/$one"; done; rm -rf "${t:?}/on" "${d:?}"/{watari,utakata}/target; mkdir "$t/on"
+lacks_() { [ ! -e "$t/has/niri" ] && [ ! -e "$t/has/hyprland" ] && [ ! -e "$t/has/xdg-desktop-portal-hyprland" ] && [ ! -e "$kit/.config/niri" ] && [ ! -e "$kit/.config/hypr" ]; }
+: >"$t/done"; answers n | kit_ kit || fail "after a no the kit ended with $?"; [[ $(ends) == *"Nothing was done." ]] && [ ! -e "$kit/.config" ] && ! grep -qv "sudo -k" "$t/done" || fail "the kit did something after a no"
+for one in "XMonad Starter Kit" "Built here .*xmonad, Minato, Watari, Utakata" "Left out .*niri, Hyprland" "with niri" "a login screen" "Time .*minutes"; do grep -q "$one" "$t/log" || fail "before it begins the kit does not say: $one"; done
+! grep -q "What do you want\|installed and stays" "$t/log" || fail "the kit asks what is given already, or names a desktop that is not here"
+# Cut off, and once more: it goes on, and with a desktop still left out.
+: >"$t/no-stack"; ! { answers "" | kit_ kit; } || fail "the kit took a failed build of xmonad for a good one"; rm "${t:?}/no-stack"
+[ "$(sed -n 2p "$d/.setup/left")" = xmonad ] || fail "the kit does not remember that only xmonad is left: $(cat "$d/.setup/left")"
+: >"$t/done"; answers "" | kit_ kit || fail "the kit, going on, ended with $?"
+grep -q "goes on where it stopped" "$t/log" && ! grep -q makepkg "$t/done" && [ ! -e "$d/.setup/left" ] && [[ $(ends) == *"the login screen will be there." ]] || fail "the kit does not go on where it stopped: $(ends)"
+lacks_ && [ -e "$t/has/minato" ] && [ -x "$kit/.local/bin/xmonad" ] && [ -e "$kit/.config/xmonad/xmonad.hs" ] && [ -e "$kit/.config/quickshell/island" ] && [ -e "$t/on/greetd" ] && [ -e "$r/usr/local/bin/utakata" ] && [ ! -e "$t/on/keyd" ] || fail "the kit has too much or too little"
+[ "$(grep -v '^#' "$kit/.config/watari/without" | sort | tr '\n' ' ')" = "hyper-keys hyprland niri " ] || fail "the kit leaves out: $(cat "$kit/.config/watari/without")"
+kit_ again </dev/null && lacks_ || fail "an update brings the other desktops into the kit"
+kit_ with niri </dev/null || fail "the kit with niri ended with $?"
+[ -e "$t/has/niri" ] && [ -e "$kit/.config/niri" ] && [ ! -e "$t/has/hyprland" ] || fail "niri does not join the kit, or not alone"
+# A setup with niri in it that stopped is no kit that stopped; and niri, which is installed, is named.
+echo "none"$'\n'"fonts" >"$d/.setup/left"; answers n | kit_ kit || :; ! grep -q "goes on where it stopped" "$t/log" && grep -q "niri is installed and stays; .* without niri" "$t/log" || fail "the kit goes on with a setup that has niri in it, or does not say that niri stays"; rm "$d/.setup/left"
+kit_ with hyprland </dev/null && [ -e "$t/has/hyprland" ] && [ -e "$kit/.config/hypr" ] && ! grep -qx "niri\|hyprland" "$kit/.config/watari/without" || fail "the kit does not become the whole of Kazahana"
+echo y | kit_ remove || fail "remove of the kit ended with $?"
+[ -z "$(find "$kit" -type l)" ] && [ ! -e "$kit/.config/watari/without" ] && [ ! -e "$kit/.local/bin/xmonad" ] && [ ! -e "$t/has/minato" ] && [ ! -e "$t/on/greetd" ] || fail "remove leaves something of the kit: $(find "$kit" -type l)"
+echo "ok: the kit asks once, has xmonad alone, goes on after a failure, takes in niri and Hyprland later, and goes again"
+cp "$t/fonts.sh" "$d/setup/fonts.sh"
+echo "ok: somebody's own settings are named before anything happens, are moved only after a yes, and come back byte for byte"
+
+# The programs of "demo": "choose" does not ask about their settings, so it is no way out.
+theirs empty; mkdir -p "$their/.config/btop"; echo mine >"$their/.config/btop/btop.conf"; rm -f "$d/.setup/answers"
+! HOME=$their setup demo && grep -q "in the way of: btop$" "$t/log" && ! grep -q "setup.sh choose" "$t/log" && [ "$(cat "$their/.config/btop/btop.conf")" = mine ] || fail "demo names a way out that does not lead there"
+echo "ok: demo leaves somebody's own settings alone, and names only what helps"
+
+# An NVIDIA card.
+sed '/^if ((\$#)); then/,$d' "$repo/setup.sh" >"$t/lib"
+nvidia() { bash -c '. "$1"; nvidia "$2"' _ "$t/lib" "$t/sys"; }
+c=$t/sys/bus/pci/devices/0000:01:00.0; mkdir -p "$c"; echo 0x030000 >"$c/class"; echo 0x8086 >"$c/vendor"
+[ -z "$(nvidia)" ] || fail "it takes another card for an NVIDIA card"
+echo 0x10de >"$c/vendor"; nvidia | grep -q nvidia-open || fail "a card without its driver is not named"
+mkdir -p "$t/sys/module/nvidia_drm" "$c/drm"; [ -z "$(nvidia)" ] || fail "a card with its driver is named"
+echo "ok: an NVIDIA card without its driver is named, and no other"

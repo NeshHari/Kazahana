@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Today by keys: to-dos ticked, a timer and the song paused, a notice put away, one written; and an empty day.
+#
+# Today shows only the cards that have something to say. What a key does on a card is checked at its
+# source (ipc todo, clock, focus). The weather is tests/check/sky/curl, the song tests/dev/live/player.py.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+# Ends the player, found by its full path, so never another check's.
+quiet() { pkill -f "player.py $out/cover.png" || true; }
+export TZ=Europe/Berlin DESK_PATH=$here/sky DESK_ENV="TZ=Europe/Berlin"
+mkdir -p "$out"; seed=$(mktemp)
+python3 - "$seed" <<'PY'
+import datetime as d, json, sys, time
+now, today = int(time.time() * 1000), (d.date.today() - d.date(1970, 1, 1)).days
+paris = {"lat": 48.85341, "lon": 2.3488, "label": "Paris, Île-de-France, France", "name": "Paris"}
+json.dump({"weather": paris, "places": [paris, {"lat": 35.0211, "lon": 135.7538, "label": "Kyoto, Japan", "name": "Kyoto"}],
+  "tasks": [{"id": 1, "name": "Book the train", "done": False}, {"id": 2, "name": "Water the plants", "done": False}, {"id": 3, "name": "Next week", "done": False, "day": today + 7}, {"id": 4, "name": "Learn to sail", "done": False, "some": True}],
+  "timers": [{"id": 1, "name": "Tea", "total": 3000, "left": 3000, "end": now + 2900000, "hue": "peach"}],
+  "habits": [{"id": 1, "name": "Read a page", "hue": "green", "days": []}, {"id": 2, "name": "Go outside", "hue": "sky", "days": []}]}, open(sys.argv[1], "w"))
+PY
+ipc() { timeout 10 "$desk" run qs ipc -c island call "$@"; }
+# is WHAT EXPRESSION COMMAND...: waits until the expression is true of the command's answer (s, in python).
+_is() { local e=$1; shift; "$@" 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$e" 2>/dev/null; }
+is() { local what=$1; shift; wait_ _is "$@" || fail "this does not hold: $what: $("${@:2}")"; }
+name() { echo "next((t for t in s['all'] if t['name']=='$1'), {})"; }
+send() { "$desk" run busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify susssasa{sv}i "$1" 0 "" "$2" "$3" 0 0 100 >/dev/null; }
+notices() { [ "$(ask notices)" = "$1" ]; }
+# to CARD KEY...: these arrow keys have to lead to that card.
+to() { local k; for k in "${@:2}"; do key -k "$k"; done; says "s['chosen'].split(' ')[0]=='$1'"; }
+
+DESK_STATE=$seed begin 1280x800; mkdir -p "$out"
+trap 'quiet; rm -f "$seed"; "$desk" stop' EXIT
+ask open weather; shown weather
+ask open today; shown today
+says "s['cards']=='due sky run habits' and s['day']==200 and s['sun']['known'] and 7<s['sun']['rise']<7.2"
+says "len(s['stops'])==1+2+1+1+2 and s['chosen']=='due 1' and s['word']=='Done'"
+says "s['greeting']==('Good night' if s['hour']<5 or s['hour']>=22 else 'Good morning' if s['hour']<12 else 'Good afternoon' if s['hour']<min(18, max(15, s['sun']['set'])) else 'Good evening')"
+rest; ok "four of the six cards, each with something to say, and sunrise and sunset of the place"
+
+# --- To-dos.
+key -k space; is "Space ticks it off" "$(name 'Book the train')['done']" ipc todo state
+says "s['chosen']==s['light']=='due 2' and s['still']"
+key -k u; is "U takes it back" "not $(name 'Book the train')['done']" ipc todo state
+key -k a; says "s['writing']"; key "Ring Tom"; key -k Return; is "A writes one" "$(name 'Ring Tom') and s['due']==3" ipc todo state
+key -k Escape; says "not s['writing'] and s['word']=='Done' and len(s['stops'])==8"
+key -k Up; key -k Up; says "s['chosen']=='due 1'"; key -k Up; says "s['chosen']=='day' and s['to']=='calendar'"
+key -k Down; says "s['chosen']=='due 1'"
+ok "to-dos are ticked off, taken back and written on the card; later ones are not shown"
+
+# --- The weather, the timer and the habits.
+to sky Right; key -k space; for _ in $(seq 60); do ! grep -q '"weather":{[^}]*Kyoto' "$dir/home/.local/state/island.json" || break; sleep 0.05; done
+grep -q '"weather":{[^}]*Kyoto' "$dir/home/.local/state/island.json" || fail "Space does not go to the next place"
+to run Right; key -k space; is "Space pauses the timer" "not s['timers'][0]['on'] and s['timers'][0]['left']>2000" ipc clock state
+says "s['word']=='Go on'"; key -k space; is "and lets it go on" "s['timers'][0]['on']" ipc clock state
+to habits Down; says "s['light']==s['chosen'] and s['still']"; key -k space; is "Space ticks a habit" "sum(len(h['days']) for h in s['habits'])==1" ipc focus state
+ok "another place, a timer paused and going on, a habit ticked"
+
+# --- A song and notices come, and get a card each.
+[ -e "$out/cover.png" ] || magick "$repo/wallpapers/wallpapers/dark/nagisa.png" -resize 300x300^ -extent 300x300 "$out/cover.png"
+SONG="Slow Honey|Made for this desktop" "$desk" run desk-python "$repo/tests/dev/live/player.py" "$out/cover.png" >"$out/player.log" 2>&1 &
+says "s['cards']=='due sky run song habits' and s['whole']"
+send Signal Ana "Dinner?"; send Signal Ana "I bring the dessert"; wait_ notices Signal:2 || fail "no notices: $(ask notices)"
+says "s['cards'].startswith('due sky run song notices') and len(s['slots'])==5 and not any(c.startswith('habits') for c in s['stops'])"
+for _ in 1 2 3; do key -k Left; done; says "s['chosen'].startswith('due')"
+says "all(a is b or a[1]+a[3]<=b[1] or b[1]+b[3]<=a[1] or a[2]+a[4]<=b[2] or b[2]+b[4]<=a[2] for a in s['slots'] for b in s['slots']) and all(a[1]+a[3]<=720.5 and a[2]+a[4]<=420.5 for a in s['slots'])"
+shot full
+for _ in 1 2 3; do key -k Up; done; key -k Down; key -k Right; key -k Right; says "s['chosen'] in ('song','notices')"
+key -k Up; says "s['chosen'] in ('song','day')"; key -k Down
+_says "s['chosen']=='song'" || key -k Up; says "s['chosen']=='song' and s['word']=='Pause'"
+key -k space; says "s['word']=='Play'"; key -k space; says "s['word']=='Pause'"
+to notices Down; key -k space; wait_ notices Signal:1 || fail "Space does not put a notice away"
+key -k space; wait_ notices "" || fail "Space does not put the second notice away"
+says "s['cards']=='due sky run song habits'"
+quiet; says "s['cards']=='due sky run habits'"
+ok "a song and notices get two of five cards, the song is paused, the notices are put away, and their room goes to others"
+
+# --- A focus session, and Enter on each card opens its widget.
+key -k f; is "F begins a session" "s['on'] and not s['held']" ipc focus state
+key -k f; is "F pauses it" "s['held']" ipc focus state; key -k f; is "and F lets it go on" "s['on'] and not s['held']" ipc focus state
+for _ in 1 2 3; do key -k Left; done; for _ in 1 2 3; do key -k Up; done; key -k Down; to run Right Right
+key -k space; is "Space pauses it" "s['held']" ipc focus state
+key -k Return; shown session; ask open today; shown today
+for w in "due tasks" "sky weather"; do
+  for _ in 1 2 3; do key -k Left; done; for _ in 1 2 3 4; do key -k Up; done; key -k Down
+  [ "${w% *}" = due ] || key -k Right
+  says "s['chosen'].startswith('${w% *}')"; key -k Return; shown "${w#* }"; ask open today; shown today
+done
+for _ in 1 2 3 4; do key -k Up; done; key -k Return; shown calendar; key -k Escape; opened ""; rest
+clean; ok "F begins a session, Enter goes to the widget of each card; nothing moves after"
+
+# --- A day with nothing on it.
+unset DESK_STATE; "$desk" stop; "$desk" start 1280x800 >"$out/empty.log" 2>&1 || fail "the desktop does not start again"
+ask open today; shown today
+says "s['cards']=='' and s['day']==420 and s['stops']==['day','write','focus','where'] and not s['sun']['known']"
+rest; shot empty
+key -k Right; says "s['chosen']==s['light']=='focus' and s['still']"; key -k Right; says "s['chosen']=='where'"; key -k Return; shown weather
+ask open today; shown today; key w; shown weather; ask open today; shown today; key -k a; says "s['writing']"; key "Sleep in"; key -k Return -k Return
+says "s['cards']=='due' and s['day']==310 and s['word']=='Done' and not s['writing']"
+key -k space; is "the only one is done" "s['due']==0" ipc todo state
+says "s['cards']=='due' and s['word']=='Open again'"
+rest; clean; ok "an empty day is the picture alone, with three things to begin; the first to-do gets a card"
+
+# --- A timer that is over.
+python3 -c 'import json,sys,time; json.dump({"timers": [{"id": 1, "name": "Eggs", "total": 300, "left": 300, "end": int(time.time()*1000) - 2000, "hue": "sky"}]}, open(sys.argv[1], "w"))' "$seed"
+"$desk" stop; DESK_STATE=$seed "$desk" start 1280x800 >"$out/over.log" 2>&1 || fail "the desktop does not start again"
+is "the timer rings" "len(s['ringing'])==1" ipc clock state
+ask open today; shown today; says "s['chosen']=='run' and s['word']=='Stop'"; shot over
+key -k space; is "Space stops it" "not s['ringing'] and not s['timers']" ipc clock state
+says "'run' not in s['cards']"; clean; ok "a timer that is over rings on its card, and Space stops it"

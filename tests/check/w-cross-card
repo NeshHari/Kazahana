@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Crossings with a real console and graphics card, in a virtual machine: how many frames are black.
+#
+# The film is what leaves the guest's card (tests/guest), so it also shows the text console and the
+# moment when no desktop has the card. Everything there takes some twenty times as long, so the numbers
+# only compare one version with another. Watari holds the card for all desktops (watari/src/seat.rs), and
+# its picture stays on it until the same lies over the next desktop (watari/veil, seat/holder.rs): no frame
+# is black, and none is bare.
+#   WAY=hyprland,niri,xmonad   where to, one after the other, from xmonad on
+#   MOST=0   how many black frames a crossing may have
+#   OLD=1    every desktop takes the card itself, as when the seat process cannot start: this has to fail
+#   FILM=1   keeps the pictures, in 1-niri, 2-xmonad …
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+out=${CHECK_OUT:-$(mktemp -d)}/w-cross-card
+. "$repo/tests/guest/start.sh"
+ready_guest
+trap stop_guest EXIT
+start_guest
+said() { in_guest "grep -ac '^watari: $1 is ready, ' /tmp/watari.log" | head -1; }
+until_ready() { # desktop, how often by then
+  for _ in $(seq 240); do [ "$(said "$1")" -ge "$2" ] && return; in_guest "grep -a '^watari: $1 did not start' /tmp/watari.log" | grep . && break; sleep 1; done
+  in_guest "grep -a ^watari /tmp/watari.log | tail -n 8"; in_guest "tail -n 60 /run/user/501/hypr/*/hyprland.log /home/me/.local/state/watari/$1.log 2>/dev/null"; guest_failed "$1 was not ready"
+}
+calm() { for _ in $(seq 90); do case $(in_guest 'me "qs ipc -c island call island covered 2>&1 | tail -1"') in 0) return ;; esac; sleep 1; done; guest_failed "the picture still lies over $1"; }
+# Some text on the console, as a login leaves it.
+[ -z "${OLD:-}" ] || in_guest "mkdir -p /run/user/501/watari/seat.sock/x; chown -R 501 /run/user/501/watari"
+in_guest 'echo "guest login: me" >/dev/tty1; . /work/session xmonad' >/dev/null
+until_ready xmonad 1; calm xmonad
+in_guest 'for t in "one 3a5a8a" "two 8a3a5a"; do me "pane $t >/tmp/pane.log 2>&1 &"; usleep 1500000; done; usleep 3000000'
+i=0 wrong=
+way=${WAY:-hyprland,niri,xmonad}
+for to in ${way//,/ }; do
+  i=$((i + 1)); d=$out/$i-$to; mkdir -p "$d"
+  python3 "$guest/film.py" "$out/qmp" "$d" & film=$!
+  n=$(said "$to"); in_guest "me watari to $to >/tmp/to.log 2>&1 &"; until_ready "$to" $((n + 1)); calm "$to"
+  touch "$d/stop"; wait $film; rm -f "$d/stop"
+  line=$(in_guest 'tail -1 /home/me/.local/state/watari/timeline'); echo "   $line"
+  case $line in *"card held"*" gone "*|*"card held"*" still ends "*) ;; *) echo "FAILED: the old desktop was gone before the picture was on the card"; wrong=1 ;; esac
+  came=$(in_guest "grep -a '^watari: $to is ready, ' /tmp/watari.log | tail -1")
+  case $came in *", 2 of 2 windows came along") ;; *) echo "FAILED: $came"; wrong=1 ;; esac
+  in_guest "grep -a '^watari: the picture could\|^watari: the graphics' /tmp/watari.log | tail -1" | sed 's/^/   said so far: /'
+  python3 "$here/black.py" --black "${MOST:-0}" --bare 0 "$d" || wrong=1
+done
+[ -n "${FILM:-}" ] || rm -rf "$out"/[0-9]*-*
+[ -z "$wrong" ] || exit 1
+echo "ok: $i crossings on a real card, and the picture stayed on it all the way"

@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# lock.sh with a stand-in for the lock itself, so no screen is needed:
+#   - a lock that fails before the screen is locked is started again,
+#     and lock.sh still returns only once it is locked;
+#   - so is one that ends while the screen is still locked, even with exit 0;
+#   - a lock that never manages to lock gives up after LOCK_TRIES and says so;
+#   - a lock that crashes leaves no core dump, which would contain the typed password;
+#   - a lock that is opened is not started again;
+#   - started by Minato (MINATO_LOCKED) because the old lock is dead or hangs, it
+#     replaces that one and stays until it is opened, also while another lock.sh still waits;
+#   - on Hyprland, a new lock after a crash is let in, and the windows stay hidden until it has its picture;
+#   - once its desktop is gone it stops, so it cannot lock the next one;
+#   - sleep.sh sleeps only once the screen is locked, and stays awake when the
+#     lock cannot lock.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+t=$(mktemp -d); trap 'pkill -P $$ 2>/dev/null; rm -rf "$t"' EXIT
+mkdir -p "$t/bin" "$t/home/.config/quickshell/island" "$t/xdg"; chmod 700 "$t/xdg"
+: >"$t/home/.config/quickshell/island/lock.qml"
+# The stand-in: fails the first $FAILS times, then locks and waits to be opened.
+cat >"$t/bin/qs" <<'QS'
+#!/usr/bin/env bash
+n=$(( $(cat "$STUB/count" 2>/dev/null || echo 0) + 1 )); echo $n >"$STUB/count"
+ulimit -c >"$STUB/core"
+((n <= FAILS)) && exit 1
+if [[ ${ISLAND_NO_MARKER:-} ]]; then
+	touch "$STUB/secured"
+else
+	echo locked >"$XDG_RUNTIME_DIR/island/locked"
+fi
+((n <= ${LEAVES:-0})) && exit 0
+while [ ! -e "$STUB/open" ]; do sleep 0.05; done
+[[ ${ISLAND_NO_MARKER:-} ]] || : >"$XDG_RUNTIME_DIR/island/locked"; exit 0
+QS
+# A stand-in for systemctl, which says whether the screen was locked when the
+# computer was asked to sleep.
+cat >"$t/bin/systemctl" <<'SC'
+#!/usr/bin/env bash
+echo "$* $(cat "$XDG_RUNTIME_DIR/island/locked" 2>/dev/null)" >>"$STUB/slept"
+SC
+printf '#!/bin/sh\necho "$*" >>"$STUB/told"\n' >"$t/bin/notify-send"
+chmod +x "$t/bin/qs" "$t/bin/systemctl" "$t/bin/notify-send"
+mkdir -p "$t/home/scripts"; ln -s "$repo/scripts/scripts/lock.sh" "$t/home/scripts/lock.sh"
+run() { HOME=$t/home XDG_RUNTIME_DIR=$t/xdg STUB=$t PATH="$t/bin:$PATH" "$@"; }
+bad=0
+ok() { echo "ok: $1"; }; no() { echo "FAILED: $1"; bad=1; }
+
+# If the "locked" file cannot be written, the screen still locks, but lock.sh must not report success.
+marker="$t/xdg/island/locked"
+mkdir -p "$t/xdg/island"
+for kind in folder link readonly; do
+	case $kind in
+		folder) mkdir "$marker" ;;
+		link) echo locked >"$t/old"; ln -s "$t/old" "$marker" ;;
+		readonly) echo locked >"$marker"; chmod 400 "$marker" ;;
+	esac
+	run env FAILS=0 "$repo/scripts/scripts/lock.sh" 2>/dev/null
+	[ "$?" = 1 ] || no "$kind gave proof of locking"
+	for _ in {1..40}; do [ ! -e "$t/secured" ] || break; sleep 0.05; done
+	[ -e "$t/secured" ] || no "$kind prevented locking"
+	if [ "$kind" = link ]; then [ "$(cat "$t/old")" = locked ] || no "changed the target"; fi
+	touch "$t/open"
+	for _ in {1..60}; do flock -n "$t/xdg/island/lock.lock" true && break; sleep 0.05; done
+	if [ "$kind" = folder ]; then rmdir "$marker"; else rm -f "$marker"; fi
+	rm -f "$t/open" "$t/count" "$t/secured"
+done
+
+# Two failures before it locks, with core dumps allowed, as in some people's settings.
+ulimit -Sc "$(ulimit -Hc)"
+run env FAILS=2 "$repo/scripts/scripts/lock.sh" && ok "a lock that fails twice is started again and locks" \
+  || no "lock.sh gave up after a lock that failed before locking"
+[ "$(cat "$t/xdg/island/locked")" = locked ] || no "not locked after lock.sh returned"
+touch "$t/open"; for _ in $(seq 40); do [ -s "$t/xdg/island/locked" ] || break; sleep 0.05; done
+sleep 0.3
+[ "$(cat "$t/count")" = 3 ] && ok "an opened lock is not started again" || no "the lock ran $(cat "$t/count") times"
+if [ "$(ulimit -c)" = 0 ]; then echo "skipped: core dumps are not possible here anyway"
+else [ "$(cat "$t/core")" = 0 ] && ok "a lock that crashes leaves no core dump" || no "a lock that crashes would leave a core dump with the typed password"; fi
+
+# It exits with 0 while the screen is still locked: without a new lock nobody could get back in.
+rm -f "$t/open" "$t/count"
+run env FAILS=0 LEAVES=1 "$repo/scripts/scripts/lock.sh"; for _ in $(seq 60); do [ "$(cat "$t/count")" = 2 ] && break; sleep 0.05; done
+[ "$(cat "$t/count")" = 2 ] && pgrep -f "$t/bin/qs" >/dev/null && ok "a lock that ends while the screen is locked is started again" || no "the lock ended with the screen locked, and no new one was started"
+touch "$t/open"; for _ in $(seq 60); do pgrep -f "$t/bin/qs" >/dev/null || break; sleep 0.05; done; sleep 0.3
+
+# Hyprland is told so before the new lock starts, never before a first one, and it is taken back afterwards.
+printf '#!/bin/sh\n[ "$1" != locked ] || { [ -s "$XDG_RUNTIME_DIR/island/locked" ] && echo true || echo false; exit; }\necho "$(cat "$STUB/count" 2>/dev/null) $2" | tr -d "{},()" | tr -s " " | sed "s/ $//" >>"$STUB/hypr"\n' >"$t/bin/hyprctl"; chmod +x "$t/bin/hyprctl"
+rm -f "$t/open" "$t/count"; run env HYPRLAND_INSTANCE_SIGNATURE=x FAILS=0 LEAVES=1 "$repo/scripts/scripts/lock.sh"
+for _ in $(seq 60); do [ "$(cat "$t/count")" = 2 ] && break; sleep 0.05; done; touch "$t/open"
+for _ in $(seq 60); do [ "$(wc -l <"$t/hypr")" -ge 2 ] && break; sleep 0.05; done; sleep 0.3
+[ "$(cat "$t/hypr")" = "1 hl.config misc = allow_session_lock_restore = true lockdead_screen_delay = 0
+2 hl.config misc = allow_session_lock_restore = false lockdead_screen_delay = 1000" ] && ok "Hyprland lets in a new lock after a crash, in the dark, and only then" || no "Hyprland was told: $(cat "$t/hypr" 2>/dev/null)"
+rm "$t/bin/hyprctl"
+
+# The lock hangs and Minato starts another: the old one and the lock.sh that watches it have to go.
+rm -f "$t/open" "$t/count"
+run env FAILS=0 "$repo/scripts/scripts/lock.sh"; old=$(pgrep -f "$t/bin/qs"); kill -STOP $old
+run env FAILS=0 MINATO_LOCKED=1 "$repo/scripts/scripts/lock.sh" & heir=$!
+for _ in $(seq 60); do [ "$(cat "$t/count")" = 2 ] && break; sleep 0.05; done; sleep 0.5
+[ "$(cat "$t/count")" = 2 ] && [ "$(pgrep -fc "$t/bin/qs")" = 1 ] && [ "$(pgrep -f "$t/bin/qs")" != "$old" ] && [ -s "$t/xdg/island/locked" ] && kill -0 $heir \
+  && ok "the lock Minato starts replaces one that hangs, and stays" || no "after Minato started another: $(cat "$t/count") starts, $(pgrep -fc "$t/bin/qs") running"
+run env FAILS=0 "$repo/scripts/scripts/lock.sh" && [ "$(cat "$t/count")" = 2 ] && ok "another lock.sh then reports that the screen is locked" || no "a second lock was started beside it"
+touch "$t/open"; wait $heir; [ ! -s "$t/xdg/island/locked" ] && ok "and it ends once it is opened" || no "it ended, and the screen is still marked as locked"
+
+# After its guard was killed, the next Minato begins locked: it refuses the lock that Watari asks for and starts its own.
+# Watari's lock.sh still waits then. It must not be in the way, and has to say that it is locked, or Watari ends the session.
+rm -f "$t/open" "$t/count"; began=$(date +%s%N)
+run env FAILS=99 LOCK_TRIES=99 "$repo/scripts/scripts/lock.sh" 2>/dev/null & asks=$!
+for _ in $(seq 60); do [ -s "$t/count" ] && break; sleep 0.05; done
+run env FAILS=0 MINATO_LOCKED=1 bash -c 'echo 0 >"$STUB/count"; exec "$0"' "$repo/scripts/scripts/lock.sh" & heir=$!
+wait $asks; said=$? took=$((($(date +%s%N) - began) / 1000000))
+[ $said = 0 ] && [ $took -lt 3000 ] && ok "a lock.sh that waits lets in the one Minato starts, and reports it" || no "a lock.sh that waited for Minato's said $said after $took ms"
+touch "$t/open"; wait $heir
+
+# Never locks.
+rm -f "$t/open" "$t/count" "$t/told"; touch "$t/open"
+run env FAILS=99 LOCK_TRIES=3 "$repo/scripts/scripts/lock.sh" 2>/dev/null && no "lock.sh said locked when it never was"
+for _ in $(seq 100); do [ -e "$t/xdg/island/lock-failed" ] && break; sleep 0.1; done
+[ -e "$t/xdg/island/lock-failed" ] && [ "$(cat "$t/count")" = 3 ] && grep -q "could not lock" "$t/told" && ok "a lock that never locks gives up after its tries, and says so" \
+  || no "after $(cat "$t/count" 2>/dev/null) tries nothing says that it could not lock"
+# The desktop ends while the lock keeps failing: lock.sh stops trying. It must not
+# lock the next desktop, or report a failure there.
+rm -f "$t/open" "$t/count" "$t/xdg/island/lock-failed"; touch "$t/open"
+python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$t/xdg/wl-test"
+run env FAILS=99 LOCK_TRIES=20 WAYLAND_DISPLAY=wl-test "$repo/scripts/scripts/lock.sh" 2>/dev/null &
+sleep 1.5; rm -f "$t/xdg/wl-test"; sleep 3
+n=$(cat "$t/count"); sleep 3
+[ "$(cat "$t/count")" = "$n" ] && [ ! -e "$t/xdg/island/lock-failed" ] && ! pgrep -f "$t/bin/qs" >/dev/null && ok "once its desktop is gone it stops trying ($n tries)" \
+  || no "it went on trying after its desktop was gone: $n then $(cat "$t/count")"
+# The desktop ends while locked: "left-locked" tells the next one. A lock there has to be a new one, even while
+# the lock.sh of the old desktop is still running.
+rm -f "$t/open" "$t/count"; pkill -f "$t/bin/qs"; sleep 0.3
+desk() { python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$t/xdg/wl-$1"; }
+desk one; run env FAILS=0 WAYLAND_DISPLAY=wl-one "$repo/scripts/scripts/lock.sh"
+[ ! -e "$t/xdg/island/left-locked" ] || no "left-locked is there although the desktop still runs"
+rm -f "$t/xdg/wl-one"; pkill -KILL -f "$t/bin/qs"
+for _ in $(seq 60); do [ -s "$t/xdg/island/locked" ] || break; sleep 0.05; done
+[ -s "$t/xdg/island/left-locked" ] && ok "a desktop that ends while locked leaves left-locked behind" || no "nothing records that the desktop was locked when it ended"
+desk one; run env FAILS=0 WAYLAND_DISPLAY=wl-one "$repo/scripts/scripts/lock.sh"
+[ ! -e "$t/xdg/island/left-locked" ] || no "it is locked again, and left-locked is still there"
+echo 0 >"$t/count"; desk two; run env FAILS=0 WAYLAND_DISPLAY=wl-two "$repo/scripts/scripts/lock.sh" && [ "$(cat "$t/count")" = 1 ] \
+  && ok "the lock of another desktop is not taken for this one's" || no "it reports the lock of the last desktop as its own"
+# The keeper that was killed may take a moment to go. A stand-in for flock says once that it still holds the lock.
+printf '#!/bin/sh\n[ "$*" != "-n -E 75 9" ] || ! rm "$STUB/held" 2>/dev/null || exit 75\nexec %s "$@"\n' "$(command -v flock)" >"$t/bin/flock"; chmod +x "$t/bin/flock"
+echo 0 >"$t/count"; : >"$t/held"; desk three; run env FAILS=0 WAYLAND_DISPLAY=wl-three "$repo/scripts/scripts/lock.sh" && [ "$(cat "$t/count")" = 1 ] && [ ! -e "$t/held" ] \
+  && ok "nor is it while its killed keeper still holds on" || no "while the killed keeper of the last desktop holds on, its lock is reported as this one's"
+rm "$t/bin/flock"
+touch "$t/open"; sleep 0.3; [ ! -e "$t/xdg/island/left-locked" ] || no "it was opened, and left-locked is there"
+
+pkill -f "$t/bin/qs" 2>/dev/null; sleep 0.3
+rm -f "$t/open" "$t/count" "$t/slept" "$t/xdg/island/lock-failed"
+run env FAILS=1 "$repo/scripts/scripts/sleep.sh" 2>/dev/null
+[ "$(cat "$t/slept" 2>/dev/null)" = "suspend locked" ] && ok "Sleep locks first, and sleeps once it is locked" \
+  || no "Sleep did: $(cat "$t/slept" 2>/dev/null || echo nothing)"
+touch "$t/open"; sleep 0.5
+rm -f "$t/open" "$t/count" "$t/slept"; touch "$t/open"
+if run env FAILS=99 LOCK_TRIES=3 "$repo/scripts/scripts/sleep.sh" 2>/dev/null; then no "sleep.sh said it slept unlocked"; fi
+sleep 1
+[ ! -e "$t/slept" ] && ok "Sleep stays awake when the screen cannot lock" || no "it slept unlocked: $(cat "$t/slept")"
+exit $bad

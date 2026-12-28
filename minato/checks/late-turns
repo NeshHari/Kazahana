@@ -1,0 +1,26 @@
+# Programs that say when a commit is to be shown: after the one before it (fifo-v1), or at a time
+# (commit-timing-v1).
+. "$MINATO_HERE/checks/common"
+"$try" start 1280x720
+python=$(command -v python3); turns() { "$try" run timeout 20 "$python" "$MINATO_HERE/checks/turns.py" "$@" 2>&1; }
+said=$(turns fifo 30)
+is "thirty pictures at once are all shown" "$(grep -vc lost <<<"$said")" 30
+is "and none with another (the last after $(tail -1 <<<"$said") ms)" "$(awk 'NR > 1 && $1 - last < 8 { bad++ } { last = $1 } END { print bad + 0 }' <<<"$said")" 0
+said=$(turns time 700)
+is "a picture for later comes then ($said ms)" "$(awk '{ print ($1 >= 690 && $1 < 900) }' <<<"$said")" 1
+is "one whose time is over comes at once" "$(turns time -500 | awk '{ print ($1 < 200) }')" 1
+# A program ends while a commit of its own waits for an hour from now: that is dropped with it, and
+# its open file too.
+kept() { ls -l "/proc/$(cat "$TRY_DIR/pid")/fd" | grep -c 'memfd:picture'; }
+"$try" run timeout -s KILL 6 "$python" "$MINATO_HERE/checks/turns.py" time 3600000 >/dev/null 2>&1 & put_off=$!; there() { [ "$(kept)" -gt 0 ]; }; until_ there
+is "a program with a picture for much later is there" "$(kept | awk '{ print ($1 > 0) }')" 1
+wait $put_off 2>/dev/null || true
+none() { [ "$(kept)" = 0 ]; }; until_ none; is "and once it is gone nothing of it is kept" "$(kept)" 0
+# On a hidden workspace it goes on all the same, if slowly: the first two are discarded unseen, and
+# the third is there when the workspace is shown.
+"$try" run timeout 30 "$python" "$MINATO_HERE/checks/turns.py" fifo 3 4 >"$TRY_DIR/away.log" 2>&1 & there() { ask windows | grep -q "hidden false"; }; until_ there
+o key logo+2; two() { [ "$(grep -c lost "$TRY_DIR/away.log")" = 2 ]; }; until_ two
+is "on another workspace nobody waits for ever" "$(grep -c lost "$TRY_DIR/away.log") of $(grep -c . "$TRY_DIR/away.log")" "2 of 2"
+o key logo+1; three() { [ "$(grep -c . "$TRY_DIR/away.log")" = 3 ]; }; until_ three
+is "and the last one is shown to whoever comes back" "$(tail -1 "$TRY_DIR/away.log" | grep -c '^[0-9.]*$')" 1
+clean

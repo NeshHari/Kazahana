@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# No black frame between two desktops, and a bare background has the picture's colour.
+#
+#   BARE=9      how many bare frames in a row are allowed before the picture covers them
+#   N=3         how many times there and back
+# The next desktop is filmed from the moment it accepts a client (watari/examples/film.rs). There is no
+# graphics card here, so the text console and the moment without a desktop do not show: for those, film
+# the real screen with a camera and run tests/check/black.py FILM.mp4.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+python3 "$here/black.py" --test
+[ "$crossing" = desk ] || { echo "FAILED: only without CROSSING=guest"; exit 1; }
+crossing_ready; crossing_begin xmonad
+pane one 3a5a8a; pane two 8a3a5a
+wrong=
+for i in $(seq "${N:-1}"); do
+  for to in niri xmonad; do
+    film "$out/$i-$to" & filming=$!
+    sleep 0.5; go "$to"; sleep 0.5
+    touch "$out/$i-$to/stop"; wait $filming || true
+    python3 "$here/black.py" --bare "${BARE:-9}" "$out/$i-$to" || wrong=1
+  done
+done
+# niri gets the theme's own background back once the crossing has settled (session.rs, SETTLED).
+go niri
+[ -s "$h/.config/niri/ground.kdl" ] || fail "niri was not told the colour of the picture"
+_again() { ! grep -q backdrop-color "$h/.config/niri/ground.kdl"; }
+until_ 12 _again || fail "niri keeps the colour of the last picture"
+[ -z "$wrong" ] || exit 1
+ok "no frame was black on the way"

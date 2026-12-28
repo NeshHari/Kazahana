@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# The highlight that runs from button to button like honey: it never leaps, there is never a second one, letters stay readable in every frame, and at rest it fits the button's box and nothing is drawn.
+#   w-honey [table themes faults live]
+#   SCENES="row grid" LARGE=3 w-honey film     those scenes enlarged, one sheet of pictures for each
+#   (THEME=dark,light and FRAMES=004,007,011 choose the pictures; CROP, SCALE and TILE lay out the sheet)
+# "table" goes frame by frame through a row, a column and a grid with the clock stepped by hand
+# (w-honey.qml) and measures every picture (w-honey.mjs); "themes" does the row in every other
+# theme; "faults" breaks it on purpose; "live" uses the focus widget by pointer and by keys.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+parts=("$@"); [ $# -gt 0 ] || parts=(table themes faults live)
+begin 1280x800
+island=$repo/quickshell/.config/quickshell/island
+gl=(env __EGL_VENDOR_LIBRARY_DIRS="$here/.tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$here/.tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe)
+# A Quickshell configuration sees only its own folder, so the test window goes into a copy of the island.
+laid() { rm -rf "$out/$1"; mkdir -p "$out/$1"; cp -rL "$island" "$out/$1/table"; cp "$here/w-honey.qml" "$out/$1/table/honey-table.qml"; }
+gone_through() { # NAME THEME SCENES [FAULT]
+  local f=$out/$1; mkdir -p "$f/pictures" "$f/state/xw"; echo "$2" >"$f/state/xw/theme"
+  "$desk" run "${gl[@]}" OUT="$f/pictures" SCENES="$3" FAULT="${4:-}" LARGE="${LARGE:-1}" XDG_STATE_HOME="$f/state" timeout 90 qs -p "$f/table/honey-table.qml" --no-color >"$f/log" 2>&1 || { tail -8 "$f/log"; fail "the run \"$1\" did not end"; }
+  grep -q "honey END" "$f/log" || { tail -8 "$f/log"; fail "the run \"$1\" did not end"; }
+  if grep -Ei 'binding loop|TypeError|ReferenceError|is not a type|Cannot assign|Unable to assign|ShaderEffect.*(fail|error)|seseragi:' "$f/log" | sort -u | head -5 | grep .; then fail "errors in the log of the run \"$1\""; fi
+}
+judged() { node "$here/w-honey.mjs" "$out/$1/log" "$out/$1/pictures" >"$out/$1/said" 2>&1; }
+
+table() {
+  laid table; gone_through table dark "row column cut wide tools grid days long out lone rest theme"
+  judged table || { cat "$out/table/said"; fail "the highlight is wrong in a row, a column or a grid"; }
+  tail -1 "$out/table/said"
+  ok "a row, a column and a grid, turned round, in a hurry, scrolled, hidden, a new theme and accent on the way, less motion"
+}
+themes() {
+  local t; for t in $("$here/contracts" --names themes); do
+    [ $t != dark ] || continue
+    laid "$t"; gone_through "$t" "$t" "row lone"; judged "$t" || { cat "$out/$t/said"; fail "the highlight is wrong in the theme $t"; }
+    echo "$t $(tail -1 "$out/$t/said")"
+  done; ok "readable in every theme"
+}
+faults() {
+  # Words that change colour as soon as their button is chosen, not when the highlight arrives.
+  laid letters; sed -i 's/used = true; }/used = false; }/' "$out/letters/table/parts/Inked.qml"
+  # Checked in the days: over the thin highlight of a button both inks can be read.
+  gone_through letters dark days; if judged letters; then fail "words that turn too early are not noticed"; fi
+  grep -q "contrast of" "$out/letters/said" || { cat "$out/letters/said"; fail "words that turn too early are found, but for another reason"; }
+  laid leap; gone_through leap dark row leap; if judged leap; then fail "a leap is not noticed"; fi
+  grep -q "leaps" "$out/leap/said" || { cat "$out/leap/said"; fail "a leap is found, but for another reason"; }
+  laid two
+  sed -i 's/full: armed || primary || chosen \&\& !choice/full: armed || primary || chosen/' "$out/two/table/parts/Button.qml"
+  gone_through two dark row; if judged two; then fail "a second highlight is not noticed"; fi
+  grep -q "plates in" "$out/two/said" || { cat "$out/two/said"; fail "a second highlight is found, but for another reason"; }
+  laid neck; sed -i 's/out\[12\] = dy/out[12] = 0 * dy/' "$out/neck/table/seseragi/water.mjs"
+  gone_through neck dark wide; if judged neck; then fail "a neck is not noticed"; fi
+  grep -q "a neck of" "$out/neck/said" || { cat "$out/neck/said"; fail "a neck is found, but for another reason"; }
+  laid loose; sed -i 's/within: root.within; //' "$out/loose/table/parts/Honey.qml"
+  gone_through loose dark tools; if judged loose; then fail "a highlight outside its row is not noticed"; fi
+  grep -q "is outside" "$out/loose/said" || { cat "$out/loose/said"; fail "a highlight outside is found, but for another reason"; }
+  ok "words that turn too early, a leap, a second highlight, a neck in it and one outside its row are each found when put in on purpose"
+}
+live() { # The focus widget at 1280x800: 15, 25, 50, 90 and Deep, by pointer and by keys.
+  vin() { printf '%s\n' "$*" >"$dir/kin"; }
+  to() { vin "m $1 336 1280 800"; }
+  frames() { timeout 10 "$desk" run qs ipc -c island call activities frames; }
+  local a b x n
+  to 640; ask open session; shown session; rest; says "s['picked']=='25' and s['work']==25"
+  to 341; says "s['near']=='15'"; for x in 378 415 453; do to $x; sleep 0.05; done; says "s['near']=='90' and not s['moving']"
+  ok "the highlight under the pointer follows it"
+  ask speed 0.15; "$desk" key -k Right; sleep 0.12; for n in 0 1 2; do "$desk" shot "$out/live-$n.png"; done
+  "$desk" key -k Right; "$desk" key -k Left; ask speed 1; says "s['picked']=='50' and s['work']==50 and not s['moving']"
+  to 341; vin "b 272 1"; sleep 0.05; vin "b 272 0"; says "s['picked']=='15' and s['work']==15"
+  ok "arrows and a click send the highlight to the length they choose, also while it is on its way"
+  to 640; sleep 1; rest; a=$(frames); sleep 3; b=$(frames); [ $((b - a)) -le 1 ] || fail "$((b - a)) frames in three seconds at rest"
+  ok "at rest $((b - a)) frames in three seconds"
+}
+film() {
+  local n t pictures; LARGE=${LARGE:-3} THEME=${THEME:-dark} FRAMES=${FRAMES:-}; THEME=${THEME//,/ } FRAMES=${FRAMES//,/ }
+  for t in $THEME; do
+    laid film; gone_through film "$t" "${SCENES:-row}"
+    for n in $(sed -n 's/.*honey {"name":"\([a-z-]*\)".*/\1/p' "$out/film/log" | sort -u); do
+      pictures=("$out"/film/pictures/"$n"-0[0-2]?-a.ppm); [ -z "$FRAMES" ] || pictures=($(printf "$out/film/pictures/$n-%s-a.ppm " $FRAMES))
+      magick montage "${pictures[@]}" -crop "${CROP:-930x140+60+110}" +repage -scale "${SCALE:-60%}" -tile "${TILE:-4x}" -geometry +4+4 "$out/$n-$t.png"
+    done
+  done
+}
+for p in "${parts[@]}"; do "$p"; done
+clean

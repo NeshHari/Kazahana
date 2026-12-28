@@ -1,0 +1,26 @@
+# X11 programs, by way of xwayland-satellite.
+. "$MINATO_HERE/checks/common"
+command -v xwayland-satellite >/dev/null || { echo "skipped: xwayland-satellite is missing (nix-build minato/tools.nix -o minato/.tools)"; exit; }
+"$try" start 1920x1080,1280x720@1.25
+X=$("$try" log | sed -n 's/^minato: DISPLAY=//p')
+is "there is a display, and nothing runs for it yet" "$([ -n "$X" ] && echo yes) $("$try" log | grep -c 'an X11 program came')" "yes 0"
+"$try" run xterm -bg '#89b4fa' -fg '#11111b' -title x-one >/dev/null 2>&1 & sleep 5; look
+is "xterm is a window like any other" "$(at 1500,900) $("$try" log | grep -c 'an X11 program came')" "89b4fa 1"
+"$try" run xterm -bg '#a6e3a1' -title x-two -e sh -c "read line; echo \"\$line\" >$TRY_DIR/xline; sleep 100" >/dev/null 2>&1 & sleep 2.5; look
+is "two of them share the screen" "$(at 700,900) $(at 1700,900)" "89b4fa a6e3a1"
+o key h; o key i; o key return; sleep 0.5; is "it hears the keyboard" "$(cat "$TRY_DIR/xline" 2>/dev/null)" hi
+printf 'from wayland' | run wl-copy; sleep 0.5; is "it can paste what a Wayland program copied" "$(run timeout 5 xclip -o -selection clipboard)" "from wayland"
+o key logo+shift+c; sleep 1; o key logo+c; sleep 1.5; look; a=$(at 700,900)
+is "one closes and the other takes the room" "$a" "$(at 1700,900)"
+pkill -P "$(cat "$TRY_DIR/pid")" xwayland-satel || true; sleep 2.5
+"$try" run xterm -bg '#f38ba8' >/dev/null 2>&1 & sleep 3.5; look
+is "it can be told to end" "$("$try" log | grep -c 'satellite ended')" 1
+is "after a crash of the X server the next program starts it again" "$(at 960,950) $("$try" log | grep -c 'an X11 program came')" "f38ba8 2"
+n=${X#:}; ours=$(cat "/tmp/.X$n-lock")
+# the number is free at once for another desktop on this machine: its lock has another process in it
+left() { local now; now=$(cat "/tmp/.X$n-lock" 2>/dev/null || true); [ -z "$now" ] || [ "$now" = "$ours" ] || { echo 0; return; }; find "/tmp/.X$n-lock" "/tmp/.X11-unix/X$n" 2>/dev/null | wc -l; }
+gone() { [ "$(left)" = 0 ]; }
+is "while it runs its two files are there" "$(left)" 2
+"$try" stop; until_ gone
+is "and it leaves nothing behind" "$(left)" 0
+is "nothing went wrong on the way" "$("$try" log | grep -cE 'panicked|broke the protocol|could not')" 0

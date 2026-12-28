@@ -1,0 +1,43 @@
+# Keys typed right after M-p, which opens the launcher. Here no launcher ever comes, so they wait a
+# second and go to the window. With an island: tests/check/w-typed-at-once.
+. "$MINATO_HERE/checks/common"
+export XKB_DEFAULT_LAYOUT=us
+"$try" start 1280x720
+trap 'exec 7>&- || true; "$try" stop' EXIT
+cat >"$TRY_DIR/typed.qml" <<'Q'
+import QtQuick
+import Quickshell
+ShellRoot { FloatingWindow { title: Quickshell.env("TITLE") || "typed"; TextInput { anchors.fill: parent; focus: true; onTextChanged: console.log("text " + text + " at " + Date.now()) } } }
+Q
+"$try" run qs -p "$TRY_DIR/typed.qml" --no-color >"$TRY_DIR/typed.log" 2>&1 & until_ grep -q "Configuration Loaded" "$TRY_DIR/typed.log"; until_ window 1; rest
+typed() { grep -oE 'text .* at' "$TRY_DIR/typed.log" | tail -1 | cut -d' ' -f2; }
+# after TEXT MS: how many ms after that moment the window had this text
+after() { echo $(($(grep -oE "text $1 at [0-9]+" "$TRY_DIR/typed.log" | head -1 | cut -d' ' -f4) - $2)); }
+now() { date +%s%3N; }
+has() { [ "$(typed)" = "$1" ]; }
+o key a; until_ has a
+t=$(now); at_once "key logo+p" "key b" "key shift+c" "key d"; until_ has abCd; ms=$(after ab $t)
+is "after M-p nothing is written into the window at once ($ms ms)" "$([ "$ms" -ge 900 ] && echo yes)" yes
+is "a second later all of it is, in order and with its capitals" "$(typed)" abCd
+t=$(now); o key e; until_ has abCde; ms=$(after abCde $t); is "then keys go their way again (after $ms ms)" "$([ "$ms" -lt 900 ] && echo yes)" yes
+stays() { n=$(typed); sleep 0.5; [ "$(typed)" = "$n" ]; }; repeats() { [ "$(typed | wc -c)" -gt 8 ]; }
+o key logo+p; o hold f; until_ repeats; o let f; until_ stays
+is "one that is still held repeats, and stops when it is let go" "$([ ${#n} -gt 7 ] && stays && echo yes)" yes
+o key logo+p; "$try" run wtype xyz; until_ has "${n}xyz"; is "a program that typed and is gone is heard too" "$(typed)" "${n}xyz"
+
+# Another window gets the keyboard meanwhile: what was typed is not for that one.
+TITLE=other "$try" run qs -p "$TRY_DIR/typed.qml" --no-color >"$TRY_DIR/other.log" 2>&1 & until_ grep -q "Configuration Loaded" "$TRY_DIR/other.log"; until_ are 2; rest
+other() { grep -oE 'text .* at' "$TRY_DIR/other.log" | tail -1 | cut -d' ' -f2; }
+o key h; heard() { [ "$(other)" = h ]; }; until_ heard; is "another window has the keyboard" "$(other)" h
+at_once "key logo+p" "key b" "key logo+j" "key c"; sleep 2.5
+is "what waited goes to nobody when the keyboard has moved" "$(typed) $(other)" "${n}xyz h"
+o key logo+j; rest; o key i; heard() { [ "$(other)" = hi ]; }; until_ heard; is "and that window is typed into again" "$(other)" hi
+o key logo+c; until_ are 1; rest
+
+rm -f "${TRY_DIR:?}/words"; mkfifo "$TRY_DIR/words"; "$try" run python3 "$MINATO_HERE/checks/shut.py" <"$TRY_DIR/words" >"$TRY_DIR/shut.log" 2>&1 & exec 7>"$TRY_DIR/words"
+until_ grep -q ready "$TRY_DIR/shut.log"
+at_once "key logo+p" "key s" "key e" "key c"; echo lock >&7; until_ grep -q locked "$TRY_DIR/shut.log"; sleep 1; echo open >&7; until_ grep -q open "$TRY_DIR/shut.log"; sleep 0.8
+is "what waits when the lock comes is thrown away" "$(typed)" "${n}xyz"
+o key g; until_ has "${n}xyzg"; is "and after it the window has its keys" "$(typed)" "${n}xyzg"
+is "what was typed is in no log" "$("$try" log | grep -ciE 'abCd|xyz')" 0
+clean

@@ -1,0 +1,26 @@
+// Written by themes/build from themes/ukiyo.toml. Change that, not this.
+// watari theme copies this to theme.kdl, which config.kdl includes.
+layout {
+    border {
+        active-color "#ecd386"
+        inactive-color "#1b3547"
+        urgent-color "#eea25e"
+    }
+    insert-hint {
+        color "#ecd38660"
+    }
+    tab-indicator {
+        active-color "#ecd386"
+        inactive-color "#2a475b"
+    }
+    shadow {
+        on
+        softness 30
+        spread 0
+        offset x=0 y=12
+        color "#000000e6"
+    }
+}
+overview {
+    backdrop-color "#07131c"
+}

@@ -1,0 +1,84 @@
+# How drivers behave beyond their shape: DRIVER HABIT VALUE  # source
+# DRIVER<560 and DRIVER>=560 are releases of NVIDIA's driver; all of its lines were read in 525.147 to 621.73.
+# Read in the drivers' sources, not seen on a card. Paths are of the Linux kernel, drivers/gpu/drm/,
+# and of github.com/NVIDIA/open-gpu-kernel-modules, kernel-open/nvidia-drm/. A GUESS says so.
+# What every driver does (EBUSY, EACCES, EINVAL, ENOSPC, ERANGE) is in src/card/rules.rs and frames.rs: drm_atomic*.c.
+
+# scales in thousandths: 16000 is sixteen times as large on the screen
+amdgpu     plane-most-scale 16000          # amd/display/amdgpu_dm/amdgpu_dm_plane.c, amdgpu_dm_plane_helper_check_state
+amdgpu     plane-least-scale 250           # the same, and max_downscale_factor in *_resource.c; 167 on most from RDNA 2 on
+amd-deck   plane-least-scale 358           # dcn301_resource.c
+amdgpu     plane-least-wide 24             # the same: the part that is seen
+amdgpu     plane-least-high 12
+amdgpu     needs-primary 1                 # amdgpu_dm_crtc.c, amdgpu_dm_crtc_helper_atomic_check
+amdgpu     cursor-sizes 1                  # amdgpu_dm_cursor.c, dm_check_cursor_fb: linear, 64, 128 or 256 to a line, no gap
+# The rules are those of Linux 7.3, whatever kernel a card was recorded with.
+amdgpu     cursor-whole 1                  # amdgpu_dm_cursor.c, dm_check_cursor_fb: "Cropping not supported for cursor plane"
+amdgpu     cursor-follows 2                # amdgpu_dm_cursor.c, amdgpu_dm_crtc_get_cursor_mode: over a film, a scaled picture or a hole it takes a pipe of its own
+amd-polaris cursor-follows 1               # amdgpu_dm.c, amdgpu_dm_atomic_check: "Overlay cursor not supported on DCE", so there it is refused
+amd-rx580  cursor-follows 1                # the same: display engine DCE 11.2
+amd-r7-360 cursor-follows 1                # DCE 8
+amd-rdna4  cursor-follows 3                # the same two files: DCN 4.0.1 and later only ask that it is neither scaled nor turned
+amdgpu     pipes -1                        # amd/display/dc/resource/*/*_resource.c: pipe_count is num_timing_generator, one for each screen it can drive; every plane takes one
+amdgpu     pipe-most-mhz 1200              # above it a screen takes two: dispclk_mhz in dc/dml/dcn*/dcn*_fpu.c, 1015 to 1284 before RDNA 3. More there, so too strict: GUESS for those
+amdgpu     primary-may-be-small 1          # amdgpu_dm_plane.c lets it; a hole makes the cursor need a plane of its own
+amdgpu     mends-link-itself 1             # amd/display/amdgpu_dm/amdgpu_dm_irq.c: a bad DisplayPort link is trained anew by the driver; nothing in it sets link-status to Bad
+radeon     mends-link-itself 1             # radeon/radeon_connectors.c, radeon_connector_hotplug: the same
+amdgpu     modeset-takes-ms 300            # GUESS for the driver itself; a screen can take 1 to 2 s: gitlab drm/amd 6193, 5709
+
+nvidia-drm cursor-sizes 2                  # nvidia-drm-crtc.c, cursor_plane_req_config_update; nvkms-evo3.c: 32, 64, 128, 256 square
+nvidia-drm early-event 1                   # nvidia-drm-modeset.c, __will_generate_flip_event: cursor alone, and the first picture
+nvidia-drm<570 away-turns-off 1            # nvidia-drm-drv.c, nv_drm_master_drop, while there is no console of the driver's own: fbdev=1 was not the default
+nvidia-drm no-beats 1                      # nvidia-drm-drv.c: drm_vblank_init only for kernels before 4.20 (NV_DRM_CRTC_STATE_HAS_NO_VBLANK), and from 610 with vblank=1, which is not the default
+nvidia-drm<560 no-fence-in 1               # nvidia-drm-crtc.c, plane_req_config_update: a fence without syncpts, which only Tegra has, is -1 (EPERM)
+nvidia-drm<555 no-sync-objects 1           # nvidia-drm-drv.c: no DRIVER_SYNCOBJ
+nvidia-drm stuck-until-waited-ms 3000      # nvidia-drm-modeset.c, nv_drm_atomic_commit: EBUSY as long as a flip has not ended, but a commit that may wait does so for 3 s and goes on
+nvidia-drm primary-may-be-small 1          # GUESS: nothing in nvidia-drm-crtc.c asks for more
+nvidia-drm plane-most-scale 8000           # GUESS; NVKMS decides, nvkms-hw-flip.c
+nvidia-drm plane-least-scale 500           # GUESS, the same
+nvidia-drm modeset-takes-ms 500            # GUESS
+
+nouveau    cursor-sizes 2                  # nouveau/dispnv50/curs507a.c
+nouveau    primary-may-be-small 1          # nouveau/dispnv50/wndwc37e.c, from Volta on
+
+i915       cursor-sizes 1                  # i915/display/intel_cursor.c, i9xx_cursor_size_ok: 64, 128 or 256 wide
+i915       primary-may-be-small 1          # i915/display/intel_plane.c, from generation 9 on
+i915       plane-most-scale 1024000        # i915/display/skl_scaler.c, skl_update_scaler: larger has no limit of its own, only the sizes below
+i915       scaler-least 8                  # the same: skl_scaler_min_src_size and _min_dst_size
+i915       scaler-most 4096                # the same, as generation 9 has it; from 11 on it is more
+i915       scalers-at-once 2               # i915/display/intel_display_device.c; the third pipe of generation 9 has one only, which is not played
+i915       plane-least-wide 6              # i915/display/skl_universal_plane.c, icl_plane_min_width; generation 9 takes 1, 13 takes 4
+i915       cursor-least-high 8             # i915/display/intel_cursor.c, i9xx_cursor_size_ok: and never higher than wide
+i915       plane-least-scale 334           # skl_scaler.c, calculate_max_scale: a little under three times smaller
+i915       turning-needs-tiles 1           # i915/display/skl_universal_plane.c
+i915       wide-needs-two 5120             # i915/display/intel_display.c, intel_atomic_check_joiner
+i915       modeset-takes-ms 200            # GUESS
+xe         cursor-sizes 1                  # xe builds i915/display
+xe         primary-may-be-small 1
+xe         plane-most-scale 1024000        # as i915
+xe         scaler-least 8                  # as i915
+xe         scaler-most 4096                # skl_scaler.c, skl_scaler_max_src_size: as wide as this from version 14 on
+xe         scalers-at-once 2               # as i915
+xe         plane-least-wide 4              # skl_universal_plane.c, adl_plane_min_width
+xe         cursor-least-high 8             # as i915
+xe         plane-least-scale 334
+xe         turning-needs-tiles 1
+xe         wide-needs-two 5120             # intel_display.c, intel_mode_valid_max_plane_size; 6144 from version 30 on (Panther Lake)
+xe         modeset-takes-ms 200            # GUESS
+
+vmwgfx     hides-cursor 1                  # drm_plane.c, drm_mode_getplane_res: a cursor plane with a hotspot, for atomic programs
+vmwgfx     table-does-nothing 1            # vmwgfx/vmwgfx_kms.c, vmw_du_crtc_gamma_set: only the palette of 8 bit modes
+virtio_gpu hides-cursor 1                  # the same
+virtio_gpu shows-at-once 1                 # vkms.rst, Virtual hardware (vblank-less) mode
+
+# without a fence, a flip waits until what is drawing into the picture is done
+amdgpu     waits-for-drawing 1             # amd/display/amdgpu_dm/amdgpu_dm_plane.c, prepare_fb: drm_gem_plane_helper_prepare_fb, the buffer's own fences
+i915       waits-for-drawing 1             # i915/display/intel_plane.c, intel_prepare_plane_fb: the same
+xe         waits-for-drawing 1             # the same file
+nouveau    waits-for-drawing 1             # nouveau/dispnv50/wndw.c, nv50_wndw_prepare_fb
+radeon     waits-for-drawing 1             # radeon/radeon_display.c, radeon_crtc_page_flip_target: waits for the write fence
+virtio_gpu waits-for-drawing 1             # virtio/virtgpu_plane.c, virtio_gpu_plane_prepare_fb
+vmwgfx     waits-for-drawing 1             # GUESS; its host takes commands and pictures in one line
+# nvidia-drm has none: its buffers carry no fences of the drawing. From 560 on its EGL gives one to hand over.
+# From 565 on it waits for fences that are on a buffer (nvidia-drm-modeset.c, drm_atomic_helper_prepare_planes);
+# GUESS: its EGL puts none there. The open and the closed kernel modules have the same nvidia-drm.

@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Many crossings one after the other: no number that a program in a terminal counts and no typed line is lost.
+#   TIMES=10      how many crossings, xmonad and niri in turn; after them two more, the second begun while windows still come
+#   LETTERS=1500  how long each line of the program is that writes much
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+crossing_ready
+(cd "$repo/watari" && cargo build -q --release --example stand)
+rm "$h/.config/ghostty"; cp -rL "$repo/ghostty/.config/ghostty" "$h/.config/ghostty"; rm -f "$h/.config/ghostty/shell" "$h/.config/ghostty/theme"
+ln -s "$repo/fish/.config/fish" "$h/.config/fish"
+t=$out/t; rm -rf "$t"; mkdir -p "$t"; touch "$rt/greeted"
+crossing_begin xmonad
+of() { inside watari keep --list | python3 -c 'import json, sys
+for one in map(json.loads, sys.stdin):
+    if eval(sys.argv[1], {}, one): print(eval(sys.argv[2], {}, one))' "$1" "$2"; }
+shown() { [ "$(of 'window and not waits' id | wc -l)" = "$1" ]; }
+stand_() { local d=; [ "$now" != niri ] || d=$(ls -t "$rt"/niri.*.sock | head -1); inside env ${d:+NIRI_SOCKET="$d"} stand "$@"; }
+wins() { stand_ | python3 -c 'import json, sys
+for w in map(json.loads, sys.stdin):
+    if eval(sys.argv[1]): print(w["id"])' "$1"; }
+type_() { inside wtype "$@"; sleep 0.2; }
+to_() { stand_ focus "$(wins "$1" | head -1)"; sleep 0.3; }
+more() { local n; n=$(desk_says 'len(wins)'); "$@"; until_ 20 _more "$n" || fail "no window came of: $*"; }
+open_() { WAYLAND_DISPLAY=$(_door) "$h/scripts/terminal.sh" "$@" 9>&-; }
+
+# Writes each number to the screen, and with its time to a file.
+cat >"$t/count" <<'IN'
+#!/usr/bin/env bash
+echo $$ >"$1.pid"; i=0
+while sleep "$2"; do i=$((i + 1)); printf '\e[3%dmnumber %d\e[0m %s\n' $((i % 7 + 1)) $i "$3"; echo "$i ${EPOCHREALTIME/./}" >>"$1"; done
+IN
+chmod +x "$t/count"
+more open_ -e "$t/count" "$t/slow" 0.02
+more open_ -e "$t/count" "$t/much" 0.002 "$(printf 'x%.0s' $(seq "${LETTERS:-1500}"))"
+_open ghostty --gtk-single-instance=false --class=desk.own -e watari keep "$t/count" "$t/own" 0.02
+_open ghostty --gtk-single-instance=false --class=desk.typed -e watari keep bash -c "echo \$\$ >$t/typed.pid; exec cat >$t/typed"
+more open_; to_ 'w["app"] == "com.mitchellh.ghostty" and "count" not in w["title"]'
+echo "$t/count $t/shell 0.02" >"$t/go"; type_ ". $t/go" -k Return
+until_ 10 test -s "$t/shell" || fail "the count in the shell did not begin"
+all="slow much own typed shell"; for n in $all; do until_ 5 test -s "$t/$n.pid" || fail "$n did not begin"; done
+alive() { local n; for n in $all; do kill -0 "$(cat "$t/$n.pid")" 2>/dev/null || fail "$n has ended $1"; done; }
+line=0; typed_() { line=$((line + 1)); to_ 'w["app"] == "desk.typed"'; type_ "line $line" -k Return; }
+until_ 5 shown 5 || fail "not five terminals: $(of True '(runs, window, waits)')"
+typed_
+for k in $(seq "${TIMES:-10}"); do
+  if [ "$now" = xmonad ]; then to=niri; else to=xmonad; fi
+  go $to; until_ 5 shown 5 || fail "crossing $k: not all have a window: $(of True '(runs, window, waits)')"
+  alive "with crossing $k"; typed_; echo "   $k, to $to: $took ms"
+done
+shot "$out/often.png"
+whole() { python3 - "$t" <<'IN'
+import sys
+from pathlib import Path
+t, bad = Path(sys.argv[1]), 0
+for name in ("slow", "much", "own", "shell"):
+    rows = [tuple(map(int, l.split())) for l in (t / name).read_text().splitlines()]
+    numbers = [n for n, _ in rows]
+    whole = numbers == list(range(1, len(rows) + 1))
+    print(f"   {name}: 1 to {numbers[-1]}, {'none missing, none twice' if whole else 'BROKEN'}; the longest it had to wait {max(b[1] - a[1] for a, b in zip(rows, rows[1:])) / 1000:.0f} ms")
+    bad |= not whole
+sys.exit(bad)
+IN
+}
+whole || fail "a number is missing"
+[ "$(cat "$t/typed")" = "$(seq -f 'line %g' $line)" ] || fail "typed were $line lines, and there are: $(cat "$t/typed")"
+ok "${TIMES:-10} crossings: every number is there, and all $line lines typed between them"
+
+# On to the next desktop as soon as Watari allows it, while windows still come.
+timeout 60 watari to niri || fail "\"watari to niri\" says no"
+n=$(said "^watari: xmonad is ready, "); end=$((SECONDS + 30))
+until timeout 30 watari to xmonad 2>"$out/no"; do [ $SECONDS -lt $end ] || fail "does not go on: $(cat "$out/no")"; sleep 0.02; done
+until_ 40 _said_more "^watari: xmonad is ready, " "$n" || fail "xmonad was not ready in time"; now=xmonad; lifted
+echo "   came back at once: $(of 'window' id | wc -l) of 5 have a window"
+alive "with two crossings at once"
+# The next terminals to open take over the sessions without a window.
+while left=$(of 'not window' id | wc -l); [ "$left" -gt 0 ]; do
+  open_; _fewer() { [ "$(of 'not window' id | wc -l)" -lt "$left" ]; }
+  until_ 10 _fewer || fail "a new terminal does not take over a session that was left: $(of True '(runs, window, waits)')"
+done
+sleep 0.5; alive "after two crossings at once"; whole || fail "a number is missing"
+ok "two crossings at once: nothing has ended, and the next terminals take over the sessions that were left"

@@ -1,0 +1,264 @@
+#!/usr/bin/env bash
+# The system and connections widgets by keys: processor, memory and network, closing a program, Wi-Fi, Bluetooth and VPN.
+#
+#   tests/check/w-machine                          the check, about two minutes
+#   PARTS="system" or "links"                      only that part
+#   PARTS="battery"                                what a laptop's battery says, and when it warns
+#   PARTS="pair"                                   what can go wrong while a device is paired
+#   PARTS="late"                                   BlueZ starts after the island
+#   LOOK=dark,light SIZE=1280x800 …              pictures of every state instead
+#
+# tests/check/links.py plays NetworkManager, BlueZ and UPower on a separate bus; nmcli is the
+# real one. links.py logs what it was asked, and asked() reads that.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}/machine bus=$dir-links
+PATH="$here/.tools/bin:$PATH"
+rm -rf "$out"; mkdir -p "$out/bin"
+# Matches the whole path, so that no other program of that name is killed.
+fed() { pkill -f "^$out/hungry" || true; }
+trap 'fed; "$desk" stop; "$here/links-bus" stop "$bus"' EXIT
+fail() { echo "FAILED: $*"; "$desk" shot "$out/failed.png" 2>/dev/null || true; machine state | cut -c1-900; echo; radio state; echo; tail -5 "$bus/asked" 2>/dev/null; tail -5 "$dir/island.log"; exit 1; }
+# A terminal is only logged, not opened.
+printf '#!/bin/sh\necho "$@" >>"%s/terminal"\n' "$out" >"$out/bin/ghostty"; chmod +x "$out/bin/ghostty"
+ipc() { timeout 10 "$desk" run qs ipc -c island call "$@"; }
+ask() { ipc island "$@"; }
+machine() { ipc machine "$@"; }
+radio() { ipc radio "$@"; }
+key() { "$desk" key "$@"; sleep 0.1; }
+rest() { for _ in $(seq 150); do [ "$(ask moving)" = 0 ] && return; sleep 0.04; done; fail "it does not come to rest"; }
+# is NAME 'a python expression with s' machine|radio: within six seconds.
+is() {
+  local name=$1 e=$2 who=$3
+  for _ in $(seq 60); do "$who" state 2>/dev/null | python3 -c "import json,sys; s=json.load(sys.stdin); sys.exit(0 if ($e) else 1)" 2>/dev/null && return; sleep 0.1; done
+  fail "this does not hold: $name: $e"
+}
+# Waits until the highlight (Honey.qml) is at rest where this python expression with s says.
+lies() {
+  for _ in $(seq 60); do ask stream | python3 -c "import json,sys; s=json.load(sys.stdin)['says']; sys.exit(0 if s['still'] and ($1) else 1)" 2>/dev/null && return; sleep 0.05; done
+  fail "the highlight is not there: $1: $(ask stream | cut -c1-400)"
+}
+asked() { for _ in $(seq 40); do grep -qxF -- "$1" "$bus/asked" && return; sleep 0.1; done; fail "links.py was not asked: $1"; }
+begin() { # full|wired|empty
+  "$desk" stop; "$here/links-bus" stop "$bus"
+  LINKS=$1 "$here/links-bus" start "$bus" >"$out/bus-$1.log" 2>&1 || { cat "$out/bus-$1.log"; exit 1; }
+  [ -x "$bus/bin/nmcli" ] || { echo "FAILED: nmcli (networkmanager) is not installed"; exit 1; }
+  start
+}
+start() {
+  DESK_PATH=$bus/bin:$out/bin DESK_ENV="ISLAND_LIVING_HOUR=12 DBUS_SYSTEM_BUS_ADDRESS=$("$here/links-bus" address "$bus")" "$desk" start "${SIZE:-1600x1000}" >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+}
+clean() { cp "$dir/island.log" "$out/island-$1.log"; if grep -E 'stream/(System|Links)|/(Machine|Radio)\.qml|parts/Past' "$dir/island.log" || grep -Ei 'binding loop|TypeError|ReferenceError|spring was dropped|seseragi: ' "$dir/island.log"; then echo "FAILED: errors in island.log"; exit 1; fi; }
+echo 'int main(void) { for (;;) ; }' >"$out/hungry.c"; gcc -O0 -o "$out/hungry" "$out/hungry.c"
+hunger() { for _ in 1 2 3; do "$desk" run "$out/hungry" & done; }
+
+WORLDS=${WORLDS:-full empty wired}
+if [ -n "${LOOK:-}" ]; then
+  state=$dir/home/.local/state/xw
+  theme() { mkdir -p "$state"; echo "$1" >"$state/theme"; "$desk" say theme "$1"; sleep 0.8; }
+  shot() { rest; "$desk" shot "$out/look-$1-$t.png"; }
+  show() { [ "$(ask panel)" = "$1" ] || ask open "$1"; }
+  for world in ${WORLDS//,/ }; do
+    begin "$world"; hunger
+    ask open monitor; sleep 0.6; t=first; shot "system-$world"; [ "$world" != full ] || sleep "${LONG:-45}"
+    for t in ${LOOK//,/ }; do
+      theme "$t"
+      show monitor; sleep 1.4; shot "system-$world"
+      if [ "$world" = full ]; then key -k Up -k Up -k Up -k Up; for _ in 1 2 3 4 5; do sleep 0.1; [[ $(machine state) != *'"picked":"hungry"'* ]] || break; key -k Down; done; sleep 0.3; key -k Return; sleep 0.3; shot system-armed; key -k Escape; key -k s; sleep 0.5; shot system-memory; key -k s; fi
+      show links; sleep 1.6; key -k w; shot "links-$world"
+      if [ "$world" = full ]; then
+        for _ in 1 2 3 4; do key -k Up; done
+        for _ in $(seq 12); do [[ $(radio state) == *'"picked":"wifi Lighthouse"'* ]] && break; key -k Down; done
+        key -k Return; sleep 0.3; key "wrong word"; sleep 0.4; shot links-password; key -k Return; sleep 1.8; shot links-refused; key -k Escape
+        key -k b; key -k Down; key -k n; sleep 1.2; shot links-blue; key -k Delete; sleep 0.3; shot links-forget; key -k n; sleep 1.2; key -k w
+      fi
+      ask close; sleep 0.4
+    done
+    fed
+    clean "$world"
+  done
+  exit 0
+fi
+
+parts=${PARTS:-system battery links pair late}
+begin full
+
+if [[ $parts == *system* ]]; then
+  [[ $(machine state) != *'"running":true'* ]] || fail "it reads the system although the widget is closed"
+  ask open monitor
+  is "it has values at once" "s['running'] and s['watchers']==1 and s['past']>0 and s['cores']==$(grep -c '^cpu[0-9]' /proc/stat)" machine
+  python3 - "$(machine state)" <<'PY' || fail "its values are not the kernel's"
+import json, os, sys
+s = json.loads(sys.argv[1]); m = {l.split(":")[0]: int(l.split()[1]) for l in open("/proc/meminfo")}
+v = os.statvfs("/"); disk = (v.f_blocks - v.f_bfree) / (v.f_blocks - v.f_bfree + v.f_bavail)
+assert abs(s["memory"] - (1 - m["MemAvailable"] / m["MemTotal"])) < 0.06, s["memory"]
+assert abs(s["disk"] - disk) < 0.02, (s["disk"], disk)
+PY
+  echo "ok: it has values at once, and they are the kernel's"
+
+  hunger
+  is "a busy program appears in the list" "'hungry' in s['byCpu']" machine
+  is "the first is chosen from the start" "s['picked']!=''" machine
+  # The program may have appeared above the chosen one.
+  key -k Up -k Up -k Up -k Up; for _ in $(seq 8); do sleep 0.1; [[ $(machine state) != *'"picked":"hungry"'* ]] || break; key -k Down; done
+  is "it can be chosen" "s['picked']=='hungry' and not s['armed']" machine; lies "s['light']==s['chosen']=='hungry'"
+  key -k Return; is "the first press only asks" "s['armed']" machine; sleep 0.3; "$desk" shot "$out/armed.png"
+  is "and forgets it after three seconds" "not s['armed']" machine
+  [ "$(pgrep -cf "^$out/hungry")" = 3 ] || fail "closed at the first press"
+  key -k Return; key -k Escape; [ "$(ask panel)" = monitor ] || fail "Escape closed the widget"; is "Escape takes it back" "not s['armed']" machine
+  key -k Return -k Return
+  for _ in $(seq 40); do pgrep -f "^$out/hungry" >/dev/null || break; sleep 0.1; done
+  ! pgrep -f "^$out/hungry" >/dev/null || fail "the second press does not close it"
+  is "it says how many were closed" "s['ended']['asked']==3" machine; "$desk" shot "$out/closed.png"
+  key -k s; is "ordered by memory" "len(s['byMemory'])==5" machine
+  for _ in 1 2 3 4 5; do key -k Up; done
+  for _ in $(seq 6); do [[ $(machine state) != *'"picked":"quickshell"'* ]] || break; key -k Down; done
+  if [[ $(machine state) == *'"picked":"quickshell"'* ]]; then key -k Return; is "the island does not close itself" "not s['armed']" machine; fi
+  echo "ok: a program closed at the second press, all three of its processes"
+
+  for _ in $(seq 20); do [ "$(ask network)" = lo ] && break; key -k Right; done; [ "$(ask network)" = lo ] || fail "Right does not reach every network"
+  python3 -c '
+import socket, time
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0))
+for _ in range(300): s.sendto(b"x" * 8000, s.getsockname()); s.recv(9000); time.sleep(0.01)' &
+  is "the traffic shows" "s['down']>200000 and s['up']>200000" machine; wait $!
+  key -k space; is "Space pauses it" "s['paused']" machine; sleep 0.3; a=$(machine state | grep -o '"at":[0-9]*'); sleep 1.6; [ "$(machine state | grep -o '"at":[0-9]*')" = "$a" ] || fail "it goes on although paused"
+  key -k space; is "and goes on" "not s['paused']" machine
+  worker=$(pgrep -P "$(cat "$dir/run/island/pid")" -f '^([^ ]*/)?watari monitor' | head -1); [ -n "$worker" ] || fail "no watari monitor"
+  used() { cut -d' ' -f14,15 "/proc/$worker/stat" | tr ' ' +; }
+  a=$(($(used))); sleep 10; b=$(($(used))); echo "watari monitor: $((b - a)) ticks of 1000 in 10 s with $(ls -d /proc/[0-9]* | wc -l) processes"
+  [ $((b - a)) -le 30 ] || fail "watari monitor takes too much"
+  key -k Escape; for _ in $(seq 30); do [ -e "/proc/$worker" ] || break; sleep 0.1; done; [ ! -e "/proc/$worker" ] || fail "watari monitor goes on after it is closed"
+  rest; echo "ok: the network, the pause, and watari monitor ends when the widget closes"
+fi
+
+if [[ $parts == *battery* ]]; then
+  battery() { echo "$*" >"$bus/battery"; kill -USR2 "$(cat "$bus/links.pid")"; }
+  # says WORDS...: what the island says of the battery. warned N TITLE: so many warnings came, and this one is there now.
+  says() { for _ in $(seq 60); do [[ $(ipc battery state) == *"\"words\":\"$1\""* ]] && return; sleep 0.1; done; fail "the battery does not say '$1': $(ipc battery state)"; }
+  warned() { for _ in $(seq 60); do [[ $(ipc battery state) == *"\"warned\":$1,\"there\":\"$2\""* ]] && return; sleep 0.1; done; fail "not $1 warnings, or not '$2': $(ipc battery state)"; }
+  says "63%, 3 h 10 min left"; sleep 3
+  battery 47 1 0 0; says "47%, charging"; battery 80 5 0 0; says "80%, plugged in"; battery 100 4 0 0; says "100%, full"
+  battery 20 2 1 4000; says "20%, 1 h 6 min left"; warned 0 ""
+  battery 10 2 1 1500; warned 1 "Battery low"; sleep 1.2; rest; "$desk" shot "$out/battery.png"
+  battery 10 1 0 0; warned 1 ""
+  for _ in 1 2 3 4 5; do battery 10 2 1 1500; sleep 0.2; battery 10 1 0 0; sleep 0.2; done; battery 10 2 1 1500; sleep 0.5; warned 1 ""
+  battery 5 2 1 600; warned 2 "Battery very low"; battery 3 2 1 0; warned 3 "Battery almost empty"
+  battery 0 0 1 0; sleep 0.5; warned 3 "Battery almost empty"; battery 60 1 0 3600; says "60%, 1 h to full"; warned 3 ""
+  battery 63 2 1 11400
+  echo "ok: the battery says what it does, warns once at 10, 5 and 3 %, not again for a loose plug, and takes that back with the charger"
+fi
+
+pick() { # SIDE NAME: by keys, from the top
+    key -k "$1"; for _ in $(seq 12); do key -k Up; done
+    for _ in $(seq 14); do [[ $(radio state) != *"\"picked\":\"$3 $2\""* ]] || return 0; key -k Down; done; fail "$2 cannot be chosen"; }
+if [[ $parts == *links* ]]; then
+  ! grep -q 'nm scan' "$bus/asked" || fail "it scans for networks although the widget is closed"
+  ask open links
+  is "the network in use, and those in reach, the strongest first" "s['wifi']=='Harbour' and s['networks'][:3]==['Harbour','Café Nord','Harbour Guest'] and len(s['networks'])==7 and s['away']==['Grandma']" radio
+  is "its speed and address, and the VPNs" "s['detail']['speed']=='866 Mbit/s' and s['detail']['address']=='192.168.1.23' and s['vpns']==['Home tunnel','Work']" radio
+  asked "nm scan"; rest; "$desk" shot "$out/links.png"
+  key -k c; sleep 0.3; [ "$("$desk" run timeout 3 wl-paste -n)" = 192.168.1.23 ] || fail "C did not copy the address"
+  echo "ok: networks and VPNs are listed, and the address is copied"
+
+  pick w Lighthouse wifi; key -k Return; is "it asks for the password" "s['picked']=='wifi Lighthouse password'" radio
+  key short; key -k Return; sleep 0.3; ! grep -q 'nm add' "$bus/asked" || fail "sent a password that is too short"
+  key -k Escape; is "Escape leaves the field" "s['picked']=='wifi Lighthouse'" radio; [ "$(ask panel)" = links ] || fail "Escape closed the widget"
+  key -k Return; sleep 0.2; key "wrong horse"; key -k Return; asked "nm add Lighthouse psk=wrong"
+  is "it says that the password was wrong, and asks again" "s['trouble']['name']=='Lighthouse' and 'password' in s['trouble']['why'] and s['picked'].endswith('password')" radio
+  asked "nm forget Lighthouse"; sleep 0.3; "$desk" shot "$out/wrong.png"
+  key "correct horse"; key -k Return; asked "nm add Lighthouse psk=right"; is "the right one connects" "s['wifi']=='Lighthouse' and not s['trying'] and not s['trouble']" radio
+  ! grep -rqE 'correct horse|wrong horse' "$dir/island.log" "$dir/home/.local/state" || fail "the password is in a log or a file"
+  pick w "Café Nord" wifi; lies "s['light']==s['chosen']!=''"; key -k Return; is "a saved network needs no password" "s['wifi']=='Café Nord'" radio
+  pick w "Harbour Guest" wifi; key -k Return; is "nor does an open one" "s['wifi']=='Harbour Guest'" radio
+  key -k Up -k Up -k Up; key -k Return; asked "nm disconnect wlan0"; is "Enter on the network in use disconnects" "s['wifi']=='Not connected'" radio
+  pick w Grandma wifi; key -k Delete; is "the first press only asks" "s['picked'].endswith('forget')" radio; ! grep -q 'nm forget Grandma' "$bus/asked" || fail "forgotten at the first press"
+  key -k Delete; asked "nm forget Grandma"; is "it is gone" "s['away']==[] or 'Grandma' not in s['away']" radio
+  key -k o; asked "nm wifi off"; is "off" "not s['wifiOn'] and s['networks']==[]" radio; rest; "$desk" shot "$out/off.png"
+  key -k o; is "and on again" "s['wifiOn'] and len(s['networks'])>=6" radio
+  pick w Campus wifi; key -k Return; for _ in $(seq 20); do [ -s "$out/terminal" ] && break; sleep 0.1; done; grep -q nmtui "$out/terminal" || fail "a network that needs more than a password does not open the settings"
+  ask open links; echo "ok: Wi-Fi: wrong and right password, a saved and an open network, disconnected, forgotten, off and on"
+
+  is "paired devices, those in use first" "s['paired'][:2]==['MX Master 3S','WH-1000XM5'] and len(s['paired'])==4 and s['found']==[]" radio
+  ! grep -q 'bluez discover on' "$bus/asked" || fail "it looks for devices without being asked"
+  pick b "Keychron K3" blue; lies "s['light']==s['chosen']!=''"; key -k Return; asked "bluez connect Keychron K3"; is "connected" "'Keychron K3' in s['blue']" radio
+  key -k Return; is "disconnected again" "'Keychron K3' not in s['blue'] and not s['calling']" radio
+  pick b "Pixel 9" blue; key -k Return; is "it names a device that does not answer" "s['trouble'] and s['trouble']['name']=='Pixel 9' and not s['calling']" radio
+  key -k n; is "new devices, one without a name called by its kind" "s['looking'] and s['found']==['JBL Flip 6','Living Room TV','Mouse']" radio; rest; "$desk" shot "$out/found.png"
+  pick b "Living Room TV" blue; key -k Return; is "it names a device that refuses" "s['trouble'] and s['trouble']['name']=='Living Room TV'" radio
+  pick b "JBL Flip 6" blue; key -k Return; asked "bluez pair JBL Flip 6"; is "paired and connected" "'JBL Flip 6' in s['paired'] and 'JBL Flip 6' in s['blue']" radio
+  key -k n; asked "bluez discover off"
+  pick b "Pixel 9" blue; key -k Delete -k Delete; is "forgotten" "'Pixel 9' not in s['paired']" radio
+  key -k o; asked "bluez power off"; is "off" "not s['blueOn'] and not s['blueBusy']" radio; key -k o; is "on" "s['blueOn'] and not s['blueBusy'] and len(s['paired'])==4" radio
+  echo "ok: Bluetooth: connected, refused, found, paired, forgotten, off and on"
+
+  key -k v; for _ in $(seq 6); do key -k Up; done; key -k Down; key -k Return; asked "nm vpn Work on"; is "the VPN is on" "'Work:on' in s['vpns']" radio; rest; "$desk" shot "$out/vpn.png"
+  key -k Return; is "and off" "'Work' in s['vpns']" radio
+  key -k n; is "looking" "s['looking']" radio; key -k Escape; is "after closing, all searching stops" "not s['watched'] and not s['looking'] and not s['scanning']" radio
+  rest; echo "ok: VPN on and off, and all searching stops when the widget closes"
+fi
+clean check
+if [[ $parts == *links* ]]; then
+  # A scanner that takes a second: until it has the networks the island does not say that there are none, or that the
+  # saved ones are out of reach. With two seconds this still fails: the time limit in Radio.qml has run out by then.
+  export LINKS_AIR=1; begin full; unset LINKS_AIR
+  ask open links; is "there are networks" "len(s['networks'])==7" radio; sleep 3.2
+  key -k o; is "off" "not s['wifiOn'] and s['networks']==[]" radio; key -k o; is "on, and none yet" "s['wifiOn'] and s['networks']==[]" radio
+  came= looked=0
+  for _ in $(seq 100); do
+    says=$(ask stream); now=$(radio state)
+    [[ $now == *'"networks":[]'* ]] || { came=1; break; }
+    looked=$((looked + 1))
+    [[ $says != *'"none":true'* ]] || fail "it says that there are no networks before it has looked"
+    [[ $now == *'"away":[]'* ]] || fail "it says that networks are out of reach before it has looked"
+  done; [ "$came" ] || fail "no networks came"; [ $looked -ge 2 ] || fail "the networks came before anybody could look"
+  is "those in reach, and the one that is not" "len(s['networks'])==7 and s['away']==['Grandma']" radio
+  clean air; echo "ok: before the networks have come it does not say that there are none"
+fi
+
+if [[ $parts == *pair* ]]; then
+  # Notices are only written down: one argument a line.
+  printf '#!/bin/sh\nprintf "%%s\\n" "$@" >>"%s/notices"\n' "$out" >"$out/bin/notify-send"; chmod +x "$out/bin/notify-send"
+  export LINKS_HARD=1; begin full; unset LINKS_HARD; : >"$out/notices"; hostile='$(touch /tmp/x) <b>Boo</b>; --help'
+  [ -x "$bus/bin/bluetoothctl" ] || { echo "FAILED: bluetoothctl (bluez) is not installed"; exit 1; }
+  told() { for _ in $(seq 40); do grep -qF -- "$1" "$out/notices" && return; sleep 0.1; done; fail "no notice says: $1: $(cat "$out/notices")"; }
+  agents() { grep -c "^bluez agent NoInputNoOutput" "$bus/asked" || true; }
+  alone() { # COUNT: that many agents have come, and all have gone
+    for _ in $(seq 40); do [ "$(agents)" = "$1" ] && [ "$(grep -c '^bluez agent gone' "$bus/asked" || true)" = "$1" ] && return; sleep 0.1; done; fail "not $1 agents that came and went: $(grep agent "$bus/asked" | tr '\n' ',')"; }
+  ask open links; is "a saved network called otherwise is not listed a second time" "s['wifi']=='Harbour' and s['away']==['Grandma']" radio
+  key -k b; key -k n; is "new devices" "len(s['found'])==6" radio; alone 0
+  tries() { pick b "$1" blue; key -k Return; }
+  wrong() { is "it says what became of $1" "not s['calling'] and s['trouble'] and s['trouble']['name']=='$1' and '$2' in s['trouble']['why']" radio; }
+  tries "Living Room TV"; wrong "Living Room TV" "did not pair"; told "Living Room TV did not pair"; told '"pair 5A:81:0C:10:23:05"'; alone 1; rest; "$desk" shot "$out/refused.png"
+  tries "Old Keypad"; wrong "Old Keypad" "needs a code"; told "It needs a code"; alone 2; rest; "$desk" shot "$out/code.png"
+  tries "Shy Speaker"; wrong "Shy Speaker" "went away"; told "Shy Speaker did not pair"; alone 3
+  tries "Fickle Mouse"; is "paired" "'Fickle Mouse' in s['paired']" radio; wrong "Fickle Mouse" "let go"; told "Fickle Mouse is not paired any more"; alone 4
+  tries "$hostile"; is "an odd name pairs as any other" "any('Boo' in n for n in s['paired']) and 'Boo' in s['blue'] and not s['trouble']" radio; alone 5
+  ! grep -q "stranger" "$bus/asked" || fail "another device was let in"; [ ! -e /tmp/x ] || fail "a name was run"
+  : >"$out/notices"
+  tries "Slow Lamp"; is "pairing" "s['calling']=='Slow Lamp'" radio; asked "bluez pair Slow Lamp"; [ "$(agents)" = 6 ] || fail "no agent while pairing"; sleep 0.4; rest; "$desk" shot "$out/pairing.png"
+  key -k Escape; asked "bluez cancel Slow Lamp"; alone 6; sleep 1; [ ! -s "$out/notices" ] || fail "a notice after Escape"
+  ask open links; key -k b; key -k n; is "new devices again" "'Slow Lamp' in s['found']" radio
+  tries "Slow Lamp"; is "pairing again" "s['calling']=='Slow Lamp'" radio; for _ in $(seq 40); do [ "$(agents)" = 7 ] && break; sleep 0.1; done; [ "$(agents)" = 7 ] || fail "no agent the second time"
+  clean pair; kill -KILL "$(cat "$dir/island-pid")"; alone 7
+  echo "ok: pairing: an agent only meanwhile, for that device alone; a refusal, a code, one that goes, one that lets go, and Escape are told or cancelled"
+fi
+
+if [[ $parts == *late* ]]; then
+  export LINKS_LATE=1; begin full; unset LINKS_LATE
+  ask open links; is "no Bluetooth before BlueZ runs" "s['blue']=='Not in this computer' and s['watched']" radio; rest; sleep 1
+  touch "$bus/bluez"; is "it appears in the open widget" "s['blueOn'] and len(s['paired'])==4 and 'WH-1000XM5' in s['blue']" radio
+  clean late; echo "ok: a BlueZ that starts after the island is found"
+fi
+
+if [[ $parts == *late* || $parts == *links* ]]; then
+  # A machine that is online without NetworkManager: the bar, the control centre and Connections say the same.
+  rm -rf "$dir/routes"; begin empty
+  ask open links; is "nothing connected" "s['other']==''" radio; ask close
+  mkdir -p "$dir/routes"; printf 'Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\nens2\t00000000\t0101A8C0\t0003\t0\t0\t100\t00000000\t0\t0\t0\n' >"$dir/routes/route"
+  sleep 0.6; ask open links; is "online by a cable that another program looks after" "s['other']=='ens2'" radio
+  "$desk" run qs ipc -c island call activities state | grep -q '"link":"lan"' || fail "the bar has no sign for the cable"
+  rest; "$desk" shot "$out/other-links.png"; ask open control; sleep 1; rest; "$desk" shot "$out/other-control.png"
+  clean other; echo "ok: online without NetworkManager is online"
+fi

@@ -1,0 +1,43 @@
+# At scales of 1.25 and 1.5 what a program draws for that scale arrives pixel by pixel, and nothing
+# shows between it and its border.
+. "$MINATO_HERE/checks/common"
+there() { ask windows | grep -c '^window ' || true; }
+more() { [ "$(there)" -gt "$1" ]; }
+for scale in 1.25 1.5; do
+  "$try" start 1366x768@$scale
+  for n in 0 1 2; do run python3 "$MINATO_HERE/checks/patch.py" "n$n" board 0 & until_ more $n; done; sleep 1.5
+  look
+  python3 - "$TRY_DIR/shot.ppm" $scale <<'P' | sed 's/^NOT/NOT ok:/; s/^fine/ok:/'
+import sys
+data = open(sys.argv[1], "rb").read().split(b"\n", 3)
+w, h = map(int, data[1].split()); p = data[3]; at = lambda x, y: p[(y * w + x) * 3 : (y * w + x) * 3 + 3]
+board = (b"\0\0\0", b"\xff\xff\xff")
+# windows are where black and white alternate
+turns = lambda x, y: at(x, y) in board and at(x + 1, y) in board and at(x, y) != at(x + 1, y)
+found = 0
+for y in (h // 4 + 7, 3 * h // 4 + 3):
+    x = 0
+    while x < w - 2:
+        if not turns(x, y):
+            x += 1
+            continue
+        l = x
+        while x < w - 1 and turns(x, y):
+            x += 1
+        r = x
+        x += 1
+        if r - l < 100:
+            continue
+        found += 1
+        t = b = y
+        middle = (l + r) // 2
+        while t and turns(middle, t - 1): t -= 1
+        while b < h - 1 and turns(middle, b + 1): b += 1
+        sharp = all(turns(i, j) for j in range(t + 12, b - 12) for i in range(l, r))
+        sides = {at(l - 1, y), at(r + 1, y), at(middle, t - 1), at(middle, b + 1)}
+        print("fine" if sharp else "NOT", f"at {sys.argv[2]} a window of {r - l + 1}x{b - t + 1} at {l},{t} is sharp in every pixel")
+        print("fine" if len(sides) == 1 and not sides & set(board) else "NOT", f"at {sys.argv[2]} its border touches it on all sides ({', '.join(s.hex() for s in sides)})")
+print("fine" if found >= 4 else "NOT", f"at {sys.argv[2]} windows were looked at in {found} places")
+P
+done
+clean

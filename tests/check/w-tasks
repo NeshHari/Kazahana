@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# To-dos in plain words, reminders, focus sessions and habits, all by keys.
+#
+# To-dos are written, changed, moved, ticked off, deleted and taken back, and a reminder
+# comes when one is due. A focus session silences notices, ends while its widget is
+# closed, and goes on over a restart of the island. The scratchpad is a stand-in.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}/tasks
+PATH="$here/.tools/bin:$PATH"
+rm -rf "$out"; mkdir -p "$out/bin"
+trap '"$desk" stop' EXIT
+trap 'echo "FAILED: line $LINENO: $BASH_COMMAND"' ERR
+fail() { echo "FAILED: $*"; "$desk" shot "$out/failed.png"; todo state; echo; focus state; echo; tail -5 "$dir/island.log"; exit 1; }
+# The stand-in for Utakata: it has two notes, and writes down each call.
+cat >"$out/bin/utakata" <<SH
+#!/bin/sh
+echo "\$*" >>"$out/utakata"
+[ "\$1" = list ] || exit 0
+echo '[{"id":"a","title":"Trip in spring","more":"train 14 200 JPY","changed":1,"slot":0,"locked":false},{"id":"b","title":"Gifts","more":"","changed":1,"slot":0,"locked":false}]'
+exec sleep 1000
+SH
+chmod +x "$out/bin/utakata"
+export TZ=Europe/Berlin
+cat >"$out/state.py" <<'PY'
+import datetime as d, json, time
+now = int(time.time() * 1000); today = (d.date.today() - d.date(1970, 1, 1)).days
+print(json.dumps({"tasks": [{"name": "Stays", "done": False}, {"name": "Long done", "done": True}, {"id": 50, "name": "Ring the doctor", "done": False, "day": today, "time": 0, "told": True, "again": now + 40000},
+    {"id": 51, "name": "Slept through", "done": False, "day": today - 1, "time": 600}],
+  "session": {"kind": "focus", "end": now + 48000, "left": 1500, "total": 1500, "extra": False, "since": now, "hushed": True, "was": False}, "quiet": True,
+  "focus": {"work": 25, "rest": 5}, "focused": {str(today - 1): [3000, 2]}}))
+PY
+DESK_PATH=$out/bin DESK_STATE=$out/state.py DESK_ENV="TZ=Europe/Berlin" "$desk" start 1600x1000 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+. "$here/alive.sh"
+ipc() { timeout 10 "$desk" run qs ipc -c island call "$@"; }
+todo() { ipc todo "$@"; }
+focus() { ipc focus "$@"; }
+key() { "$desk" key "$@"; sleep 0.12; }
+tries=60
+is() { # name, expression, command...
+  local name=$1 e=$2; shift 2
+  for _ in $(seq "$tries"); do "$@" 2>/dev/null | python3 -c "
+import json,sys; s=json.load(sys.stdin); T=s.get('today'); one=lambda n: next((t for t in s['all'] if t['name']==n), None)
+sys.exit(0 if ($e) else 1)" 2>/dev/null && return; sleep 0.1; done
+  fail "this does not hold: $name"
+}
+# Waits until the highlight (Honey.qml) rests under the chosen thing: a Python expression with s, the widget's state.
+lies() {
+  for _ in $(seq 60); do ipc island stream | python3 -c "import json,sys; s=json.load(sys.stdin)['says']; sys.exit(0 if s['still'] and ($1) else 1)" 2>/dev/null && return; sleep 0.1; done
+  fail "the highlight does not rest where $1: $(ipc island stream | cut -c1-400)"
+}
+told() { for _ in $(seq "${2:-60}"); do [[ " $(ipc island notices) " == *" $1 "* ]] && return; sleep 0.1; done; fail "no notice $1: $(ipc island notices)"; }
+at_rest() { for _ in $(seq 60); do [ "$(ipc island moving)" = 0 ] && return; sleep 0.1; done; fail "$1"; }
+
+is "the old list is there" "one('Stays') and one('Long done')['done'] and s['due']==3" todo state
+is "the session goes on after the start" "s['on'] and not s['pause'] and 0<s['left']<=48 and s['quiet']" focus state
+told To-dos:1
+"$desk" run busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify susssasa{sv}i Signal 0 "" Ana "Dinner?" 0 0 100 >/dev/null
+is "a notice waits until the session ends" "s['came']==1" focus state
+
+# --- To-dos.
+"$desk" say tasks; "$desk" keyed; sleep 1
+key -k a; key "Call the bank tomorrow 10:00 !"; key -k Return; key "Water the plants every day"; key -k Return; key "Buy milk"; key -k Return; key -k Return
+is "three are written in plain words, one after the other" "one('Call the bank')['day']==T+1 and one('Call the bank')['time']==600 and one('Call the bank')['important'] and one('Water the plants')['rule']=='FREQ=DAILY' and one('Buy milk') and 'day' not in one('Buy milk')" todo state
+key -M alt -k Up -m alt
+is "Alt and an arrow move it" "[t['name'] for t in s['all']].index('Buy milk')<[t['name'] for t in s['all']].index('Water the plants')" todo state
+lies "s['light']==s['chosen']=='Buy milk'"
+key -k Right; is "later is tomorrow" "one('Buy milk')['day']==T+1" todo state
+lies "s['light']==s['chosen']=='Buy milk'"
+key -k Left; is "sooner is today" "one('Buy milk')['day']==T" todo state
+key -k e; key -M ctrl -k a -m ctrl; key "Buy oat milk some day"; key -k Return
+is "it is changed" "one('Buy oat milk')['some'] and not one('Buy milk') and 'day' not in one('Buy oat milk')" todo state
+key -k d; sleep 0.3; is "one press does not delete" "one('Buy oat milk')" todo state
+key -k d; is "the second does" "not one('Buy oat milk')" todo state
+key -k u; is "and it is taken back" "one('Buy oat milk')['some']" todo state
+key -k Home; for _ in 1 2 3 4 5 6 7 8; do key -k k; done
+lies "s['light']==s['chosen']=='Stays'"
+key -k space; is "Space ticks off" "one('Stays')['done']" todo state
+sleep 0.9; key -k u; is "taken back too" "not one('Stays')['done']" todo state
+todo add "Sweep the yard every day"; is "a script can add one" "one('Sweep the yard')" todo state
+for _ in 1 2 3 4 5 6 7 8; do key -k k; done; for _ in 1 2 3 4; do key -k j; done
+key -k space; is "a repeating one comes again the next day" "[(t['done'],t['day']-T) for t in s['all'] if t['name']=='Sweep the yard']==[(True,0),(False,1)] or [(t['done'],t['day']-T) for t in s['all'] if t['name']=='Water the plants']==[(True,0),(False,1)]" todo state
+"$desk" shot "$out/todos.png"
+echo "ok: to-dos written in plain words, moved, changed, ticked off, deleted at the second press, taken back"
+
+# --- The scratchpad's notes.
+key -k w; key "Tea for Tom"; key -k Return; sleep 0.3
+grep -qx -- 'new --quiet -- Tea for Tom' "$out/utakata" || fail "W does not write a note"
+key -k 2; sleep 0.4; grep -qx -- 'show -- b' "$out/utakata" || fail "2 does not open the second note"
+closed || fail "the island stays open over the note"
+echo "ok: a quick note is written, and one is opened"
+
+# --- A reminder comes even during a session, and then the session ends by itself.
+tries=400
+is "the reminder is given" "one('Ring the doctor').get('told') and 'again' not in one('Ring the doctor')" todo state
+told To-dos:2
+is "the session ends while it is closed" "s['pause'] and s['done']==1 and s['seconds']==1500 and s['total']==300" focus state
+tries=60
+is "notices come again" "not s['quiet']" focus state
+told Focus:1
+echo "ok: a reminder comes in time, and a session ends by itself and starts the break"
+
+# --- The session by keys.
+"$desk" say session; sleep 1
+key -k w; is "five more minutes of work" "not s['pause'] and s['total']==300 and s['quiet']" focus state
+key -k space; is "paused, and no longer quiet" "s['held'] and not s['quiet'] and s['beat']==0" focus state
+key -k space; key -k plus; is "going on, and longer" "not s['held'] and s['quiet'] and s['total']==600 and s['left']>590" focus state
+key -k s; is "to the break" "s['pause'] and not s['quiet'] and s['done']==1" focus state
+key -k x; is "and out of it" "not s['on']" focus state
+key -k Right; key -k b; is "another length, another break" "s['work']==50 and s['rest']==15" focus state
+key -k minus; key -k t; is "five less, for a to-do" "s['work']==45 and s['task']" focus state
+at_rest "something moves while nothing runs"
+key -k d; is "in deep focus" "s['deep']" focus state; key -k d
+key -k n; key "Read a page"; key -k Return; key -k n; key "Go outside"; key -k Return
+key -k 1; is "a number ticks a habit" "[len(h['days']) for h in s['habits']]==[1,0]" focus state
+if [ "$(date +%u)" != 1 ]; then key -M shift -k Left -m shift; key -k 1; is "yesterday too" "len(s['habits'][0]['days'])==2" focus state; fi
+key -k 2; key -k u; is "and it is taken back" "s['habits'][1]['days']==[]" focus state
+key -k Delete; is "one press does not delete a habit" "len(s['habits'])==2" focus state; key -k Delete; is "the second does" "len(s['habits'])==1" focus state
+key -k space; is "started" "s['on'] and s['left']>2690 and s['quiet']" focus state
+"$desk" shot "$out/session.png"; key -k Escape
+is "with the widget closed it wakes once a minute at most" "s['beat']>1100 or s['left']%60<2" focus state
+echo "ok: pause, resume, more time, break, stop, length and habits by keys"
+
+# --- Over a restart.
+sleep 0.5; before=$(focus state | python3 -c 'import json,sys; print(json.load(sys.stdin)["left"])')
+old=$(cat "$dir/run/island/pid"); kill "$old"; sleep 1
+is "it goes on after a restart" "s['on'] and s['quiet'] and $before-30<s['left']<=$before and s['done']==1 and s['task'] and len(s['habits'])==1" focus state
+is "and the to-dos are kept" "one('Buy oat milk') and one('Call the bank')['important']" todo state
+focus stop; is "stopped, and notices come again" "not s['on'] and not s['quiet']" focus state
+if grep -Ei 'binding loop|TypeError|ReferenceError|failed to load|was dropped|Unable to assign' "$dir/island.log"; then echo "FAILED: errors in island.log"; exit 1; fi
+echo "ok: everything goes on after a restart; no error in the log"

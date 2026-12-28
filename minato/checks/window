@@ -1,0 +1,126 @@
+# Minato as a guest: a headless Minato, and another in a window on it, each with an xmonad.
+. "$MINATO_HERE/checks/common"; . "$MINATO_HERE/heard"
+HEARS='key |button|scroll|finger'
+in=$TRY_DIR/in; mkdir -p "$in"; cp -a "$TRY_DIR"/xmonad-* "$in/"
+# inner WHAT...: the same for the one in the window
+inner() { TRY_DIR=$in "$@"; }
+trap 'inner "$try" stop; "$try" stop' EXIT
+minato=${MINATO:-${CARGO_TARGET_DIR:-$MINATO_HERE/target}/release/minato}
+display() { "$try" log | sed -n 's/^minato: WAYLAND_DISPLAY=//p' | tail -1; }
+mine() { ask screens | grep '^screen WL-1 '; }
+# spot X Y: a place in the guest in the host's coordinates, with the window where `outer` found it
+spot() { echo "$((x + $1)) $((y + $2))"; }
+# the host's idea of the guest's window, and the guest's of its screen
+outer() { read -r x y w h <<<"$(box "$guest")"; }
+fits() { outer; [ "$(inner mine | cut -d' ' -f3)" = "${w}x$h" ]; }
+# alike: what the host shows of the guest is what the guest draws, but for the border and the round corners
+alike() {
+  outer; inner look; look
+  [ "$(magick identify -format %wx%h "$in/now.png")" = "${w}x$h" ] || return 1
+  magick "$TRY_DIR/now.png" -crop "${w}x$h+$x+$y" +repage -shave 30x30 "$TRY_DIR/there.png"
+  magick "$in/now.png" -shave 30x30 "$TRY_DIR/here.png"
+  [ "$(magick compare -metric AE "$TRY_DIR/there.png" "$TRY_DIR/here.png" null: 2>&1 | cut -d' ' -f1)" = 0 ]
+}
+yes_if() { "$@" >/dev/null 2>&1 && echo yes || echo no; }
+
+"$try" start 1600x1000; host=$TRY_DIR/run/$(display)
+GUEST_OF=$host inner "$try" start 1280x800; until_ windows 1; sleep 1
+guest=$(ask windows | sed -n 's/^window \([0-9]*\) .*/\1/p'); outer
+is "it is one window of the host" "$(ask windows | grep -c ^window)" 1
+is "the host's socket stays, though its link has the name a guest would take" "$([ -S "$in/run/wayland-1" ] && echo there) $(inner display)" "there wayland-2"
+is "with one screen of the window's size" "$(inner ask screens | grep -c '^screen') $(inner mine | cut -d' ' -f3-7)" "1 ${w}x$h at 0,0 scale 1"
+
+# the picture
+inner tell one '#89b4fa' keys touch; until_ inner windows 1; inner "$try" window two '#a6e3a1'; until_ inner windows 2; until_ alike
+is "what the window shows is what is drawn in it" "$(yes_if alike)" yes
+read -r x1 y1 w1 h1 <<<"$(inner box 1)"
+is "and it is not empty" "$(at $((x + x1 + w1 / 2)),$((y + y1 + h1 / 2)))" 89b4fa
+inner run grim "$TRY_DIR/grim.png"; inner look
+is "a screenshot inside is the same picture" "$(magick compare -metric AE "$TRY_DIR/grim.png" "$in/now.png" null: 2>&1 | cut -d' ' -f1)" 0
+
+# the pointer
+o pointer $(spot $((x1 + 100)) $((y1 + 120))); inner forget one
+o press left; o release left
+inner hears "a click arrives once" one "button 0x110 1;button 0x110 0;"
+where() { ask where | sed -E 's/.*x: ([0-9.]+), y: ([0-9.]+).*/\1 \2/'; }
+inner comes "where it was made" "$((x1 + 100)).0 $((y1 + 120)).0" where
+inner comes "and what is clicked on has the keyboard" 1 focused
+o wheel 2; inner hears "a wheel turns once" one "scroll 0 30;"
+o press left; sleep 0.3; o pointer 0 0; o release left
+inner hears "a button that is let go outside is let go" one "button 0x110 1;button 0x110 0;"
+
+# keys
+o key a; inner hears "a key arrives once" one "key 30 1;key 30 0;"
+o hold a; sleep 1.5; o let a; inner hears "one that is held does not come again and again" one "key 30 1;key 30 0;"
+elsewhere() { [ "$(focused)" != "$guest" ]; }
+keys_down() { ask held | grep '^held' | sed 's/^held \(\[.*\]\) .*/\1/'; }
+before=${w}x$h; "$try" window beside '#f38ba8'; until_ windows 2; sleep 1; o key logo+j; comes "the guest has the keyboard again" "$guest" focused
+inner forget one; o hold a; inner comes "a key goes down" "[30]" keys_down
+o key logo+j; until_ elsewhere
+inner comes "when the window loses the keyboard nothing stays down" "[]" keys_down
+o let a; o key logo+j; comes "it comes back to the guest" "$guest" focused; sleep 0.5
+is "and nothing is down then" "$(inner keys_down)" "[]"
+inner forget one; o key b; inner hears "and a key arrives once as before" one "key 48 1;key 48 0;"
+
+# the size, which the window beside it has changed by now
+until_ fits; is "the screen follows the window" "$(yes_if fits)" yes
+is "and is another one than before" "$([ "${w}x$h" != "$before" ] && echo another)" another
+until_ alike; is "and the picture too" "$(yes_if alike)" yes
+is "with its old size forgotten" "$(inner run wlr-randr --json | python3 -c 'import json, sys; print(len(json.load(sys.stdin)[0]["modes"]))')" 1
+o key logo+j; until_ elsewhere; o key logo+c; until_ windows 1; until_ fits; until_ alike
+is "and back" "$(yes_if fits) $(yes_if alike)" "yes yes"
+run wlr-randr --output HEADLESS-1 --scale 1.5; scaled() { inner mine | grep -o 'scale [0-9.]*'; }
+comes "the scale is the host's" "scale 1.5" scaled
+inner run wlr-randr --output WL-1 --scale 1.25; run wlr-randr --output HEADLESS-1 --scale 1; sleep 1
+is "until someone inside asks for another" "$(scaled)" "scale 1.25"
+is "a size is the host's to give" "$(inner run wlr-randr --output WL-1 --custom-mode 640x480 >/dev/null 2>&1; sleep 0.5; yes_if fits)" yes
+inner run wlr-randr --output WL-1 --scale 1; until_ alike
+
+# fingers
+o device add touch glass; glass() { ask devices | grep -c '^device touch'; }; inner comes "the host's touch screen is ours" 1 glass
+outer; read -r x1 y1 _ _ <<<"$(inner box 1)"; read -r px py <<<"$(spot $((x1 + 50)) $((y1 + 60)))"; inner forget one
+o touch 0 down $(python3 -c "print($px / 1600, $py / 1000)"); o touch 0 up
+inner hears "a finger is where it is" one "finger 0 down 50 60;finger 0 up;"
+o device remove glass; inner comes "and is gone with it" 0 glass
+
+# on another workspace: the host asks for no frames
+python=$(command -v python3)
+TRY_DIR=$in "$try" run "$python" "$MINATO_HERE/checks/hidden.py" >"$in/hidden.log" 2>&1 & beating=$!
+beats() { tail -1 "$in/hidden.log" | awk -v a="$1" -v b="$2" '{ n = $2 } END { exit !(NR && n != "" && n >= a && n <= b) }'; }
+until_ inner windows 3; until_ beats 16 999
+is "while it is seen a program in it draws at every beat" "$(yes_if beats 16 999)" yes
+o key logo+2; until_ beats 1 8; sleep 2
+is "put away its programs go on, slowly" "$(yes_if beats 1 8)" yes
+inner "$try" window four '#f9e2af'; until_ inner windows 4
+is "and so does its window manager" "$(inner ask windows | grep -c ^window)" 4
+o key logo+1; until_ beats 16 999; is "seen again it is as quick as before" "$(yes_if beats 16 999)" yes
+kill "$beating" 2>/dev/null || true
+until_ inner windows 3; until_ alike; is "and shows what is in it" "$(yes_if alike)" yes
+
+# at rest
+o pointer 0 0; sleep 1.5; inner o stats; sleep 3; inner o stats; sleep 0.5
+is "at rest nothing is drawn" "$(inner said 1 | grep -o 'frames [0-9]* empty [0-9]*')" "frames 0 empty 0"
+
+# locked inside: the window shows the lock, and no mark is left that would make another Minato begin locked
+printf 'import QtQuick\nimport Quickshell\nimport Quickshell.Wayland\nShellRoot { WlSessionLock { locked: true; onSecureChanged: console.log("secure " + secure); WlSessionLockSurface { color: "#cba6f7" } } }\n' >"$in/lock.qml"
+TRY_DIR=$in "$try" run setsid qs -p "$in/lock.qml" --no-color >"$in/lock.log" 2>&1 </dev/null &
+until_ grep -q "secure true" "$in/lock.log"; outer; middle=$((x + w / 2)),$((y + h / 2)); until_ seen_at "$middle" cba6f7
+is "a lock inside covers the window, and is told so" "$(at "$middle") $(grep -c 'secure true' "$in/lock.log")" "cba6f7 1"
+is "but no other Minato will begin locked for it" "$(ls "$in/run" | grep -c '^minato-locked' || true)" 0
+
+# the end, while it is locked. The window manager closes the window like any other.
+pid=$(cat "$in/pid"); gone() { ! kill -0 "$pid" 2>/dev/null; }
+inner clean; o key logo+shift+c; until_ gone
+is "closed, it ends" "$(yes_if gone) $(inner said 1)" "yes minato: ends: its window was closed"
+is "and leaves the host its socket" "$([ -S "$in/run/wayland-1" ] && echo there)" there
+"$try" window after '#89b4fa'; until_ seen_at 800,500 89b4fa
+is "the host is as it was" "$(at 800,500)" 89b4fa
+# Without an xmonad, for its exit code; and in the host's own runtime directory, beside its socket.
+code() { cat "$TRY_DIR/code" 2>/dev/null; }
+bare() { rm -f "$TRY_DIR/code"; { "$try" run "$minato" --window >"$TRY_DIR/bare.log" 2>&1 && echo 0 >"$TRY_DIR/code" || echo $? >"$TRY_DIR/code"; } & until_ windows 2; sleep 1; }
+bare; is "two beside each other have two sockets" "$(ls "$TRY_DIR/run" | grep -c '^wayland-[0-9]*$')" 2
+o key logo+shift+c; until_ test -s "$TRY_DIR/code"; is "closed, it ends well" "$(code)" 0
+clean
+bare; kill -9 "$(cat "$TRY_DIR/pid")"; until_ test -s "$TRY_DIR/code"
+is "without its host it ends too, and says why" "$(code) $(grep -c '^minato: ends: the desktop around it is gone' "$TRY_DIR/bare.log")" "1 1"
+is "and it did not fall" "$(grep -c 'panicked' "$TRY_DIR/bare.log")" 0

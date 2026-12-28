@@ -1,0 +1,52 @@
+# The smaller things programs ask for: idle time, typing, the clipboard, the pointer.
+. "$MINATO_HERE/checks/common"
+"$try" start 1920x1080
+cat >"$TRY_DIR/typed.qml" <<'Q'
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+ShellRoot {
+	FloatingWindow {
+		id: w
+		title: "typed"
+		color: "#a6e3a1"
+		TextInput { anchors.fill: parent; focus: true; onTextChanged: console.log("text " + text) }
+		IdleInhibitor { window: w; enabled: Quickshell.env("STAY_AWAKE") === "1" }
+	}
+}
+Q
+qml() { WAYLAND_DISPLAY=$("$try" log | sed -n 's/^minato: WAYLAND_DISPLAY=//p') XDG_RUNTIME_DIR=$TRY_DIR/run HOME=$TRY_DIR/home __EGL_VENDOR_LIBRARY_DIRS=$TOOLS/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$TOOLS/lib LIBGL_ALWAYS_SOFTWARE=1 setsid qs -p "$TRY_DIR/typed.qml" --no-color >"$TRY_DIR/typed.log" 2>&1 </dev/null & pid=$!; disown; }
+idle() { cat "$TRY_DIR/idle" 2>/dev/null | tr '\n' ' '; }
+
+qml; until_ grep -q "Configuration Loaded" "$TRY_DIR/typed.log"
+for _ in $(seq 100); do ask windows | grep -q "focused true" && break; sleep 0.1; done; sleep 0.3
+run wtype 'Grüße, 世界 {minato}'; until_ grep -q minato "$TRY_DIR/typed.log"; sleep 0.3
+is "wtype types into the window" "$(grep -o 'text .*' "$TRY_DIR/typed.log" | tail -1)" 'text Grüße, 世界 {minato}'
+o key a; o key shift+b; sleep 0.5
+is "and the keyboard is itself again after it" "$(grep -o 'text .*' "$TRY_DIR/typed.log" | tail -1)" 'text Grüße, 世界 {minato}aB'
+
+export XDG_CACHE_HOME=$TRY_DIR/cache; rm -rf "$XDG_CACHE_HOME"
+"$try" run wl-paste --watch cliphist store >/dev/null 2>&1 & sleep 0.5
+printf first | run wl-copy; sleep 0.5; printf second | run wl-copy; sleep 0.5
+is "what is copied can be pasted" "$(run wl-paste -n)" second
+is "and a history of it kept" "$(run cliphist list | cut -f2 | tr '\n' ' ')" "second first "
+printf third | run wl-copy --primary; sleep 0.3; is "the middle button's text too" "$(run wl-paste -n --primary)" third
+
+run swayidle timeout 1 "echo away >>$TRY_DIR/idle" resume "echo back >>$TRY_DIR/idle" & rm -f "$TRY_DIR/idle"
+sleep 2; is "after a second nobody is there" "$(idle)" "away "
+o pointer 300 300; sleep 0.4; is "a touch of the mouse is noticed" "$(idle)" "away back "
+kill $pid; sleep 1; had=$(ask windows | grep -c ^window) || true; export STAY_AWAKE=1; qml; until_ grep -q "Configuration Loaded" "$TRY_DIR/typed.log"
+drawn() { [ "$(ask windows | grep -c ^window)" -gt "$had" ]; }; until_ drawn; sleep 1
+rm -f "$TRY_DIR/idle"; o pointer 310 300; sleep 0.3; rm -f "$TRY_DIR/idle"; sleep 2
+is "a film keeps the screen on" "$(idle)" ""
+o key logo+2; sleep 2.5
+is "but not from another workspace" "$(idle)" "away "
+
+"$try" run python3 "$MINATO_HERE/checks/hold.py" >"$TRY_DIR/hold.log" 2>&1 & sleep 1.2
+where() { ask where | grep ^pointer; }
+o pointer 500 400; until_ grep -q held "$TRY_DIR/hold.log"; before=$(where); o move 12 -7; o move 3 0; sleep 0.3
+is "a game holds the pointer" "$(where)" "$before"
+is "and learns how it is moved" "$(grep moved "$TRY_DIR/hold.log" | tail -2 | tr '\n' ' ')" "moved 12 -7 moved 3 0 "
+o key logo+1; sleep 1; o move 40 0; sleep 0.3
+is "from another workspace it cannot" "$([ "$(where)" != "$before" ] && echo free) $(tail -1 "$TRY_DIR/hold.log")" "free let go"
+clean

@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Weather by hour, day and place, also without a network; sums, units, money and times, copied and kept.
+#
+# All by keys. tests/check/sky/curl stands in for the network, and logs each request in net-log.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+d=$here/desk dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}/w-sky; rm -rf "$out"; mkdir -p "$out"
+trap '"$d" stop' EXIT
+fail() { echo "FAILED: $*"; "$d" shot "$out/failed.png" || true; exit 1; }
+# Degrees are Celsius to begin with, except in the United States.
+DESK_ENV="LC_ALL=C.UTF-8" DESK_PATH=$here/sky DESK_STATE=$here/sky/places.json "$d" start 1280x800 >"$out/desk.log" 2>&1 || { tail "$out/desk.log"; exit 1; }
+home=$dir/home state=$dir/home/.local/state log=$dir/home/net-log
+key() { "$d" key "$@"; }
+ask() { timeout 10 "$d" run qs ipc -c island call island "$@"; }
+view() { for _ in {1..60}; do [[ $(ask weather) == $1 ]] && return; sleep 0.1; done; fail "the weather shows '$(ask weather)', not '$1'"; }
+asked() { grep -c "$1" "$log" 2>/dev/null || true; }
+# kept EXPRESSION MESSAGE: waits until this Python is true of island.json, s.
+kept() { for _ in {1..15}; do python3 -c "import json,sys; s=json.load(open('$state/island.json')); sys.exit(0 if ($1) else 1)" 2>/dev/null && return; sleep 0.1; done; fail "$2: $(cut -c1-600 "$state/island.json")"; }
+
+# Waits until the highlight (Honey.qml) rests under the chosen thing: a Python expression with s, the widget's state.
+lies() {
+  for _ in $(seq 60); do ask stream | python3 -c "import json,sys; s=json.load(sys.stdin)['says']; sys.exit(0 if s['still'] and ($1) else 1)" 2>/dev/null && return; sleep 0.05; done
+  fail "the highlight does not rest where $1: $(ask stream | cut -c1-400)"
+}
+
+# ---- the weather
+ask open weather; view forecast
+[ "$(asked '^api.open-meteo.com')" = 1 ] && [ "$(asked '^air-quality')" = 1 ] || fail "it did not ask exactly once: $(cat "$log")"
+grep -q 'latitude=35.02&longitude=135.75' "$log" && ! grep -Eq '(lat|long)itude=-?[0-9]+\.[0-9]{3}' "$log" || fail "it sends a place more exactly than a hundredth of a degree: $(head -1 "$log")"
+hour() { python3 -c "import time; t=time.gmtime(time.time()+32400+$1*3600); print(time.strftime('%A %H:00', t))"; }
+key -k Right -k Right -k Right; view "forecast $(hour 3)"
+key -k Left; view "forecast $(hour 2)"
+key -k Left -k Left; view forecast
+key -k Down; view "forecast $(python3 -c "import time; print(time.strftime('%A', time.gmtime(time.time()+32400+86400)))") 12:00"
+key -k Down -k Down; view "forecast $(python3 -c "import time; print(time.strftime('%A', time.gmtime(time.time()+32400+3*86400)))") 12:00"
+lies "s['light']=='day 3'"
+key -k Home; view forecast; lies "s['light']=='day 0'"
+for _ in {1..40}; do echo Right; done | sed 's/^/-k /' | xargs "$d" key; view "forecast $(hour 40)"
+key n; view forecast
+echo "ok: hours and days by the arrows, on past midnight, and back to now; one request, with a rounded place"
+key u; kept 's["fahrenheit"] is True' "U did not change the unit"
+key p; view forecast; kept '"Paris" in s["weather"]["label"]' "P did not go to the next place"
+key 3; view forecast; kept '"Troms" in s["weather"]["label"]' "3 did not go to the third place"
+key a; view search; key rome; key -k Return; view places; key -k Return; view forecast
+kept '"Rome" in s["weather"]["label"] and len(s["places"]) == 6' "Rome was not added"
+key a; view search; lies "s['light']==str(s['choice'])"; key -k Delete; sleep 0.3; kept 'len(s["places"]) == 6' "one Delete removed a place"
+key -k Delete; kept 'len(s["places"]) == 5 and "Rome" not in s["weather"]["label"]' "a second Delete did not remove Rome"
+key -k Escape; view forecast; key -k 1; view forecast; key -k Escape; sleep 0.5
+echo "ok: °F, places by P, by number and by name, one removed with two presses"
+# A restart without a network, with an answer from five hours ago.
+touch "$home/net-off"
+python3 - "$state/weather.json" <<'PY'
+import json, sys
+w = json.load(open(sys.argv[1])); assert "35.02,135.75" in w and len(w) >= 3, list(w)
+for p in w.values(): p["got"] -= 5 * 3600000
+json.dump(w, open(sys.argv[1], "w"))
+PY
+n=$(asked .)
+old=$(cat "$dir/run/island/pid"); kill "$old"
+for _ in {1..80}; do [ "$(cat "$dir/run/island/pid" 2>/dev/null)" != "$old" ] && [ "$(ask moving 2>/dev/null)" = 0 ] && break; sleep 0.2; done
+ask open weather; view forecast; sleep 1; view forecast
+[ "$(asked .)" -gt "$n" ] || fail "with an old answer it does not ask again"
+key -k Right; view "forecast $(hour 1)"; "$d" shot "$out/no-network.png"
+key -k Escape; rm "$home/net-off"; sleep 0.5
+echo "ok: without a network the last answer is shown, moved on to the present hour"
+
+# ---- the sums
+copied() { for _ in {1..30}; do [ "$("$d" run wl-paste --no-newline 2>/dev/null)" = "$1" ] && return; sleep 0.1; done; fail "$2 copied '$("$d" run wl-paste --no-newline)', not '$1'"; }
+sum() { key "$1"; sleep "${3:-0.25}"; key -k Return; copied "$2" "$1"; }
+ask open convert; sleep 0.7
+sum '18% of 64' 11.52; sum '80 + 15%' 92; sum '+ 8' 100; sum '5 km in miles' 3.1069; sum '100' 100
+key -M shift -k Return -m shift; copied 100 "Shift Enter"
+key '72 f'; sleep 0.2; key -M shift -k Return -m shift; copied '22.222 °C' "72 f with its unit"
+[ "$(asked ecb)" = 0 ] || fail "the bank was asked although there was no currency"
+sum '30 usd in eur' 24.00 1; sum '10 gbp in jpy' 2000
+[ "$(asked ecb)" = 1 ] || fail "the bank was asked $(asked ecb) times"
+grep -q '"date":"2026-12-21"' "$state/watari/rates.json" || fail "the rates have no date"
+"$d" run watari rates >/dev/null; [ "$(asked ecb)" = 1 ] || fail "watari rates asks again on the same day"
+"$d" shot "$out/convert.png"
+echo "ok: sums, units and money are calculated and copied; the bank is asked once, and only for money"
+last=2000.00
+if [ -e "${TZDIR:-/usr/share/zoneinfo}/Asia/Tokyo" ] || [ -e /etc/zoneinfo/Asia/Tokyo ]; then
+  sum '15:00 utc in tokyo' 00:00 1; last=00:00; echo "ok: 15:00 UTC is midnight in Tokyo"
+else echo "skipped: no time zones on this machine, so only the node tests check times elsewhere"; fi
+# This waits for the newest answer too, which is written a moment after it is copied: the counts below start from it.
+kept 'len(s["sums"]) >= 8 and s["sums"][0]["plain"] == "'$last'" and s["pairs"]["USD>EUR"] == 1' "the answers were not kept"
+key -k Up; sleep 0.2; key -k Down; lies "s['light']==str(s['chosen'])"; key -k Return; copied "$(python3 -c "import json; print(json.load(open('$state/island.json'))['sums'][1]['plain'])")" "the last but one"
+n=$(python3 -c "import json; print(len(json.load(open('$state/island.json'))['sums']))")
+key -k Delete; sleep 0.5; kept "len(s['sums']) == $n" "one Delete removed an answer"
+key -k Delete; kept "len(s['sums']) == $((n - 1))" "a second Delete did not remove the answer"
+key -k Escape; key -k Escape; sleep 0.2; [ "$(ask panel)" = convert ] || fail "Escape closed it with a line in it"
+key 7; key -M ctrl -k 1 -m ctrl; sleep 0.3; key -k Return; kept "s['sums'][0]['line'].startswith('7 ')" "Ctrl 1 did not take the number"
+one=$(python3 -c "import json; print(json.load(open('$state/island.json'))['sums'][0]['line'])")
+key -M ctrl -k 1 -m ctrl; sleep 0.3; key -k Return; kept "s['sums'][0]['line'] not in ('$one', '')" "Ctrl 1 again did not turn it round"
+key -k Escape; key -k Escape; sleep 0.6; [ -z "$(ask panel)" ] || fail "Escape does not close it"
+echo "ok: the last answers by Up and Down, removed with two presses, pairs by Ctrl 1, and turned round by it again"
+if grep -Ei 'binding loop|TypeError|ReferenceError|spring was dropped|Cannot assign' "$dir/island.log"; then fail "errors in island.log"; fi

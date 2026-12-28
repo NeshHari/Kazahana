@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Stands for setup.sh where updates are tried (watari/src/update/tests.rs, tests/check/w-update): it builds small scripts, each of which says its version
+set -eu
+xmonad_commit=1
+here=$(cd "$(dirname "$0")" && pwd) v=$(cat "$(dirname "$0")/VERSION") into=${KAZAHANA_INTO:-}
+put() { mkdir -p "$(dirname "$into/$1")"; printf '#!/bin/sh\n%s\n' "$2" >"$into/$1"; chmod +x "$into/$1"; }
+[ -z "$into" ] || { mkdir -p "$into"; echo "$v $*" >>"$into/../builds"; }
+for step; do case $step in
+  dotfiles)
+    for p in $(cat "$here/stow-packages"); do
+      cd "$here/$p"; stays=" $(sed 's/\\//g' .stow-local-ignore 2>/dev/null | tr '\n' ' ') "
+      find . -type f -not -path '*/xmonad/xmonad/*' | while read -r f; do [[ $stays != *" ${f##*/} "* ]] || continue; mkdir -p "$HOME/$(dirname "$f")"; [ -e "$HOME/$f" ] || ln -sfn "$here/$p/${f#./}" "$HOME/$f"; done
+    done ;;
+  watari)
+    # "broken" does not compile, "says" does not work, and "program" is a real one.
+    [ ! -e "$here/broken" ] || { echo "error: it does not compile" >&2; exit 101; }
+    put usr/local/bin/watari "echo watari $(cat "$here/says" 2>/dev/null || echo "$v")"
+    [ ! -e "$here/program" ] || install -m755 "$here/program" "$into/usr/local/bin/watari"
+    put usr/local/lib/watari/veil.so "$v"; put usr/share/watari/island/greeter.qml "$v" ;;
+  minato) put usr/bin/minato "echo WAYLAND_DISPLAY=x $v" ;;
+  utakata) put usr/local/bin/utakata "echo utakata $v"; put "usr/local/share/only-$v" "$v" ;;
+  xmonad)
+    x=$here/xmonad/.config/xmonad
+    # The stamp comes last, as it does there: what is newer was changed by somebody.
+    cmp -s "$x/xmonad/.git/river-port" "$here/patches/x.patch" || { cp "$here/patches/x.patch" "$x/xmonad/source"; cp "$here/patches/x.patch" "$x/xmonad/.git/river-port"; }
+    put home/xmonad "# $v"; put home/compiled "# $(cat "$x/xmonad.hs")" ;;
+esac; done

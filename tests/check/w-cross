@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# A crossing, frame by frame: xmonad to niri and back, both filmed.
+#
+# tests/check/hop checks that every window arrives. This checks how it looks: two windows
+# with a fine grid (watari/examples/pane.rs) are taken along, and what both desktops draw
+# is filmed (watari/examples/film.rs). The desktop is chosen in the switcher, and then another theme in
+# the launcher: both stand still until the picture opens.
+#   SCALE=1.5   the screens at that scale
+#   SPEED=0.25  the island's movements at that speed
+#   FILM=1      keeps every picture, in cross-FROM-TO
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+tools=$here/.tools
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk} built=${DESK_BUILT:-${DESK_DIR:-/tmp/xmonad-wayland-desk}-built}
+out=${CHECK_OUT:-$(mktemp -d)}/w-cross
+rm -rf "$out" "$dir"; mkdir -p "$out" "$dir/run" "$built"; chmod 700 "$dir/run"
+PATH=$tools/bin:$PATH
+release=${CARGO_TARGET_DIR:-$repo/watari/target}/release
+(cd "$repo/watari" && cargo build -q --release --bins --example pane --example film --example point)
+"$here/build-xmonad" "$built"
+# The desktop around them shows nothing but the tested desktop's window, over the whole screen,
+# so that both get the same size.
+printf 'import XMonad\nmain = xmonad def {borderWidth = 0, layoutHook = Full}\n' >"$dir/around.hs"
+cmp -s "$dir/around.hs" "$built/around.hs" || cp "$dir/around.hs" "$built/"
+ghc --make "$built/around.hs" -outputdir "$built/around.o" -o "$built/around" -O0 >"$out/around-ghc.log" 2>&1 || { tail -20 "$out/around-ghc.log"; exit 1; }
+printf '#!/bin/sh\necho "$WAYLAND_DISPLAY" >"%s"\nHOME=%s exec "%s"\n' "$dir/display" "$dir" "$built/around" >"$dir/init"; chmod +x "$dir/init"
+minato=$("$here/build-minato")
+XDG_RUNTIME_DIR=$dir/run MINATO_SIZE=${SIZE:-1280x800} __EGL_VENDOR_LIBRARY_DIRS=$tools/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$tools/lib LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe setsid "$minato" --headless -c "exec '$dir/init'" >"$out/around.log" 2>&1 & around=$!
+for _ in $(seq 100); do [ -s "$dir/display" ] && break; sleep 0.05; done; sleep 0.5
+host=$(cat "$dir/display")
+h=$out/home rt=$out/run
+mkdir -p "$h/.config/watari" "$h/.local/bin" "$h/.local/state/xw" "$h/.local/share" "$rt"; chmod 700 "$rt"
+for p in river niri quickshell fontconfig xmonad ghostty; do ln -s "$repo/$p/.config/$p" "$h/.config/$p"; done
+ln -s "$repo/wallpapers/wallpapers" "$h/wallpapers"; ln -s "$repo/scripts/scripts" "$h/scripts"; ln -s "$tools/share/fonts" "$h/.local/share/fonts"
+# xmonad restarts into the binary built last, and the island waits for that one.
+cp "$built/xmonad" "$h/.local/bin/xmonad"; mkdir -p "$h/.cache/xmonad"; cp "$built/xmonad" "$h/.cache/xmonad/xmonad-$(uname -m)-linux"
+echo "${THEME:-ukiyo}" >"$h/.local/state/xw/theme"; echo '{}' >"$h/.local/state/island.json"
+printf 'WL-1 = %s\nwinit = %s\n' "${SCALE:-1}" "${SCALE:-1}" >"$h/.config/watari/screens"
+ln -s "$dir/run/$host" "$rt/host"
+fp= film= wrong=
+stop() { touch "$out/film/stop" 2>/dev/null || true; [ -n "$fp" ] && kill "$fp" 2>/dev/null || true; sleep 0.5; kill -- "-$around" 2>/dev/null || true; rm -rf "$rt" "$dir"; }
+trap stop EXIT
+export HOME=$h XDG_CONFIG_HOME=$h/.config XDG_STATE_HOME=$h/.local/state XDG_DATA_HOME=$h/.local/share XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=host
+export PATH=$h/.local/bin:$tools/bin:$release:$release/examples:$PATH
+export __EGL_VENDOR_LIBRARY_DIRS=$tools/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$tools/lib LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+export WATARI_XMONAD="$minato --window" WATARI_SLOW=${SLOW:-3} ISLAND_MOTION_SPEED=${SPEED:-1}
+ready() { [ "$(grep -ac "^watari: $1 is ready, " "$out/watari.log")" -gt "$2" ]; }
+wait_ready() { for _ in $(seq 200); do ready "$@" && return 0; sleep 0.1; done; echo "FAILED: $1 was not ready in time"; grep -a '^watari' "$out/watari.log" | tail -5; exit 1; }
+watari run "${FIRST:-xmonad}" >"$out/watari.log" 2>&1 & fp=$!
+wait_ready "${FIRST:-xmonad}" 0
+# Waits until the island is there, has lifted its curtain, and nothing moves.
+calm() {
+  local k=
+  for _ in $(seq 150); do
+    inner=$(for s in "$rt"/wayland-*; do [ -S "$s" ] && echo "${s##*/}"; done | head -1)
+    k=$(for w in covered moving; do WAYLAND_DISPLAY=$inner timeout 5 qs ipc -c island call island $w 2>&1 | tail -1; done | tr '\n' ' ')
+    [ "$k" = "0 0 " ] && return; sleep 0.1
+  done
+  echo "FAILED: the curtain still stands over $1, or something moves: $k"; exit 1
+}
+calm "${FIRST:-xmonad}"
+for t in "one 3a5a8a" "two 8a3a5a"; do WAYLAND_DISPLAY=$inner setsid pane $t >/dev/null 2>&1 & sleep 0.7; done
+sleep 0.8; calm "${FIRST:-xmonad}"
+island() { WAYLAND_DISPLAY=$inner timeout 5 qs ipc -c island call island "$@"; }
+cross() { # from, to
+  local n; n=$(grep -ac "^watari: $2 is ready, " "$out/watari.log" || true)
+  WAYLAND_DISPLAY=$inner point .3 .7 >/dev/null 2>&1 & sleep 0.3
+  # Chosen in the switcher, as by hand.
+  island open desktops >/dev/null; sleep 1; WAYLAND_DISPLAY=$inner wtype "$([ "$2" = niri ] && echo 2 || echo 1)"; sleep 0.8
+  rm -rf "$out/film"; film "$out/film" & film=$!; sleep 0.5
+  WAYLAND_DISPLAY=$inner wtype -k Return
+  wait_ready "$2" "$n"
+  calm "$2"
+  sleep 0.5
+  touch "$out/film/stop"; wait $film || true; rm -f "$out/film/stop"
+  echo "   $(tail -1 "$h/.local/state/watari/timeline")"
+  mv "$out/film" "$out/$1-$2"
+  python3 "$here/cross.py" "$out/$1-$2" || wrong=1
+  WAYLAND_DISPLAY=$inner point >/dev/null 2>&1 & sleep 0.3
+  p=$out/pointer-$2; WAYLAND_DISPLAY=$inner grim -c -t ppm "$p-0.ppm"
+  WAYLAND_DISPLAY=$inner point .95 .95 >/dev/null 2>&1 & sleep 0.3
+  for i in 1 2; do WAYLAND_DISPLAY=$inner grim -c -t ppm "$p-$i.ppm"; done
+  python3 "$here/cross.py" pointer "$p-0.ppm" "$p-1.ppm" "$p-2.ppm" .3 .7 || wrong=1
+}
+if [ "${FIRST:-xmonad}" = niri ]; then cross niri xmonad; else cross xmonad niri; [ -n "${ONE:-}" ] || cross niri xmonad; fi
+# Another theme, chosen in the launcher.
+# In slow motion, so that a launcher that moves is told from the picture that opens over it.
+island speed 0.25; sleep 1; island open launcher >/dev/null; sleep 2; WAYLAND_DISPLAY=$inner wtype ">theme: gruvbox"; sleep 2.5
+film "$out/film" & film=$!; sleep 0.5
+WAYLAND_DISPLAY=$inner wtype -k Return; sleep 6
+touch "$out/film/stop"; wait $film || true; rm -f "$out/film/stop"; mv "$out/film" "$out/theme-gruvbox"
+echo "   $(tail -1 "$h/.local/state/watari/timeline")"
+[ "$(island panel)" = "" ] || { echo "FAILED: the launcher is still open"; wrong=1; }
+python3 "$here/cross.py" theme "$out/theme-gruvbox" || wrong=1
+# Each island after the first finds its files compiled (watari/src/compiled.rs). A file that comes is listed at once.
+soon() { for _ in $(seq 40); do "$@" 2>/dev/null && return; sleep 0.05; done; return 1; }
+isle=$repo/quickshell/.config/quickshell/island
+soon grep -q "^prefer $isle/$" "$isle/qmldir" || { echo "FAILED: the island's files are compiled at every start: $(head -3 "$isle/qmldir" 2>&1)"; wrong=1; }
+[ "$(find "$h/.cache/quickshell/qmlcache" -name '*.qmlc' | wc -l)" -gt 100 ] || { echo "FAILED: Qt has kept nothing it compiled"; wrong=1; }
+echo 'import QtQuick; Item { }' >"$isle/bar/Newcomer.qml"; soon grep -q "^Newcomer 1.0" "$isle/bar/qmldir" || { echo "FAILED: a new file cannot be found"; wrong=1; }
+rm "$isle/bar/Newcomer.qml"; gone() { ! grep -q Newcomer "$isle/bar/qmldir"; }; soon gone || { echo "FAILED: a file that is gone is still listed"; wrong=1; }
+[ -z "$wrong" ] || exit 1
+echo "ok: the crossings show the old desktop until the new one is there, and nothing else"
+[ -n "${FILM:-}" ] || rm -rf "$out"/*-*/ "$out"/pointer-*

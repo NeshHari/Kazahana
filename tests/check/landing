@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# How a dragged tile lands, in slow motion: the released drop keeps its size on the
+# way down to its covered tile, then spreads as one thick body until the window
+# is there. It never shrinks again. For the look of the front see w-bubble.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+PATH="$here/.tools/bin:$PATH"
+mkdir -p "$out"
+DESK_ENV="ISLAND_MOTION_SPEED=0.1" "$desk" start 1600x1000 >"$out/landing.log" 2>&1 || { tail -20 "$out/landing.log"; exit 1; }
+trap '"$desk" stop' EXIT
+fail() { echo "FAILED: $*"; exit 1; }
+for c in "#f9e2af three" "#a6e3a1 two" "#89b4fa one"; do
+  set -- $c
+  QT_QUICK_BACKEND=software WINDOW_COLOUR=$1 WINDOW_TITLE=$2 "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+  # Wait for each window, so that they always tile in the same order.
+  for _ in $(seq 60); do grep -q "\"title\": *\"$2\"" "$dir/run/xmonad/_DESK" && break; sleep 0.1; done
+done
+sleep 1
+# Width and height of the dragged tile's yellow area, at half size and without specks.
+yellow() { magick "$1" -alpha off -sample 50% -fuzz 9% -fill black +opaque '#f9e2af' -fill white -opaque '#f9e2af' -morphology Open Disk:4 -format '%@' info: | sed 's/[x+]/ /g' | cut -d' ' -f1,2; }
+read -r X Y W H < <(python3 -c 'import json,sys; print(*next((w["x"], w["y"], w["w"], w["h"]) for w in json.load(open(sys.argv[1]))["ws"][0]["wins"] if w["title"] == sys.argv[2]))' "$dir/run/xmonad/_DESK" two)
+W=$((W - 24)) H=$((H - 24)) X=$((X + 12)) Y=$((Y + 12))
+# Width and height of everything light on the target tile, which is dark while it is covered: first the
+# drop with its gloss, then the window. The frame and the small arrow are left out.
+body() { magick "$1" -alpha off -crop "${W}x$H+$X+$Y" +repage -sample 50% -colorspace Gray -threshold 25% -morphology Open Disk:6 -bordercolor black -border 1 -format '%@' info: | sed 's/[x+]/ /g' | cut -d' ' -f1,2; }
+printf 'm 390 500 1600 1000\ns 200\nd 125\ns 120\nb 272 1\ns 150\nm 510 500 1600 1000\ns 160\nm 960 300 1600 1000\ns 120\nm 1000 330 1600 1000\n' >"$dir/kin"
+# A drop released before it has come to rest is still stretched. How long that takes depends on the
+# machine: after a stall the movement goes on from the last frame.
+ask() { timeout 10 "$desk" run qs ipc -c island call island "$1" || true; }
+carried() { grep -Eq '^carry [0-9]+ (960 300|1000 330) ' "$dir/run/xmonad/_CARRY" 2>/dev/null && [ "$(ask carried)" = true ]; }
+for _ in $(seq 100); do carried && break; sleep 0.1; done
+carried || fail "the tile does not follow the pointer"
+since=$SECONDS still=0
+for _ in $(seq 600); do
+  if [ "$(ask moving)" = 0 ]; then still=$((still + 1)); else still=0; fi
+  [ $still -lt 3 ] || break; sleep 0.1
+done
+[ $still -ge 3 ] || fail "held still, the drop does not come to rest"
+echo "at rest after $((SECONDS - since)) s" >>"$out/landing.log"
+"$desk" shot "$out/landing-held.png"
+read -r w h < <(yellow "$out/landing-held.png")
+[ "$w" -gt 60 ] && [ "$w" -lt 165 ] || fail "the tile did not lift into a drop ($w x $h)"
+printf 'b 272 0\ns 100\nu 125\n' >"$dir/kin"
+# With hardly any pause: a picture itself takes long on a busy machine, and the way down is short.
+for i in $(seq 10 70); do "$desk" shot "$out/landing-$i.png"; sleep 0.05; done
+flying=0 up=0 touched= between=0 widest=0 tallest=0 w= h=
+for i in $(seq 10 70); do
+  read -r a b < <(body "$out/landing-$i.png")
+  echo "$i: $a x $b" >>"$out/landing.log"
+  whole=; [ "$a" -lt $((W * 48 / 100)) ] || [ "$b" -lt $((H * 48 / 100)) ] || whole=1
+  if [ -z "$w" ]; then
+    # A full tile in the old window's colour: not released yet. In the dragged window's colour: that
+    # window showed before the island had covered the tile, because xmonad did not wait.
+    if [ -n "$whole" ]; then
+      read -r c d < <(yellow "$out/landing-$i.png")
+      [ "$c" -lt $((W * 48 / 100)) ] || [ "$d" -lt $((H * 48 / 100)) ] || fail "the window was visible before its cover (landing-$i.png)"
+      continue
+    fi
+    w=$a h=$b
+    [ $(( (a - b) * (a - b) )) -le 64 ] || fail "the shape coming down is not round: $a x $b (landing-$i.png)"
+  fi
+  if [ $((a - w)) -gt 4 ] || [ $((b - h)) -gt 4 ]; then touched=1; fi
+  [ "$a" -ge $((widest - 4)) ] && [ "$b" -ge $((tallest - 4)) ] || fail "it shrank to $a x $b, from $widest x $tallest (landing-$i.png)"
+  # Spreading: larger than the drop, smaller than the tile.
+  [ -z "$touched" ] || [ -n "$whole" ] || between=$((between + 1))
+  [ -n "$touched" ] || flying=$((flying + 1))
+  widest=$((a > widest ? a : widest)) tallest=$((b > tallest ? b : tallest)) up=$whole
+done
+[ -n "$touched" ] || fail "the drop never spread"
+[ "$between" -ge 2 ] || fail "the window appeared at once, without the drop spreading ($between pictures)"
+[ "$flying" -ge 3 ] || fail "the drop was not seen on its way ($flying pictures)"
+[ -n "$up" ] || fail "the window did not appear where the drop landed"
+echo "ok: the drop keeps its size until it touches ($flying pictures), then spreads into its window ($between)"
+
+# Let go over another tile, the window still is where it was lifted from until xmonad moves it. That place stays
+# covered as long, here for as long as xmonad is stopped.
+wait_still() { local still=0; for _ in $(seq 600); do if [ "$(ask moving)" = 0 ]; then still=$((still + 1)); else still=0; fi; [ $still -lt 3 ] || return 0; sleep 0.1; done; fail "it does not come to rest"; }
+spot() { "$desk" shot "$1"; magick "$1" -alpha off -format "%[hex:p{$((X + W / 2)),$((Y + H - 30))}]" info: | cut -c1-6; }
+wait_still
+was=$(cat "$dir/run/xmonad/_CARRY") first=$(spot "$out/landing-before.png")
+printf 'm %s %s 1600 1000\ns 200\nd 125\ns 120\nb 272 1\ns 150\nm 700 500 1600 1000\ns 160\nm 390 500 1600 1000\n' $((X + W / 2)) $((Y + H / 2)) >"$dir/kin"
+for _ in $(seq 100); do [ "$(cat "$dir/run/xmonad/_CARRY")" != "$was" ] && [ "$(ask carried)" = true ] && break; sleep 0.1; done
+wait_still; covered=$(spot "$out/landing-covered.png")
+[ "$covered" != "$first" ] || fail "the place it was lifted from is not covered ($covered)"
+xmonad=$(pgrep -f "^$dir/xmonad" -U "$(id -u)" | head -1)
+printf 'b 272 0\ns 100\nu 125\n' >"$dir/kin"
+for _ in $(seq 2000); do case $(cat "$dir/run/xmonad/_CARRY") in land*) kill -STOP "$xmonad"; break ;; esac; done
+sleep 1.2; uncovered=$(spot "$out/landing-left.png")
+where() { python3 -c 'import json,sys; print(*next((w["x"], w["y"]) for w in json.load(open(sys.argv[1]))["ws"][0]["wins"] if w["title"] == "three"))' "$dir/run/xmonad/_DESK"; }
+there=$(where); kill -CONT "$xmonad"
+[ "$there" = "$((X - 12)) $((Y - 12))" ] || { echo "skipped: xmonad was faster than this check"; exit 0; }
+[ "$uncovered" = "$covered" ] || fail "the window shows where it was lifted from, before it has moved ($uncovered, covered $covered)"
+wait_still; [ "$(where)" != "$there" ] || fail "the window did not go to its new place"
+[ "$(spot "$out/landing-after.png")" != "$covered" ] || fail "the place it left is still covered"
+echo "ok: the place it was lifted from stays covered until the window has left it"

@@ -1,0 +1,450 @@
+#!/usr/bin/env python3
+"""Write every desktop's key bindings from keys/keys.toml.
+
+    keys/build           write them
+    keys/build --check   say what is out of date or wrong, and change nothing
+    keys/build --own     your own keys, from ~/.config/keys/own.toml, for every desktop
+
+Your own keys are written next to own.toml, never into this repo. The fields are the same,
+without "xmonad", which is Haskell and would have to be compiled; "group" is optional. If a
+key is already in keys.toml, yours replaces it.
+
+Needs Python 3.11 or newer and nothing else.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "keys/keys.toml"
+WORKSPACES = ["one", "two", "three", "four", "five"]
+DESKTOPS = ("xmonad", "niri", "hyprland")
+OWN = Path.home() / ".config/keys"
+OWN_HEAD = "Written by keys/build --own from own.toml. Change that file, then run it again."
+HEAD = "Written by keys/build from keys/keys.toml. Change that file, then run keys/build."
+
+MODS = {"M": ("Mod", "SUPER", "Super"), "S": ("Shift", "SHIFT", "Shift"), "C": ("Ctrl", "CTRL", "Ctrl"), "M1": ("Alt", "ALT", "Alt")}
+# H- in a key stands for these, all four at once.
+HYPER = "M-C-M1-S-"
+# xmonad's name: niri's, Hyprland's, and what the island shows.
+NAMED = {
+    "Return": ("Return", "Return", "Return"), "Tab": ("Tab", "Tab", "Tab"), "Space": ("Space", "Space", "Space"),
+    "Escape": ("Escape", "Escape", "Esc"), "Print": ("Print", "Print", "Print"),
+    "Up": ("Up", "Up", "↑"), "Down": ("Down", "Down", "↓"), "Left": ("Left", "Left", "←"), "Right": ("Right", "Right", "→"),
+}
+CHARS = {"`": ("Grave", "grave", "`"), ",": ("Comma", "comma", ","), ".": ("Period", "period", "."), "/": ("Slash", "slash", "/"), "=": ("Equal", "equal", "="), "-": ("Minus", "minus", "−"),
+         ";": ("Semicolon", "semicolon", ";"), "'": ("Apostrophe", "apostrophe", "'")}
+# Where they are dead keys, as on "US, international", niri and Hyprland know them by these names, so they get both.
+# Minato finds out by itself (minato/src/river/bindings.rs).
+DEAD = {"`": "dead_grave", "'": "dead_acute"}
+MEDIA = {
+    "XF86AudioLowerVolume": "Volume down", "XF86AudioRaiseVolume": "Volume up", "XF86AudioMute": "Mute",
+    "XF86AudioPlay": "Play", "XF86AudioNext": "Next", "XF86AudioPrev": "Previous",
+    "XF86MonBrightnessUp": "Brightness up", "XF86MonBrightnessDown": "Brightness down",
+}
+# niri repeats every key while it is held. That is right for these, which go one step further
+# each time; anything that opens, closes or toggles gets repeat=false.
+STEPS = re.compile(r"(focus|move)-(\S+-)?(left|right|up|down|next)\b|focus-monitor-previous|move-\S+-to-monitor-previous")
+# Hyprland names that keys.lua takes from hyprland.lua.
+HYPR_HELPERS = ["d", "run", "ui", "close_workspace", "main_focus", "main_swap", "swap_by", "layout_next", "layout_reset", "group_with", "ungroup", "last_focus", "urgent_focus"]
+
+
+class Wrong(Exception):
+    pass
+
+
+def split(keys):
+    """'M-S-<Return>' -> (['M', 'S'], 'Return')"""
+    parts = re.fullmatch(r"((?:(?:M1|M|S|C)-)*)(<[A-Za-z0-9]+>|[a-z0-9`,./=;'-])", keys)
+    if not parts:
+        raise Wrong(f"{keys}: not a key xmonad knows. They are written as in keys/KEYS.md: M-b, M-S-<Return>, M-<F9>")
+    mods = [m for m in parts.group(1).split("-") if m]
+    if len(set(mods)) != len(mods):
+        raise Wrong(f"{keys}: a modifier twice")
+    order = ["M", "M1", "C", "S"]
+    mods.sort(key=order.index)
+    key = parts.group(2).strip("<>")
+    return mods, key
+
+
+def shown(mods):
+    """All four at once are the Hyper key, Caps Lock held."""
+    return ["Hyper"] if len(mods) == len(MODS) else [MODS[m][2] for m in mods]
+
+
+def name_of(key, which):
+    """which: 0 niri, 1 Hyprland, 2 shown"""
+    if key in NAMED:
+        return NAMED[key][which]
+    if key in CHARS:
+        return CHARS[key][which]
+    if key in MEDIA:
+        return MEDIA[key] if which == 2 else key
+    # Digits by key code: on some keyboards, such as French ones, they need Shift. niri cannot
+    # bind codes, so Watari writes the characters on those keys for it (watari/src/keyboard.rs).
+    if which == 1 and key.isdigit():
+        return f"code:{10 + (int(key) - 1) % 10}"
+    if re.fullmatch(r"[a-z0-9]", key):
+        return key.upper()
+    if re.fullmatch(r"F([1-9]|1[0-2])", key):
+        return key
+    raise Wrong(f"{key}: no name for it in niri and Hyprland")
+
+
+def expand(entries):
+    out = []
+    for e in entries:
+        if "{n}" in e["keys"]:
+            for n in range(1, len(WORKSPACES) + 1):
+                one = {}
+                for k, v in e.items():
+                    one[k] = v.replace("{n}", str(n)).replace("{name}", WORKSPACES[n - 1]) if isinstance(v, str) else v
+                one["family"] = e["keys"]
+                out.append(one)
+        else:
+            out.append(dict(e))
+    return out
+
+
+def spelled(e):
+    """Write out the two short forms, for what is the same on all three desktops:
+    island = "today"           a name in Stream.qml or Panels.qml, or a word of Desk.key
+    run = "watari theme next"  a command, for sh
+    If the entry has a field for one desktop as well, that field wins."""
+    e = dict(e)
+    if isinstance(e.get("keys"), str) and e["keys"].startswith("H-"):
+        e["keys"] = HYPER + e["keys"][2:]
+    says, runs = e.pop("island", None), e.pop("run", None)
+    if says is not None and runs is not None:
+        raise Wrong(f"{named(e)}: island and run, but a key does one thing")
+    q = lambda s: json.dumps(s, ensure_ascii=False)
+    if says is not None:
+        short = {"xmonad": f"island {q(says)}", "niri": f"spawn {' '.join(q(w) for w in ['watari', 'ui', *says.split()])};", "hyprland": f"ui({q(says)})"}
+    elif runs is not None:
+        short = {"xmonad": f"spawn {q(runs)}", "niri": f"spawn \"sh\" \"-c\" {q('exec ' + runs)};", "hyprland": f"run({q(runs)})"}
+    else:
+        return e
+    return e | {d: v for d, v in short.items() if d not in e}
+
+
+def chord(keys):
+    mods, key = split(keys)
+    return tuple(mods), key
+
+
+def load():
+    return checked([spelled(e) for e in tomllib.loads(SOURCE.read_text()).get("key", [])])
+
+
+def named(e):
+    """What to call an entry in a message. It may lack keys, or have them under a wrong name."""
+    return next((str(e[f]) for f in ("keys", "key", "does") if f in e), "?")
+
+
+def checked(entries, own=False):
+    allowed = {"keys", "group", "does", "near", "part", "repeat", "locked", "niri_options", *DESKTOPS}
+    problems = []
+    for e in entries:
+        called = named(e)
+        for f in ("keys", "group", "does"):
+            if f not in e:
+                problems.append(f"{called}: no {f}" + (", and key is not a field: it is keys, with an s" if f == "keys" and "key" in e else ""))
+        for f in e:
+            if f not in allowed and (f != "key" or "keys" in e):
+                problems.append(f"{called}: {f} is not a field")
+        missing = [d for d in DESKTOPS if d not in e]
+        if missing and "near" not in e and not own:
+            problems.append(f"{called}: nothing for {', '.join(missing)}, and no near to say why")
+    all_ = expand([e for e in entries if {"keys", "does"} <= set(e)])
+    for d in DESKTOPS:
+        seen = {}
+        for e in all_:
+            if d not in e:
+                continue
+            try:
+                k = chord(e["keys"])
+            except Wrong as w:
+                problems.append(str(w))
+                continue
+            if k in seen:
+                problems.append(f"{e['keys']}: bound twice in {d}, for “{seen[k]}” and “{e['does']}”")
+            seen[k] = e["does"]
+    if problems:
+        raise Wrong("\n".join(problems))
+    return entries, all_
+
+
+def hs_string(s):
+    return json.dumps(s, ensure_ascii=False)
+
+
+def xmonad(all_):
+    lines = ["-- | The keys of xmonad, each with what it does.", "--", f"-- {HEAD}", "{-# LANGUAGE ImportQualifiedPost #-}", "", "module Custom.MyKeyList (myKeys) where", "",
+             "import Custom.MyDecorations", "import Custom.MyFocus (DeepFocus (..))", "import Custom.MyIsland (island)", "import Custom.MyKeys",
+             "import Custom.MyLayouts (MAXIMISE (..))", "import Custom.MyScratchpads", "import Custom.MyWorkspaces",
+             "import XMonad", "import XMonad.Actions.CycleWS", "import XMonad.Actions.EasyMotion", "import XMonad.Actions.Minimize",
+             "import XMonad.Actions.PhysicalScreens",
+             "import XMonad.Actions.WithAll",
+             "import XMonad.Hooks.ManageDocks", "import XMonad.Layout.BinarySpacePartition as BSP",
+             "import XMonad.Layout.BoringWindows", "import XMonad.Layout.MultiToggle",
+             "import XMonad.Layout.MultiToggle.Instances", "import XMonad.Layout.ResizableTile",
+             "import XMonad.Layout.Spacing", "import XMonad.Layout.SubLayouts",
+             "import XMonad.Layout.WindowNavigation as WN", "import XMonad.StackSet qualified as W",
+             "", "myKeys :: [(String, X ())]", "myKeys ="]
+    rows = [f"({hs_string(e['keys'])}, {e['xmonad']})" for e in all_ if "xmonad" in e]
+    for i, r in enumerate(rows):
+        lines.append(("  [ " if i == 0 else "    , ") + r)
+    lines.append("  ]")
+    return "\n".join(lines) + "\n"
+
+
+def niri(all_, head=HEAD):
+    lines = [f"// {head}", "", "binds {"]
+    group = None
+    for e in all_:
+        if "niri" not in e:
+            continue
+        if e["group"] != group:
+            group = e["group"]
+            lines.append(f"\n    // {group}")
+        mods, key = split(e["keys"])
+        name = "+".join([MODS[m][0] for m in mods] + [name_of(key, 0)])
+        opts = []
+        if e.get("locked"):
+            opts.append("allow-when-locked=true")
+        if not e.get("repeat") and not STEPS.match(e["niri"]) and "repeat=" not in e.get("niri_options", ""):
+            opts.append("repeat=false")
+        if e.get("niri_options"):
+            opts.append(e["niri_options"])
+        if not e.get("family") or e["keys"].endswith("1"):
+            opts.append(f"hotkey-overlay-title={json.dumps(e['does'], ensure_ascii=False)}")
+        lines.append(f"    {' '.join([name] + opts)} {{ {e['niri']} }}")
+        if key in DEAD:
+            opts = [o for o in opts if not o.startswith("hotkey-overlay-title")] + ["hotkey-overlay-title=null"]
+            lines.append(f"    {' '.join([name.rsplit('+', 1)[0] + '+' + DEAD[key]] + opts)} {{ {e['niri']} }}")
+    lines.append("}")
+    return "\n".join(lines) + "\n"
+
+
+def hypr_name(keys):
+    mods, key = split(keys)
+    return " + ".join([MODS[m][1] for m in mods] + [name_of(key, 1)])
+
+
+def hypr_names(keys):
+    """All that it is bound to there."""
+    name, dead = hypr_name(keys), DEAD.get(split(keys)[1])
+    return [name] + ([name.rsplit(" ", 1)[0] + " " + dead] if dead else [])
+
+
+def hypr(all_, head=HEAD, taken=()):
+    lines = [f"-- {head}", "-- hyprland.lua gives the names on the next line.", "",
+             "return function(k)",
+             f"  local {', '.join(HYPR_HELPERS)} = {', '.join('k.' + h for h in HYPR_HELPERS)}",
+             "  local bind = k.bind"]
+    # Hyprland runs every bind of a key, so the replaced one has to go first.
+    lines += [f"  hl.unbind({json.dumps(n)})" for k in taken for n in hypr_names(k)]
+    group = None
+    for e in all_:
+        if "hyprland" not in e:
+            continue
+        if e["group"] != group:
+            group = e["group"]
+            lines.append(f"  -- {group}")
+        opts = []
+        if e.get("repeat"):
+            opts.append("repeating = true")
+        if e.get("locked"):
+            opts.append("locked = true")
+        opts.append(f"description = {json.dumps(e['does'], ensure_ascii=False)}")
+        lines += [f"  bind({json.dumps(name)}, {e['hyprland']}, {{ {', '.join(opts)} }})" for name in hypr_names(e["keys"])]
+    lines.append("end")
+    return "\n".join(lines) + "\n"
+
+
+def sheet(entries, head=HEAD):
+    out = []
+    for e in entries:
+        mods, key = split(e["keys"].replace("{n}", "1"))
+        caps = [*shown(mods), name_of(key, 2)]
+        if "{n}" in e["keys"]:
+            caps[-1] = f"1–{len(WORKSPACES)}"
+        # A key that only asks the island for something also works by a click in the list.
+        asked = re.fullmatch(r'island "([^"]+)"', e.get("xmonad", "")) or re.fullmatch(r'ui\("([^"]+)"\)', e.get("hyprland", ""))
+        out.append({
+            "keys": caps, "group": e["group"], "does": e["does"].replace("{n}", "1 to 5"),
+            "on": [d for d in DESKTOPS if d in e], "near": e.get("near", ""), **({"island": asked[1]} if asked else {}), **({"part": e["part"]} if "part" in e else {}),
+        })
+    return json.dumps({"note": head, "keys": out}, ensure_ascii=False, indent=1) + "\n"
+
+
+def markdown(entries):
+    rows = ["<!-- " + HEAD + " -->", "", "# Keys", "",
+            "One list for xmonad, niri and Hyprland. M is Super, S Shift, C Ctrl, M1 Alt, H Hyper: Caps Lock held. "
+            "The island shows the same list with M-S-/.", ""]
+    group = None
+    for e in entries:
+        if e["group"] != group:
+            group = e["group"]
+            rows += ["", f"## {group}", "", "| Keys | What | xmonad | niri | Hyprland |", "| --- | --- | :-: | :-: | :-: |"]
+        marks = ["●" if d in e else "–" for d in DESKTOPS]
+        does = e["does"].replace("{n}", "1 to 5")
+        if e.get("near"):
+            does += f" <br><sub>{e['near']}</sub>"
+        keys = e["keys"].replace(HYPER, "H-")
+        keys = f"`` {keys} ``" if "`" in keys else f"`{keys}`"
+        rows.append(f"| {keys} | {does} | " + " | ".join(marks) + " |")
+    return "\n".join(rows) + "\n"
+
+
+TARGETS = {
+    "xmonad/.config/xmonad/lib/Custom/MyKeyList.hs": lambda en, al: xmonad(al),
+    "niri/.config/niri/keys.kdl": lambda en, al: niri(al),
+    "hypr/.config/hypr/keys.lua": lambda en, al: hypr(al),
+    "quickshell/.config/quickshell/island/keys.json": lambda en, al: sheet(en),
+    "keys/KEYS.md": lambda en, al: markdown(en),
+}
+
+
+def own_entries(text):
+    """The entries of own.toml, or every mistake in it at once, by the key it is about."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as e:
+        raise Wrong(f"this is no TOML: {e}")
+    problems = [f"{f} is not known here: each key begins with [[key]]" for f in data if f != "key"]
+    keys = data.get("key", [])
+    if not isinstance(keys, list):
+        raise Wrong("each key begins with [[key]], in two pairs of brackets")
+    entries = []
+    for e in keys:
+        if not isinstance(e, dict):
+            problems.append(f"{e}: each key begins with [[key]], and its keys, does and run stand below that")
+            continue
+        called = named(e)
+        wrong = [f"{called}: {f} has to be {'true or false' if f in ('repeat', 'locked') else 'words in quotes, on one line'}" for f, v in e.items()
+                 if not (isinstance(v, bool) if f in ("repeat", "locked") else isinstance(v, str) and v.strip() and v.isprintable())]
+        if "xmonad" in e:
+            wrong.append(f"{called}: xmonad is Haskell, and nothing here compiles it. run = \"xmonad --send XMONAD_COMMAND …\" does what docs/COMMANDS.md lists")
+        elif not {"island", "run", "niri", "hyprland"} & set(e):
+            wrong.append(f"{called}: it does nothing. Say island = \"…\" or run = \"…\"")
+        problems += wrong
+        if wrong:
+            continue
+        e = {"group": "Your own"} | e
+        # xmonad gets a line of text, which Custom.MyOwnKeys reads.
+        for kind in ("island", "run"):
+            if kind in e:
+                e["xmonad"] = f"{kind}\t{e[kind]}"
+        try:
+            entries.append(spelled(e))
+        except Wrong as w:
+            problems.append(str(w))
+    try:
+        entries, all_ = checked(entries, own=True)
+    except Wrong as w:
+        problems.append(str(w))
+    if problems:
+        raise Wrong("\n".join(problems))
+    return entries, all_
+
+
+def write(files):
+    """Write all the files or none. A path with None instead of text is deleted. Each text goes into a new file
+    first and is then renamed, so a full disk leaves the old files whole."""
+    beside = {to: to.with_name(f".{to.name}.new") for to, text in files.items() if text is not None}
+    try:
+        for to, new in beside.items():
+            new.write_text(files[to])
+        for to, text in files.items():
+            if text is None:
+                to.unlink(missing_ok=True)
+            else:
+                os.replace(beside[to], to)
+    except OSError as e:
+        raise Wrong(f"{to} could not be written: {e.strerror}")
+    finally:
+        for new in beside.values():
+            try:
+                new.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def own():
+    """Everything is checked before the first file changes, so a mistake leaves the old keys working."""
+    source, theirs = OWN / "own.toml", {}
+    for e in load()[1]:
+        for d in DESKTOPS:
+            if d in e:
+                theirs[d, chord(e["keys"])] = e
+    try:
+        entries, all_ = own_entries(source.read_text()) if source.exists() else ([], [])
+        taken = {d: [e for e in all_ if d in e and (d, chord(e["keys"])) in theirs] for d in DESKTOPS}
+        files = {
+            "xmonad": "".join(f"{e['keys']}\t{e['xmonad']}\n" for e in all_ if "xmonad" in e),
+            "niri.kdl": niri(all_, OWN_HEAD),
+            "hyprland.lua": hypr(all_, OWN_HEAD, [e["keys"] for e in taken["hyprland"]]),
+            "island.json": sheet(entries, OWN_HEAD),
+        } if all_ else dict.fromkeys(("xmonad", "niri.kdl", "hyprland.lua", "island.json"))
+        # A mistake in one file makes niri refuse its whole config, so let it check this one first.
+        if all_ and shutil.which("niri"):
+            with tempfile.NamedTemporaryFile("w", suffix=".kdl") as asked:
+                asked.write(files["niri.kdl"])
+                asked.flush()
+                r = subprocess.run(["niri", "validate", "-c", asked.name], capture_output=True, text=True, env={**os.environ, "NO_COLOR": "1"})
+            if r.returncode:
+                raise Wrong(f"niri does not take these:\n{r.stderr.strip()}")
+        write({OWN / name: text for name, text in files.items()})
+    except (Wrong, UnicodeDecodeError, OSError) as w:
+        print(f"{source}:\n{w}\nNothing was changed: the keys are as they were.", file=sys.stderr)
+        return 1
+    for e in all_:
+        was = {}
+        for d in DESKTOPS:
+            if e in taken[d]:
+                was.setdefault(theirs[d, chord(e["keys"])]["does"], []).append(d)
+        for does, where in was.items():
+            print(f"{e['keys']} is now “{e['does']}”. It was “{does}” in {', '.join(where)}.")
+    print(f"{len(all_)} of your own keys from {source}. niri has them at once, xmonad and Hyprland after Super+Q")
+    return 0
+
+
+def main():
+    if "--own" in sys.argv[1:]:
+        return own()
+    check = "--check" in sys.argv[1:]
+    try:
+        entries, all_ = load()
+    except Wrong as w:
+        print(f"keys/keys.toml:\n{w}", file=sys.stderr)
+        return 1
+    stale = {}
+    for path, make in TARGETS.items():
+        text = make(entries, all_)
+        p = ROOT / path
+        if p.exists() and p.read_text() == text:
+            continue
+        stale[path] = text
+    if check and stale:
+        print("out of date, run keys/build: " + ", ".join(stale), file=sys.stderr)
+        return 1
+    if not check:
+        try:
+            write({ROOT / path: text for path, text in stale.items()})
+        except Wrong as w:
+            print(f"{w}\nNothing was changed. Look at the disk, then run it again.", file=sys.stderr)
+            return 1
+        print(f"{len(all_)} bindings; wrote {', '.join(stale) or 'nothing new'}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

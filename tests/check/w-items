@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# What stands in the bar: many tray programs tuck away behind the arrow, a click or a key brings them out, a sign is carried to another place, and the list does the same.
+#   SIZES="1280x800" SIDES="left" tests/check/w-items     only those;  SECOND=1280x800 …  with a second screen
+#   LOOKS=light,ukiyo,ukiyo-light,dark tests/check/w-items      with pictures of the opened row in these as well
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+LOOKS=${LOOKS:-} two=$(mktemp -d); for p in niri Hyprland hyprland; do printf '#!/bin/sh\nexit 0\n' >"$two/$p"; chmod +x "$two/$p"; done
+export DESK_PATH=$two DESK_ENV="ISLAND_TRIAL=1 ISLAND_LIVING_HOUR=12"
+bar() { timeout 10 "$desk" run qs ipc -c island call activities "$@"; }
+is() { bar state | python3 -c 'import json,sys; s=json.load(sys.stdin); m=s["more"]; sys.exit(0 if eval(sys.argv[1]) else 1)' "$1"; }
+until_() { for _ in $(seq 100); do is "$1" && return; sleep 0.05; done; fail "$at: this does not hold: $1. $(bar state | cut -c1-2400)"; }
+get() { bar state | python3 -c 'import json,sys; s=json.load(sys.stdin); m=s["more"]; print(*eval(sys.argv[1]))' "$1"; }
+vin() { printf '%b' "$*\n" >"$dir/kin"; }
+to() { vin "m $1 $2 $all $H"; }
+# Where a sign stands on the screen, by its name in Signs.qml.
+of() { get "[round(s['right'][0]+m['by']['$1'][0]), round(s['right'][1]+m['by']['$1'][1])]"; }
+click() { local x y; read -r x y <<<"$(of "$1")"; to "$x" "$y"; sleep 0.15; vin "b 272 1"; sleep 0.05; vin "b 272 0"; sleep 0.1; }
+gone() { to $((W / 2)) $((H - 60)); }
+# lift NAME X Y: takes it and goes there in small steps, without letting go.
+lift() {
+  local a b x=$2 y=$3 i; read -r a b <<<"$(of "$1")"; to "$a" "$b"; sleep 0.15; vin "b 272 1"; sleep 0.08
+  for i in 1 2 3 4 5 6 7 8 9 10; do to $((a + (x - a) * i / 10)) $((b + (y - b) * i / 10)); sleep 0.03; done; sleep 0.25
+}
+let_() { vin "b 272 0"; sleep 0.15; }
+# Everything has its place, and nothing lies on the clock.
+CLEAR='all(not s[k] or not s["right"] or s["right"][0]>=s[k][0]+s[k][2] or s["right"][1]>=s[k][1]+s[k][3] for k in ("island","one"))'
+clock() { get '[round(s["middle"])]'; }
+part() { rest; "$desk" shot "$out/$at-$1.png"; }
+# Quickshell draws a square in this colour for an icon that it does not find.
+found() { [ "$(magick "$out/$at-$1.png" -fuzz 6% -fill black +opaque '#d900d8' -format '%[fx:mean>0]' info:)" = 0 ] || fail "$at: a missing icon is a loud square: $1.png"; }
+mkdir -p "$out"; rm -f "$out"/*.png
+for size in ${SIZES:-1280x800 1920x1080}; do for side in ${SIDES:-top left}; do
+  W=${size%x*} H=${size#*x} at="$size-$side"; all=$W; [ -z "${SECOND:-}" ] || all=$((W + ${SECOND%x*}))
+  echo "{\"side\":\"$side\",\"living\":false,\"signs\":{\"order\":[7,\"nobody\"],\"places\":\"x\"}}" >"$two/seed.json"; export DESK_STATE=$two/seed.json
+  trap '"$desk" stop' EXIT
+  DESK_SECOND=${SECOND:-} "$desk" start "$size" >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+  made; gone; tell='"link":"wifi","volume":0.6,"weather":{"temperature":12.4,"code":2},"battery":{"there":true,"part":0.72,"charging":false}'
+  bar set "{$tell}"; rest; until_ 'm["shown"]==["weather","link","sound","battery","layout"] and not m["arrow"]'; part few
+  : >"$out/log"; "$desk" run desk-python "$here/w-items.py" "$out/log" mail chat cloud notes vpn music clip sync >"$out/tray.log" 2>&1 & tray=$!
+  until_ 'len([x for x in m["shown"]+m["hidden"] if x.startswith("tray:")])==8'; rest; middle_=$(clock)
+  until_ 'm["arrow"] and len(m["hidden"])>=5 and "tray:mail" not in m["hidden"][:0] and '"$CLEAR"; part tucked
+  ok "$at: nothing damaged, three programs of the tray are shown and the others wait behind the arrow"
+  # Out and in again, by the pointer.
+  click more; until_ 'm["open"]'; rest; until_ 'all(x in m["by"] for x in m["hidden"]) and '"$CLEAR"; [ "$(clock)" = "$middle_" ] || fail "$at: the clock has moved"; part open; found open
+  for t in ${LOOKS//,/ }; do theme "$t"; part "open-$t"; done
+  click tray:vpn; wait_ grep -qx "activate vpn" "$out/log" || fail "$at: a click on one behind the arrow does not reach it"
+  click more; until_ 'not m["open"]'; rest
+  click more; until_ 'm["open"]'; key -k Escape; until_ 'not m["open"]'
+  click more; until_ 'm["open"]'; gone; sleep 0.4; until_ 'm["open"]'; until_ 'not m["open"]'; rest
+  # By the keys.
+  key -M logo -M alt -k b -m alt -m logo; until_ 'm["open"] and m["at"]==m["hidden"][-1]'; sleep 0.3
+  first=$(get '[m["at"].split(":")[-1]]'); key -k Return; wait_ grep -qx "activate $first" "$out/log" || fail "$at: Enter does not use $first"; until_ 'not m["open"]'
+  key -M logo -M alt -k b -m alt -m logo; until_ 'm["open"]'; key -M logo -M alt -k b -m alt -m logo; until_ 'not m["open"]'; rest
+  ok "$at: it comes out by a click and a key, its programs answer, and it goes back by both, Escape, and when the pointer leaves"
+  # Carried.
+  before=$(get 'm["shown"]'); read -r x y <<<"$(of weather)"; read -r a b <<<"$(of battery)"
+  [ $side = left ] && b=$((b + 6)) || a=$((a + 12)); lift weather $a $b; "$desk" shot "$out/$at-carried.png"; key -k Escape; sleep 0.2; let_; rest; [ "$(get 'm["shown"]')" = "$before" ] || fail "$at: Escape does not put it back: $before, now $(get 'm["shown"]')"
+  lift weather $a $b; let_; rest; until_ 'm["shown"].index("weather")==m["shown"].index("battery")+1'
+  [ -z "$(ask panel)" ] || fail "$at: carrying it opened something"
+  read -r a b <<<"$(of more)"; lift sound $a $b; "$desk" shot "$out/$at-into.png"; let_; until_ '"sound" in m["hidden"]'; gone; rest
+  click more; until_ 'm["open"]'; rest; read -r a b <<<"$(of battery)"; lift sound $a $b; let_; until_ '"sound" in m["shown"]'; gone; until_ 'not m["open"]'; rest
+  click battery; opened monitor; key -k Escape; opened ""; rest
+  ok "$at: a sign is carried to another place, into the arrow and out again, Escape puts it back, and a click stays a click"
+  bar set '{"link":"wifi","volume":0.6,"weather":{"temperature":12.4,"code":2},"battery":{"there":true,"part":0.72,"charging":false},"mic":true}'; rest; click more; until_ 'm["open"] and '"$CLEAR"; rest; until_ "$CLEAR"; part busy; click more; until_ 'not m["open"]'
+  bar set "{$tell}"; rest
+  # The list: from the control centre, all by keys.
+  ask open control; opened control; "$desk" keyed control; key i; opened bar; "$desk" keyed bar; rest; key -k Escape; opened control; key -k Escape; opened ""; rest
+  ask open bar; opened bar; "$desk" keyed bar; rest; part list; found list
+  kept() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])).get("signs") or {}; p=s.get("places",{}); sys.exit(0 if eval(sys.argv[2]) else 1)' "$dir/home/.local/state/island.json" "$1"; }
+  row=($(get 'sorted(m["shown"]+m["hidden"])')); key -k Up; key -k Up; key -k Up; rest; key -k Right; until_ '"layout" in m["hidden"]'; key -k Right; until_ '"layout" not in m["hidden"]+m["shown"]'; wait_ kept 'p.get("layout")=="off"' || fail "$at: off is not kept"
+  key -k Left; key -k Left; until_ '"layout" in m["shown"]+m["hidden"]'; key -M shift -k Up -m shift; wait_ kept 's["order"][-1]!="layout"' || fail "$at: Shift Up does not move it"; rest; part list-moved
+  key -k Escape; opened ""; rest
+  # What is off stays off, also when it is low; what is tucked away comes out then. A restart keeps it.
+  ask again || true; sleep 1; for _ in $(seq 60); do ask panel >/dev/null 2>&1 && break; sleep 0.25; done; risen; made; gone; bar set "{$tell}"; until_ 'len(m["shown"])>5 and m["shown"][-1]!="layout"'
+  key -M logo -M alt -k b -m alt -m logo; until_ 'm["open"]'; key e; opened bar; "$desk" keyed bar; rest; key r; sleep 0.1; key r; wait_ kept 'not s' || fail "$at: as at first does not go back"; key -k Escape; opened ""; rest
+  until_ 'm["shown"][-1]=="layout"'
+  # The name of the desktop, at the other end, waits behind the same arrow.
+  until_ 's["name"]'; ask open bar; opened bar; "$desk" keyed bar; rest; key -k Up; key -k Up; key -k Right; wait_ kept 'p=={"desk":"tucked"}' || fail "$at: the name of the desktop is not tucked away"; key -k Escape; opened ""; rest
+  until_ 'not s["name"]'; click more; until_ 'm["open"] and s["name"]'; rest; until_ "$CLEAR"; part name; click more; until_ 'not s["name"]'; rest
+  read -r a b <<<"$(of more)"; lift battery $a $b; let_; until_ '"battery" in m["hidden"]'
+  bar set '{"link":"wifi","battery":{"there":true,"part":0.08,"charging":false}}'; until_ '"battery" in m["shown"]'; bar set "{$tell}"; until_ '"battery" in m["hidden"]'
+  ok "$at: the list changes places and order by keys, a restart keeps them, a low battery comes out by itself, and all goes back to how it was"
+  clean; kill $tray 2>/dev/null || true; "$desk" stop
+done; done

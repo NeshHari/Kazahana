@@ -1,0 +1,50 @@
+name: It looks wrong, or does the wrong thing
+description: It runs, but something is in the wrong place, moves badly, or a key does not do what it says.
+title: "Wrong: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everybody can read what you write here, and see your pictures.** A screenshot shows more than you may think: open windows, notices, the song, the names of networks. Part of the screen is often enough (Ctrl+Print, then draw around it).
+  - type: textarea
+    id: happens
+    attributes:
+      label: What did you do, what did you see, and what did you expect?
+      placeholder: I pressed Super+Shift+W. The wallpapers came, but on my second screen they…
+    validations:
+      required: true
+  - type: dropdown
+    id: desktop
+    attributes:
+      label: Which desktop?
+      multiple: true
+      options:
+        - xmonad (on Minato)
+        - niri
+        - Hyprland
+        - the login or the lock
+    validations:
+      required: true
+  - type: input
+    id: screens
+    attributes:
+      label: Your screens
+      description: Size in pixels, scale, and refresh rate. "wlr-randr" prints them on all three desktops; leave out the serial numbers.
+      placeholder: 2560x1440 at 144 Hz, scale 1, and beside it 1920x1080 at 60
+  - type: textarea
+    id: picture
+    attributes:
+      label: A screenshot or a short video
+      description: Drag it into this field.
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What does "watari doctor" say?
+      description: It changes nothing. It can name your own files, widgets and themes.
+      render: text
+  - type: input
+    id: commit
+    attributes:
+      label: Which version of the repo?
+      description: "In its folder: git log -1 --format='%h %cs'"

@@ -1,0 +1,360 @@
+#!/usr/bin/env bash
+# The wallpaper switcher, judged from screenshots and `ask`: keys, wheel and pointer, trying on and taking off, none to 300 pictures, less motion, left bar, two screens.
+#   w-shabon [walk try hand lists broken many calm left themes painted throw again gone late screens]     without a name all of these
+#   w-shabon cost               no check, only measures: late frames, processor time, memory and the time to the first picture
+# The wallpapers are one colour each, so a screenshot shows where each bubble is: the chosen one
+# is the largest. Only what no screenshot shows is asked of the switcher itself.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"; . "$here/pointer.sh"
+parts=("$@")
+# Each part begins with the current wallpaper and its own pictures, so they need not wait for each other. But "late" leaves
+# a window over the wall, which "painted" must not find there: it stays the last of its lane.
+if [ $# = 0 ]; then . "$here/lanes.sh"; lanes "gone" "again broken left" "try many walk screens" "hand calm themes" "painted throw lists late"; exit; fi
+# SIZE=2560x1440@1.5: a dense screen. All coordinates here are logical, not in pixels.
+mode=${SIZE:-1600x1000}; scale=1; [ "$mode" = "${mode%@*}" ] || scale=${mode#*@}
+size=$(awk -v s="${mode%@*}" -v k="$scale" 'BEGIN { split(s, a, "x"); printf "%dx%d", a[1] / k, a[2] / k }'); screen="${size%x*} ${size#*x}"; W=${size%x*}
+export DESK_ENV="ISLAND_FRAMES=1"
+
+# --- What is on the screen -------------------------------------------------
+# Prints NAME PIXELS X Y WIDTH for each colour that covers enough of the screen, the largest first. The wall's own (WALL) is left out.
+eyes=$(cat <<'PY'
+import colorsys, os, sys
+d = sys.stdin.buffer.read(); f, at = [], 0
+while len(f) < 4:
+    e = at
+    while d[e:e + 1] not in (b" ", b"\n"): e += 1
+    f.append(d[at:e]); at = e + 1
+w, h = int(f[1]), int(f[2]); K = 4
+names = {0: "red", 60: "yellow", 120: "green", 180: "cyan", 300: "magenta"}; boxes = {}
+for y in range(h):
+    for x in range(w):
+        i = at + (y * w + x) * 3; r, g, b = d[i], d[i + 1], d[i + 2]
+        if max(r, g, b) < 60 or max(r, g, b) - min(r, g, b) < 0.5 * max(r, g, b): continue
+        hue = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)[0] * 360
+        for k, n in names.items():
+            if min(abs(hue - k), 360 - abs(hue - k)) < 20: boxes.setdefault(n, []).append((x, y)); break
+for n, p in sorted(boxes.items(), key=lambda kv: -len(kv[1])):
+    if len(p) < 60 or n == os.environ.get("WALL"): continue
+    # The median place, as the film on a bubble has a little of every colour, and roughly how wide it is.
+    xs, ys = sorted(x for x, _ in p), sorted(y for _, y in p)
+    print(n, len(p) * K * K, xs[len(p) // 2] * K, ys[len(p) // 2] * K, round(len(p) ** 0.5 * K))
+PY
+)
+look() { "$desk" run grim ${OUTPUT:+-o "$OUTPUT"} -s 0.25 -t ppm - | WALL=${WALL:-} python3 -c "$eyes"; }
+largest() { [ "$(look | sed -n '1s/ .*//p')" = "$1" ]; }
+# at COLOUR AFTER: waits until the chosen bubble has this colour.
+at() { local n; for n in $(seq 25); do largest "$1" && return; sleep 0.1; done; fail "$2: the chosen bubble is not $1: $(look | tr '\n' ';')"; }
+where() { look | awk -v n="$1" '$1 == n { print $3, $4 }'; }
+spot_of() { local p; p=$(where "$1"); [ -n "$p" ] || fail "$1 is not on the screen: $(look | tr '\n' ';')" >&2; echo "$p"; }
+
+# --- The pictures ---------------------------------------------------------
+home=$dir/home own=$dir/home/Pictures/Wallpapers
+picture() { magick -size 1920x1080 "xc:$2" "$own/$1.png"; }
+# Deletes the pictures that match, in the test desktop's own folder.
+drop() { find "${own:?}/" -maxdepth 1 -type f -name "$1" -delete; }
+fill() {
+  mkdir -p "$own"; drop '*'
+  picture 1-red '#e01010'; picture 2-yellow '#e0e010'; picture 3-grey '#808080'; picture 4-green '#10e010'; picture 5-cyan '#10e0e0'; picture 6-magenta '#e010e0'
+}
+paper() { [ "$(ask wallpaper)" = "$1" ]; }
+wall() { wait_ paper "$1" || fail "$2: $(ask wallpaper) is on the wall, not $1"; }
+stays() { wall "$1" "$2"; sleep 0.8; paper "$1" || fail "$2: a second later the wallpaper is $(ask wallpaper), not $1"; }
+put() { "$desk" run watari wallpaper "$1" >/dev/null 2>&1; wall "$1" "put up by watari"; }
+grey=$own/3-grey.png
+# First gives the last switcher time to go: opened again within a quarter of a second it would be the same one, still at its old place.
+open_it() { sleep 0.6; ask open wallpapers; opened wallpapers; "$desk" keyed wallpapers || fail "the bubbles do not get the keyboard"; rest; }
+shut() { is_open "" || { ask close; opened ""; }; rest; }
+fresh() { shut; put "$grey"; open_it; }
+errors() { ! grep -Ei 'binding loop|TypeError|ReferenceError|is not a type|Cannot assign|Unable to assign|was dropped' "$dir/island.log" || fail "errors in the island's log after: $1"; }
+
+walk() {
+  shut; put "$grey"; key -M logo -M shift -k w -m shift -m logo; opened wallpapers; "$desk" keyed wallpapers; rest
+  # The grey one is the wallpaper. Its two neighbours are equally large, one left and one right, with room for it between them.
+  look >"$out/open"; "$desk" shot "$out/open.png"
+  python3 - "$out/open" <<'PY' || fail "it does not open on the current wallpaper: $(tr '\n' ';' <"$out/open")"
+import sys
+s = {l.split()[0]: list(map(int, l.split()[1:])) for l in open(sys.argv[1])}; a, b = s["yellow"], s["green"]
+sys.exit(not (b[1] - a[1] > 2.5 * max(a[3], b[3]) and 0.8 < a[0] / b[0] < 1.25))
+PY
+  ok "Super+Shift+W opens it on the current wallpaper, its neighbours left and right"
+  key -k Right; at green "Right"; key -k l; at cyan "l"; key -k Tab; at magenta "Tab"
+  key -k Left; at cyan "Left"; key -k h; at green "h"; with shift vin "d 15\nu 15"; rest; key -k Left; at yellow "Shift+Tab and Left"
+  key -k Home; at red "Home"; key -k Left; at red "Left at the first"
+  key -k Right -k Right -k Right -k Right -k Left; at green "four on and one back, quickly"
+  paper "$grey" || fail "moving along set the wallpaper $(ask wallpaper)"
+  key -k End; rest; key -k space; wall "$(ask wallpapers | tail -1)" "End and Space"
+  key -k Escape; opened ""; wall "$grey" "Escape after that"
+  # A held key repeats: the bubbles go on while it is held, and stop soon after.
+  open_it; key -k Home; at red "Home"; vin "d 106\ns 1500\nu 106"; sleep 1.8; rest; key -k space; sleep 0.5
+  local n; n=$(ask wallpapers | grep -nxF "$(ask wallpaper)" | cut -d: -f1); [ "${n:-0}" -ge 6 ] || fail "Right held for 1.5 s came to picture ${n:-none}"
+  key -k Escape; opened ""; wall "$grey" "Escape after a held key"
+  key -M logo -M shift -k w -m shift -m logo; opened wallpapers; key -M logo -M shift -k w -m shift -m logo; opened ""
+  ok "arrows, H L, Tab, Home and End, quick and held; moving along sets no wallpaper, and Super+Shift+W again closes it"
+}
+
+try() {
+  fresh; key -k Right; at green Right
+  key -k space; wall "$own/4-green.png" "Space"; is_open wallpapers || fail "Space closed it"
+  key -k space; wall "$grey" "Space again"; is_open wallpapers || fail "taking it off closed it"
+  key -k space; wall "$own/4-green.png" "Space a third time"; key -k Right; WALL=green at cyan "Right after trying"; key -k space; wall "$own/5-cyan.png" "a second one tried"
+  key -k Escape; opened ""; stays "$grey" "Escape after trying two"
+  # A held Space counts once.
+  fresh; key -k Right; at green Right; vin "d 57\ns 1300\nu 57"; sleep 1.5; stays "$own/4-green.png" "Space held"; key -k Escape; opened ""; stays "$grey" "Escape"
+  fresh; key -k Right -k space -k Escape; opened ""; stays "$grey" "Right, Space and Escape at once"
+  fresh; key -k Right -k space -k Return; opened ""; stays "$own/4-green.png" "Right, Space and Enter at once"
+  fresh; key -k Left; at yellow Left; key -k Return; opened ""; stays "$own/2-yellow.png" "Enter"
+  open_it; key -k Return; opened ""; stays "$own/2-yellow.png" "Enter on the current wallpaper"
+  open_it; key -k Right -k Right; key -k Escape; opened ""; stays "$own/2-yellow.png" "Escape with nothing tried"
+  ok "Space tries on and takes off, Enter keeps, Escape brings back the old wallpaper, also all at once"
+  # If the theme changes meanwhile, the old wallpaper is its version in the new theme.
+  shut; put "$home/wallpapers/dark/nagisa.png"; open_it; key -k Home; rest; key -k space; wall "$own/1-red.png" "Home and Space"
+  "$desk" run watari theme light >/dev/null 2>&1; sleep 1.5; key -k Escape; opened ""; stays "$home/wallpapers/light/nagisa.png" "Escape after the theme changed"
+  "$desk" run watari theme dark >/dev/null 2>&1; sleep 1.5
+  # Rosé Pine has a Garyu of its own. Gruvbox has none, so it gets the theme's own picture.
+  put "$home/wallpapers/dark/garyu.png"; open_it; key -k Home; rest; key -k space; wall "$own/1-red.png" "Home and Space, again"
+  "$desk" run watari theme rose-pine >/dev/null 2>&1; sleep 1.5; key -k Escape; opened ""; stays "$home/wallpapers/rose-pine/garyu.png" "Escape after a theme with the same scene"
+  open_it; key -k Home; rest; key -k space; wall "$own/1-red.png" "Home and Space in Rosé Pine"
+  "$desk" run watari theme gruvbox-light >/dev/null 2>&1; sleep 1.5; key -k Escape; opened ""; stays "$home/wallpapers/gruvbox-light/susuki.png" "Escape after Gruvbox came"
+  "$desk" run watari theme dark >/dev/null 2>&1; sleep 1.5
+  # Watari sets another wallpaper before any key was pressed: the bubbles move to that one.
+  fresh; "$desk" run watari wallpaper "$own/5-cyan.png" >/dev/null 2>&1; wall "$own/5-cyan.png" watari; rest; key -k Right; WALL=cyan at magenta "Right after watari set cyan"
+  ok "it follows a new theme and a wallpaper set by Watari"
+}
+
+hand() {
+  fresh; go $((W / 2)) 400; key -k Home; at red Home
+  wheel 1; at yellow "the wheel down"; wheel 2; at green "the wheel down twice"; wheel -1; rest; key -k Right; at green "the wheel up, and Right"
+  wheel 0 1; at cyan "the wheel to the right"; wheel 0 -1; at green "the wheel to the left"
+  # How far two fingers move the bubbles is a matter of taste, so this only checks that they go on, and back.
+  key -k Home; at red Home; vin "f 0 40\ns 8\nf 0 40\ns 8\ne"; sleep 0.6; rest; ! largest red || fail "two fingers do not go on"
+  vin "f 0 -60\ns 8\nf 0 -60\ns 8\nf 0 -60\ns 8\ne"; at red "two fingers back"; key -k Right -k Right -k Right -k Right; at cyan "four on"
+  paper "$grey" || fail "the wheel set the wallpaper $(ask wallpaper)"
+  ok "the wheel and two fingers go on and back, vertically and horizontally"
+  local p
+  key -k Left; at green Left; rest; p=$(spot_of cyan); click $p; at cyan "a click on the next"; paper "$grey" || fail "a click on another set it"; is_open wallpapers || fail "a click on another closed it"
+  sleep 0.5; rest; p=$(spot_of green); twice $p; at green "a double click on another"; sleep 0.5; paper "$grey" || fail "a double click on another set it"; is_open wallpapers || fail "a double click closed it"
+  sleep 0.5; rest; p=$(spot_of green); click $p; opened ""; stays "$own/4-green.png" "a click on the one in the middle"
+  ok "a click goes to another bubble, a double click does no more, and a click on the middle one keeps it"
+}
+
+lists() {
+  # A new picture sorts before the others: the bubbles still open on the current wallpaper.
+  shut; put "$grey"; picture 0-new '#e01010'; open_it; key -k Right; at green "with a new picture before it, Right"; ask wallpapers | grep -qxF "$own/0-new.png" || fail "a new picture is not in the list"
+  shut; drop 0-new.png
+  local real k; real=$(readlink -f "$home/wallpapers")
+  # One.
+  unlink "$home/wallpapers"; drop '[1-24-6]*'; open_it; sleep 0.5; for k in Right Left End Home Tab Up Down; do key -k $k; done; rest; [ "$(ask wallpapers)" = "$grey" ] || fail "one picture is $(ask wallpapers)"
+  key -k space; stays "$grey" "Space on the only one"; "$desk" shot "$out/one.png"; key -k Return; opened ""; stays "$grey" "Enter on the only one"
+  # None.
+  drop '*'; open_it; sleep 0.5; [ -z "$(ask wallpapers)" ] || fail "none is $(ask wallpapers)"; "$desk" shot "$out/none.png"
+  for k in Right Left End Home space Up Down; do key -k $k; done; go $((W / 2)) 400; wheel 1; rest; paper "$grey" || fail "with no picture the wallpaper changed to $(ask wallpaper)"; is_open wallpapers || fail "with no picture it closed by itself"
+  key -k Return; opened ""; stays "$grey" "Enter with no picture"; open_it; key -k Escape; opened ""
+  ln -s "$real" "$home/wallpapers"; fill; errors "none and one"
+  ok "it opens with a new picture, with only one and with none"
+}
+
+broken() {
+  shut; echo "this is no picture" >"$own/4-broken.png"; put "$grey"; open_it   # after 3-grey, before 4-green
+  key -k Right; rest; "$desk" shot "$out/broken.png"; is_open wallpapers || fail "a broken picture closes it"
+  key -k space; key -k Return; sleep 0.5; is_open wallpapers || fail "Enter on a broken picture closes it"; stays "$grey" "Space and Enter on a broken one"
+  key -k Right; at green "past a broken one"; key -k Left -k Left -k Left; at yellow "back past a broken one"
+  key -k Escape; opened ""; stays "$grey" "Escape beside a broken one"; drop 4-broken.png; errors "a broken one"
+  ok "a broken picture can be passed, and is not put on the wall"
+}
+
+hundreds() { local n; magick -size 1920x1080 plasma:'#334466-#88aacc' -quality 85 "$out/seed.jpg"; for n in $(seq -w 1 292); do cp "$out/seed.jpg" "$own/z$n.jpg"; done; }
+many() {
+  shut; put "$grey"; hundreds; open_it
+  local n; for _ in $(seq 40); do n=$(ask wallpapers | wc -l); [ "$n" -lt 300 ] || break; sleep 0.1; done; [ "$n" -ge 300 ] || fail "of 300 pictures it has $n"
+  key -k Home; at red "Home among $n"
+  key -k End; rest; key -k space; wall "$(ask wallpapers | tail -1)" "End among $n"; key -k Escape; opened ""; wall "$grey" "Escape among $n"
+  open_it; vin "$(for _ in $(seq 30); do printf 'd 106\\ns 12\\nu 106\\ns 12\\n'; done)"; sleep 1.2; rest; key -k space; wall "$(ask wallpapers | sed -n 33p)" "30 on among $n"; key -k Escape; opened ""
+  drop 'z*'; errors "300"; ok "300 pictures: first, last and 30 on, none skipped"
+}
+
+# Waits until no minute is about to turn: then the island's clock rolls its figures, some 100 ms of work, which would spoil a measurement.
+between() { local s; while s=$((10#$(date +%S))); [ $s -lt 2 ] || [ $s -gt 52 ]; do sleep 0.5; done; }
+calm() {
+  # At rest it does no work, open or closed. Creating the widgets in advance has to be over first.
+  made; shut; ahead; fresh; key -k Right; rest; sleep 3; local open closed; between; open=$(worked 4); is_open wallpapers || fail "it closed"; key -k Escape; opened ""; rest; sleep 3; between; closed=$(worked 4)
+  [ "$open" -lt 80 ] && [ "$closed" -lt 80 ] || fail "in 4 s at rest it worked $open ms open, $closed ms closed"
+  ok "at rest nothing is drawn: $open ms of work in 4 s open, $closed ms closed"
+  "$desk" say launcher; opened launcher; "$desk" keyed launcher; key ">less motion"; sleep 0.5; key -k Return; sleep 0.8
+  [[ $(ask backdropState) == *'"reduced":true'* ]] || fail "Less motion is not on"
+  shut; put "$grey"; ask open wallpapers; opened wallpapers; "$desk" keyed wallpapers; sleep 0.4
+  key -k Right; sleep 0.35; [ "$(ask moving)" = 0 ] || fail "with Less motion something still moves after a key: $(ask movers)"; at green "Right with less motion"
+  key -k space; wall "$own/4-green.png" "Space with less motion"; key -k Escape; opened ""; stays "$grey" "Escape with less motion"
+  "$desk" say launcher; opened launcher; "$desk" keyed launcher; key ">more motion"; sleep 0.5; key -k Return; sleep 0.8; shut
+  ok "with Less motion everything is in place at once"
+}
+
+left() {
+  shut; put "$grey"; "$desk" say side; sleep 1.2; rest; open_it; "$desk" shot "$out/left.png"
+  key -k Right; at green "Right with the bar on the left"; rest; local p; p=$(spot_of cyan); click $p; at cyan "a click with the bar on the left"
+  key -k space; wall "$own/5-cyan.png" Space; key -k Escape; opened ""; stays "$grey" "Escape with the bar on the left"; "$desk" say side; sleep 1.2; rest
+  ok "it works the same with the bar on the left"
+}
+
+screens() {
+  "$desk" stop; DESK_SECOND=1280x800 "$desk" start "$mode" >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }; fill; put "$grey"; rest
+  open_it; key -k Right; OUTPUT=HEADLESS-1 at green "on the first screen"; [ -z "$(OUTPUT=HEADLESS-2 look)" ] || fail "it is on the second screen as well: $(OUTPUT=HEADLESS-2 look | tr '\n' ';')"
+  key -k Escape; opened ""; rest; key -M logo -k Right -m logo; sleep 0.6
+  open_it; key -k Left; OUTPUT=HEADLESS-2 at yellow "on the second screen, which has the focus"; [ -z "$(OUTPUT=HEADLESS-1 look)" ] || fail "it is on the first screen, without the focus: $(OUTPUT=HEADLESS-1 look | tr '\n' ';')"
+  key -k Escape; opened ""; stays "$grey" "Escape on the second screen"; errors "two screens"
+  ok "with two screens it opens on the one with the focus"
+}
+
+# --- Themes, throwing, opening again, rest ---------------------------------
+# Tries on the chosen one and takes it off again, which tells which picture it is.
+is_at() { rest; key -k space; wall "$1" "$2, then Space"; key -k space; wall "$grey" "$2, and taken off again"; rest; }
+shabon() { timeout 10 "$desk" run qs ipc -c island call shabon "$@"; }
+themes() {
+  fresh; key -k Down; is_at "$home/wallpapers/dark/garyu.png" "Down from the user's own"; key -k Right; key -k Down; is_at "$home/wallpapers/light/garyu.png" "Right and Down"
+  key -k Up; is_at "$home/wallpapers/dark/garyu.png" Up; key -k Up; at red "Up to the user's own"; key -k Up; at red "Up at the first"
+  key -k Down -k Down -k Down -k Down -k Down -k Down -k Down -k Down -k Down -k Down; is_at "$home/wallpapers/gruvbox-light/susuki.png" "Down past the last"
+  ok "Up and Down go to the first picture of the previous and the next theme"
+}
+painted() {
+  # A wallpaper with a bubble painted in it, only just added to the folder. The change from the painted bubble to the
+  # real one must not show: it does not come out of the island, no pixel inside it differs, and the wall round it darkens.
+  local dots=${mode%@*} h=${size#*x} p=$own/0-painted.png r on; r=$(awk -v w="$W" -v h="$h" 'BEGIN { print int((0.29 * h < 0.28 * w ? 0.29 * h : 0.28 * w) + 0.5) }')
+  go 40 "$((h - 300))" # not on the bubble, which answers to the pointer
+  shut; magick -size "$dots" -seed 5 plasma:orange-navy "$p"; awk -v r="$r" -v h="$h" 'BEGIN { print 0.5, 0.44, r / h }' >"$p.bubble"
+  "$desk" run watari wallpaper "$p" >/dev/null 2>&1; wall "$p" "put up by watari"; sleep 1; rest; "$desk" shot "$out/painted.png"
+  ipc_wall() { timeout 10 "$desk" run qs ipc -c island call wallpaper "$@" >/dev/null; }; ipc_wall slowly 0.03; ask open wallpapers
+  dark() { shabon state | python3 -c 'import json,sys; d=json.load(sys.stdin); sys.exit(not d.get("veil", 0) > 0.25)' 2>/dev/null; }
+  for _ in $(seq 100); do ! dark || break; sleep 0.05; done; "$desk" shot "$out/painted-real.png"
+  on=$(shabon state); ipc_wall slowly 1
+  python3 - "$on" "$W" "$h" "$r" <<'PY' || fail "it is not there from the start: $on"
+import json, sys
+d = json.loads(sys.argv[1]); w, h, r = map(int, sys.argv[2:]); b = [b for b in d["bubbles"] if b["i"] == d["index"]][0]
+sys.exit(not (d["stands"] == d["index"] and abs(b["x"] - w / 2) < 2 and abs(b["y"] - 0.44 * h) < 2 and abs(b["r"] - r) < 2))
+PY
+  # The largest square inside the bubble, and a piece of the wall far from it.
+  local cut far off; cut=$(awk -v w="$W" -v h="$h" -v r="$r" -v k="$scale" 'BEGIN { a = int(1.36 * r * k); printf "%dx%d+%d+%d", a, a, w / 2 * k - a / 2, 0.44 * h * k - a / 2 }'); far=$(awk -v h="$h" -v k="$scale" 'BEGIN { printf "%dx%d+%d+%d", 120 * k, 120 * k, 40 * k, 0.4 * h * k }')
+  off=$(magick compare -metric AE -fuzz 1% \( "$out/painted.png" -crop "$cut" +repage \) \( "$out/painted-real.png" -crop "$cut" +repage \) null: 2>&1 || true); [ "${off%% *}" = 0 ] || fail "in the bubble $off pixels differ from the wall"
+  off=$(magick "$out/painted.png" "$out/painted-real.png" -crop "$far" +repage -format '%[fx:mean] ' info:); awk -v a="$off" 'BEGIN { split(a, m, " "); exit !(m[2] < 0.97 * m[1]) }' || fail "round it the wall does not darken: $off"
+  rest; key -k Right; at red "Right from the painted one"; key -k Escape; opened ""; stays "$p" "Escape"; drop '0-painted*'; put "$grey"; errors "a painted one"
+  ok "a bubble painted on the wall becomes the real one from the first frame, pixel for pixel"
+}
+throw() {
+  local y=$((${size#*x} * 44 / 100)) m=$((W / 2)) p i; fresh; key -k Left; at yellow Left; rest
+  # Dragged slowly by the distance to the next one, and held still at the end: it stays there.
+  p=$(spot_of red); hold=300 drag "$m" "$y" $((m + (m - ${p% *}))) "$y"; at red "the bubbles dragged to the right by one"
+  paper "$grey" || fail "dragging the bubbles set the wallpaper $(ask wallpaper)"; is_open wallpapers || fail "dragging the bubbles closed it"
+  # Dragged there and back without letting go: it ends where it began.
+  rest; vin "m $m $y $screen\ns 60\nb 272 1\ns 60"; for i in 1 2 3 4 5 6 7 8; do vin "m $((m - 40 * i)) $y $screen\ns 16"; done; for i in 7 6 5 4 3 2 1 0; do vin "m $((m - 40 * i)) $y $screen\ns 16"; done; vin "s 250\nb 272 0"; sleep 1; rest
+  at red "there and back in one go"; is_open wallpapers || fail "there and back closed it"; paper "$grey" || fail "there and back set the wallpaper $(ask wallpaper)"
+  # Thrown, they go further than the pointer did, and a key turns them round on the way.
+  vin "m $m $y $screen\ns 60\nb 272 1\ns 20"; for i in 1 2 3 4 5; do vin "m $((m - 45 * i)) $y $screen\ns 8"; done; vin "b 272 0"; sleep 1.5; rest; ! largest red || fail "a throw does not go on"
+  vin "m $m $y $screen\ns 60\nb 272 1\ns 20"; for i in 1 2 3 4 5; do vin "m $((m - 45 * i)) $y $screen\ns 8"; done; vin "b 272 0\ns 90\nd 102\ns 20\nu 102"; sleep 0.6; at red "Home while it flies"
+  ok "the bubbles are dragged, taken there and back, thrown, and turned round by a key"
+  # Keys that come faster than the bubbles move.
+  for i in 1 2 3 4 5 6; do key -k Right; sleep 0.06; key -k Left; sleep 0.09; done; at red "to and fro six times, halfway"; key -k Right; at yellow "one on after that"
+  # The hints below can be clicked: Try it, and then Take it down in its place.
+  fresh; key -k Right; at green Right; rest; click $((W / 2 - 25)) $((${size#*x} * 955 / 1000)); wall "$own/4-green.png" "a click on Try it"; rest; click $((W / 2 - 25)) $((${size#*x} * 955 / 1000)); wall "$grey" "a click on Take it down"; is_open wallpapers || fail "a click on the hints closed it"
+  # A click beside the bubbles closes it and sets no wallpaper.
+  rest; click 40 $((${size#*x} - 300)); opened ""; stays "$grey" "a click beside them"
+  ok "turned round halfway they stop where the last key sent them; the hints can be clicked, and a click beside the bubbles closes it"
+}
+again() {
+  # Opened again right after Escape, while the bubbles still go back into the island: they open on the current wallpaper, not on the last one chosen.
+  local t; for t in 0 0.1 0.25 0.5 0.9; do
+    fresh; key -k Home; rest; key -k Escape; opened ""; sleep "$t"; ask open wallpapers; opened wallpapers; "$desk" keyed wallpapers; rest; key -k Right; at green "opened again $t s after Escape, and Right"
+  done
+  for t in 0.05 0.15 0.3; do
+    fresh; key -k Right; rest; key -k space; sleep "$t"; key -k space; sleep "$t"; key -k space; stays "$own/4-green.png" "Space three times, $t s apart"
+    sleep "$t"; key -k space; sleep "$t"; key -k Right; WALL= is_at "$own/5-cyan.png" "taken off on the way, and Right"; key -k Escape; opened ""; stays "$grey" Escape
+  done
+  # Keys pressed at the moment they open count, the first time and while they still go back. Afterwards the window below gets the keys.
+  local at_once='qs ipc -c island call island open wallpapers; wtype'
+  for t in 0 1.5; do
+    fresh; key -k Escape; opened ""; sleep "$t"; ask open today; opened today; "$desk" keyed today
+    "$desk" run sh -c "$at_once -k Right -k Return"; opened ""; stays "$own/4-green.png" "Right and Enter as they open, $t s after the last time"
+  done
+  # So does a key pressed while another panel replaces them.
+  for t in $(seq "${LOOPS:-5}"); do
+    ask open wallpapers; opened wallpapers; "$desk" keyed wallpapers; [ $((t % 2)) = 0 ] || rest
+    "$desk" run sh -c 'qs ipc -c island call island open control; wtype -k Escape'; opened ""
+  done
+  put "$grey"; QT_QUICK_BACKEND=software WINDOW_TITLE=below WINDOW_ENDS=1 "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+  below() { grep -q '"title": *"below"' "$dir/run/xmonad/_DESK"; }; without() { ! below; }
+  wait_ below || fail "the window did not come"
+  for t in 1 2 3; do sleep 1; ask open today; opened today; "$desk" keyed today; "$desk" run sh -c "$at_once -k Escape"; opened ""; sleep 0.3; below || fail "Escape as they open went to the window below"; done
+  key -k Escape; wait_ without || fail "after the bubbles the window below does not get the keys"
+  ok "opened again while it closes, and tried on and off in a hurry, it shows and ends with the right picture; the first key counts, and afterwards the window below gets the keys"
+}
+gone() {
+  # At rest it draws no frame, also with a living picture in the middle, except when the minute turns: the island's pill changes then, and the bubbles follow it.
+  # There are at most seven bubbles. Once closed, its window and its memory are gone.
+  made; shut; put "$home/wallpapers/dark/nagisa.png"; hundreds; open_it; sleep 6; rest; local a b n m; between; a=$(shabon frames); sleep 4; b=$(shabon frames); [ "$a" = "$b" ] || fail "at rest it drew from frame $a to $b"
+  key -k Left -k Left -k Left; rest; m=$(shabon state | python3 -c 'import json,sys; d=json.load(sys.stdin); print(max([len(v) for v in d.values() if isinstance(v, list)] or [0]))'); [ "$m" -ge 5 ] && [ "$m" -le 7 ] || fail "it has $m bubbles: $(shabon state)"
+  # What was freed goes back to the system late and by chance: after eight times it was 60 MB more, after twenty 19. So the eight
+  # times that come later are compared with the first eight, each by the lower of two measurements: what is really kept adds up.
+  key -k Escape; opened ""; rest
+  eight() { local n m; least=99999; for n in 1 2 3 4 5 6 7 8; do open_it; key -k Right -k Right -k Down -k Up; rest; shut; [ $((n % 4)) = 0 ] || continue; sleep 2; m=$(own_memory); [ "$m" -ge "$least" ] || least=$m; done; }
+  local least; eight; a=$least; eight; b=$least
+  [[ $(shabon state) == *'"there":false'* ]] || fail "closed, it is still there"
+  [ $((b - a)) -lt 20 ] || fail "opened and closed eight times more, it keeps $((b - a)) MB more"
+  drop 'z*'; put "$grey"; ok "at rest it draws no frame, it has at most $m bubbles, and closed it keeps no memory ($a MB after eight times, $b MB after sixteen)"
+}
+late() {
+  # A desktop that takes a quarter of a second to show a frame, like one without a graphics card. A window whose
+  # last frame came late must not draw it again for that reason: it would never stop.
+  made; fresh; local slow m a b said; m=$(cat "$dir/pid")
+  (trap - EXIT ERR; while kill -STOP "$m"; do sleep 0.25; kill -CONT "$m"; sleep 0.04; done) 2>/dev/null & slow=$!
+  vin "d 106\ns 60\nu 106"; sleep 3; rest; sleep 3; between
+  a="$(shabon frames) $(ask_bar frames)"; sleep 5; b="$(shabon frames) $(ask_bar frames) $(ask moving)"
+  kill "$slow"; wait "$slow" 2>/dev/null || true; kill -CONT "$m"; echo "   frames of the bubbles and the bar: $a, and 5 s later $b"
+  [ "$b" = "$a 0" ] || fail "on a slow desktop it draws at rest: $a, and 5 s later $b"
+  key -k Escape; opened ""; ok "on a desktop that shows every frame late it draws nothing at rest either"
+  # Minato sends a fully covered window one frame callback a second. With those the wallpaper must not go on drawing.
+  QT_QUICK_BACKEND=software WINDOW_TITLE=over "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+  over() { grep -q '"title": *"over"' "$dir/run/xmonad/_DESK"; }; wait_ over || wait_ over || fail "the window did not come"
+  key -M logo -M shift -k f -m shift -m logo; sleep 1; "$desk" run watari wallpaper "$own/4-green.png" >/dev/null 2>&1; sleep 4; rest
+  "$desk" shot "$out/covered.png"; said=
+  # A new wallpaper takes a handful of frames, and here each takes a second.
+  for _ in 1 2 3 4; do a=$(walls); sleep 7; b=$(walls); said+=" $a-$b"; [ "$a" != "$b" ] || break; done; echo "   frames of the covered wallpaper, 7 s apart:$said"
+  [ "$a" = "$b" ] || fail "behind a window it still draws the wallpaper at rest, 7 s apart:$said"
+  key -M logo -M shift -k f -m shift -m logo; put "$grey"; ok "behind a fullscreen window the wallpaper rests as well"
+}
+walls() { ask backdropState | python3 -c 'import json,sys; print(json.load(sys.stdin)["frames"])'; }
+ask_bar() { timeout 10 "$desk" run qs ipc -c island call activities "$@"; }
+own_memory() { awk '/^Private_Dirty/ { printf "%d", $2 / 1024 }' "/proc/$(island_pid)/smaps_rollup"; }
+
+# --- Numbers ---------------------------------------------------------------
+# The island's process: the Quickshell of this desktop.
+island_pid() { local p; for p in $(pgrep -f 'island'); do case $(readlink "/proc/$p/exe") in *quickshell*) if grep -qzxF "XDG_RUNTIME_DIR=$dir/run" "/proc/$p/environ"; then echo "$p"; return; fi ;; esac; done; fail "no island is running" >&2; }
+# ran PID: the processor time of all its threads so far, in ms. worked SECONDS: how much the island uses in that time.
+ran() { cat /proc/"$1"/task/*/schedstat 2>/dev/null | awk '{ s += $1 } END { printf "%d", s / 1e6 }'; }
+worked() { local p a; p=$(island_pid); a=$(ran "$p"); sleep "$1"; echo $(($(ran "$p") - a)); }
+memory() { awk '/^Pss:/ { p = $2 } /^Private_Dirty/ { d = $2 } END { printf "%d MB (its own %d)", p / 1024, d / 1024 }' "/proc/$(island_pid)/smaps_rollup"; }
+# since LINE: what the windows logged about their frames after that line of the log (parts/Frames.qml).
+since() { tail -n +"$(($1 + 1))" "$dir/island.log" | grep -E '/s · worst' | sed 's/.*island //' | tr '\n' ';' || true; }
+lines() { wc -l <"$dir/island.log"; }
+# The time from the request to the first screenshot with a bubble in it, in ms. The screenshots are taken one after
+# another, named by their time, and searched afterwards.
+first() {
+  local t n f
+  shut; sleep 0.6; find "$out/" -maxdepth 1 -name 'first-*.ppm' -delete; t=$(date +%s%3N); ask open wallpapers &
+  for n in $(seq 40); do n=$(($(date +%s%3N) - t)); [ $n -lt 2500 ] || break; "$desk" run grim -s 0.25 -t ppm "$out/first-$(printf %05d $n).ppm"; done; wait $!
+  n=none; for f in "$out"/first-*.ppm; do ! python3 -c "$eyes" <"$f" | grep "^green" >/dev/null || { n=${f##*-}; n=$((10#${n%.ppm})); break; }; done; echo "$n"
+}
+cost() {
+  local a n i all=; made; shut; put "$grey"; echo "load $(cut -d' ' -f1 /proc/loadavg), $(nproc) cores, $mode"
+  echo "memory before: $(memory)"
+  for i in 1 2 3 4 5; do all+="$(first) "; done; echo "first picture after ms: $all"
+  # The island restarted in the same home: what it prepared once for this machine is kept.
+  local p; p=$(island_pid); ask again || true; for n in $(seq 150); do [ -e "/proc/$p" ] || break; sleep 0.1; done
+  for n in $(seq 150); do [ "$(ask moving 2>/dev/null)" = 0 ] && break; sleep 0.2; done; risen; made; echo "and after the island was started again: $(first) $(first)"
+  rest; echo "memory open, 14 pictures: $(memory)"; shut; sleep 2; echo "memory closed: $(memory)"
+  hundreds; a=$(lines); open_it; sleep 1; echo "opening: $(since "$a")"
+  key -k Home; rest; sleep 0.5; a=$(lines); n=$(ran "$(island_pid)"); vin "d 106\ns 5000\nu 106"; sleep 5.2; rest; sleep 0.6
+  echo "Right held for 5 s among 300: $(since "$a") $(($(ran "$(island_pid)") - n)) ms of work"
+  echo "memory open after that: $(memory)"; a=$(lines); key -k Escape; opened ""; rest; sleep 0.6; echo "closing: $(since "$a")"; sleep 2; echo "memory closed after that: $(memory)"
+  for i in 1 2 3 4 5; do open_it; key -k Right -k Right; rest; shut; done; sleep 2; echo "memory after opening it five times more: $(memory)"
+  drop 'z*'
+}
+
+begin "$mode"; fill; put "$grey"; rest
+for p in "${parts[@]}"; do t=$SECONDS; "$p"; echo "   $p: $((SECONDS - t)) s"; done
+clean

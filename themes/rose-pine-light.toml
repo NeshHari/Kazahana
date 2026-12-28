@@ -1,0 +1,101 @@
+# Rosé Pine Dawn, the light one: see rose-pine.toml. Love is a little deeper than its own, so that
+# it can be written on. Where a role has a colour of its own, Dawn's cannot be read there.
+name = "rose-pine-light"
+title = "Rosé Pine Dawn"
+label = "Rosé Pine Dawn"
+pair = "rose-pine"
+light = true
+opacity = 0.88
+accent = "pink"
+wallpaper = "nagisa.png"
+
+[fonts]
+# Catppuccin's sets, see dark.toml.
+name = "mochi"
+sets = ["pebble", "crayon", "fraunces"]
+label = "Mochi"
+about = "Dough rolled by hand: puffy headings over a calm round text"
+text = "Nunito"
+text_weight = 500
+display = "Bagel Fat One"
+weight = 400
+spacing = 0.015
+grow = 1.06
+figures = "Nunito"
+figure_weight = 850
+clock = "Bagel Fat One"
+clock_weight = 400
+
+[colours]
+rosewater = "#d7827e"   # rose
+flamingo = "#d7827e"
+pink = "#d7827e"        # rose
+mauve = "#907aa9"       # iris
+red = "#ad546d"         # love
+maroon = "#c0696a"      # love towards rose
+peach = "#de8a58"       # rose towards gold
+yellow = "#ea9d34"      # gold
+green = "#6a8f70"       # leaf, greener than its own, which is too near foam
+teal = "#56949f"        # foam
+sky = "#6399ba"         # foam towards pine and iris
+sapphire = "#3f7e97"    # pine towards foam
+blue = "#286983"        # pine
+lavender = "#7483b0"    # iris towards pine
+text = "#464261"
+subtext1 = "#575279"
+subtext0 = "#67637f"
+overlay2 = "#716d8c"
+overlay1 = "#797593"    # subtle
+overlay0 = "#9893a5"    # muted
+surface2 = "#bdb9c1"
+surface1 = "#cecacd"    # highlight high
+surface0 = "#dfdad9"    # highlight med
+base = "#faf4ed"        # base
+mantle = "#f4ede8"      # highlight low
+crust = "#f2e9e1"       # overlay
+
+[roles]
+ground = "base"
+terminal = "base"
+raised = "crust"
+surface = "#fffaf3"
+hover = "surface0"
+line = "surface1"
+text = "text"
+soft = "subtext0"
+faint = "overlay0"
+focus = "#c96f6b"
+unfocus = "surface0"
+tab = "mauve"
+tab_rest = "surface1"
+urgent = "red"
+error = "red"
+warning = "#9f6310"
+success = "#467881"
+
+accents = ["pink", "mauve", "red", "yellow", "teal", "blue"]
+
+# What this palette calls them. The desktop's other accents stand for the nearest of these.
+[names]
+pink = "Rose"
+mauve = "Iris"
+red = "Love"
+yellow = "Gold"
+teal = "Foam"
+blue = "Pine"
+
+# The companion of each accent: see dark.toml.
+[companions]
+pink = "mauve"
+mauve = "pink"
+red = "mauve"         # rose, made dark enough for white writing, is brown
+yellow = "pink"
+teal = "lavender"     # foam to iris is grey in the middle by day
+blue = "teal"
+
+[shadow]
+radius = 24
+x = 0
+y = 8
+colour = "#464261"
+opacity = 0.28

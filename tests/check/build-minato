@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Builds this repo's Minato for the checks and prints its path. Every check calls this, so that none
+# tests an old build; cargo only rebuilds what has changed.
+#   MINATO=PROGRAM   use this one instead
+set -eu
+here=$(cd "$(dirname "$0")" && pwd) repo=$(cd "$(dirname "$0")/../.." && pwd)
+if [ -n "${MINATO:-}" ]; then readlink -f "$MINATO"; exit; fi
+tools=$(readlink -f "${CHECK_TOOLS:-$here/.tools}")
+PATH=$tools/bin:$PATH
+for p in "$tools"/lib/pkgconfig "$tools"/share/pkgconfig; do [ ! -d "$p" ] || export PKG_CONFIG_PATH=$p:${PKG_CONFIG_PATH:-}; done
+# Some crates link a library without asking pkg-config for its path.
+export LIBRARY_PATH=$tools/lib${LIBRARY_PATH:+:$LIBRARY_PATH}
+# Hides the compiler's warnings about vendor/ unless the build fails.
+said=$(cd "$repo/minato" && cargo build -q --release --locked 2>&1) || { echo "$said" >&2; exit 1; }
+echo "${CARGO_TARGET_DIR:-$repo/minato/target}/release/minato"

@@ -1,0 +1,13 @@
+#!/usr/bin/env python3
+# where X Y <picture.ppm: where in it the colour #ff00ff is, counted from X, Y. For Placed.hs.
+import sys
+data = sys.stdin.buffer.read()
+w, h = map(int, data.split(None, 3)[1:3])
+line, two = 3 * w, bytes((255, 0, 255)) * 2
+rows = [(y, data[len(data) - line * (h - y):][:line]) for y in range(h)]
+found = [(y, r.find(two) // 3, r.rfind(two) // 3 + 1) for y, r in rows if two in r]
+x0, y0 = map(int, sys.argv[1:])
+if found:
+    print(f"  note: x {min(f[1] for f in found) - x0} to {max(f[2] for f in found) - x0}, y {found[0][0] - y0} to {found[-1][0] - y0}")
+else:
+    print("  note: it is nowhere")

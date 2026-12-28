@@ -1,0 +1,44 @@
+[workspace]
+members = ["veil"]
+# A plain "cargo build" makes both.
+default-members = [".", "veil"]
+
+[package]
+name = "watari"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Moves a session between Wayland desktops: xmonad on Minato, niri and Hyprland"
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "bmp", "pnm"] }
+libc = "0.2"
+libwebp-sys = "0.9"
+mozjpeg = { version = "0.10", default-features = false }
+oxipng = { version = "9", default-features = false }
+ravif = { version = "0.11", default-features = false, features = ["threading"] }
+rgb = "0.8"
+serde_json = "1"
+suikin = { path = "../suikin" }
+unicode-segmentation = "1"
+unicode-width = "0.2"
+
+# What clippy says about taste is left to us. cmp_owned is wrong with serde_json: a number is not equal to its text.
+[lints.clippy]
+chunks_exact_to_as_chunks = "allow"
+cmp_owned = "allow"
+missing_transmute_annotations = "allow"
+needless_range_loop = "allow"
+new_ret_no_self = "allow"
+precedence = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+unit_arg = "allow"
+unnecessary_operation = "allow"
+wrong_self_convention = "allow"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

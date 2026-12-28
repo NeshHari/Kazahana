@@ -1,0 +1,89 @@
+title: Configuration
+short: Settings
+group: Every day
+order: 345
+says: Common settings are in the island. Everything else goes into your own config files, which updates do not touch.
+find: version what is here configure configuration config own files dotfiles autostart screens scale idle shell currency sounds options settings
+---
+## Settings in the Island
+
+{M-M1-,} opens them: theme, accent, the size of everything, pointer, fonts, less motion, Enaga on the desktop, the typing effect, the [Hyper key](keys#caps-lock), sounds and their volume, your currency, [what is here](leave-out) and [the version](updates). ↑ ↓ select a setting, ← → change it, Enter opens a list of its options.
+
+## User Config Files
+
+All of them are optional and loaded after the defaults. If one contains an error, it is reported and the desktop keeps running.
+
+| What | File | Applied |
+| --- | --- | --- |
+| Key bindings, for all desktops | `~/.config/keys/own.toml` | after `python3 keys/build --own` in the cloned folder. [How](keys#custom-key-bindings) |
+| What Caps Lock does | `~/.config/keys/hyper` | after `watari hyper now` |
+| Parts you left out | `~/.config/watari/without` | immediately |
+| Startup applications, for all desktops | `~/.config/watari/parts` | when a desktop starts |
+| Shell abbreviations and functions | `~/.config/fish/own.fish` | in new terminals |
+| Terminal | `~/.config/ghostty/own` | with {=Ctrl+Shift+,} |
+| Monitor arrangement | `~/.config/kanshi/own` | when a desktop starts |
+| Monitor scaling | `~/.config/watari/screens` | after `watari screens fit` |
+| Input devices on xmonad | `~/.config/minato/input` | immediately |
+| niri | `~/.config/niri/own.kdl` | immediately |
+| Hyprland, in Lua | `~/.config/hypr/own.lua` | after {M-q} |
+| Programs excluded from the clipboard history | `~/.config/watari/never-kept` | with the next copy |
+| Custom widgets and their order | `~/.config/island/own/` | when the island restarts |
+| Utakata | `~/.config/utakata/utakata.toml` | immediately |
+
+xmonad's layouts and manage hooks are the exception, since they are Haskell and compiled into the binary. Refer to [Adding a part](config#adding-a-part).
+
+## Startup Applications
+::find autostart startup
+
+One `name = command` per line in `~/.config/watari/parts`. `~`, `$HOME`, `&&`, `;` and `|` are supported. Leave the command empty to disable a default.
+
+```text
+music = spotify
+mail = MOZ_ENABLE_WAYLAND=1 thunderbird
+```
+
+Programs that are not installed are skipped, and `watari doctor` lists them.
+
+## Monitors
+::find second external monitor display hdmi resolution screens size zoom text too small hidpi multi multiple dpi font
+
+Watari derives the scale of each monitor from its resolution and physical size, so everything is roughly the same size from 1080p to 4K. This also applies when you plug one in.
+
+To change it, open the settings with {M-M1-,} and go to "Size of everything". It applies to the monitor you are on, and offers the scales that monitor has room for, with a star at the recommended one. A new scale is only tried at first: Enter keeps it, and without an answer it reverts after 12 seconds. The same from a terminal:
+
+```sh
+watari screens              # list monitors
+watari screens DP-1 1.25    # set a scale
+watari screens DP-1 auto    # revert to automatic
+```
+
+A second monitor gets its own bar, wallpaper and workspace, and is placed next to the first. To arrange them yourself, add a kanshi profile to `~/.config/kanshi/own`. `wlr-randr` prints the output names.
+
+```text
+profile desk {
+    output eDP-1 enable position 0,0
+    output DP-1 enable position 1920,0
+}
+```
+
+## Keyboard Layout
+
+`sudo localectl set-x11-keymap de` sets a German layout for the login screen and every desktop. Log out and back in to apply it.
+
+## Idle and Lock
+
+Timeouts are in minutes, under `"idle"` in `~/.local/state/island.json`. `dark` turns the monitors off, `lock` locks the session:
+
+```text
+"idle": {
+    "charger": { "dark": 10, "lock": 15 },
+    "battery": { "dark": 3, "lock": 5 }
+}
+```
+
+To lock or suspend manually, press {M-<Escape>}.
+
+## Less Motion
+::find reduced motion animations off
+
+In the launcher and in the settings. Windows then jump to their position, the bird does not fly and accent changes have no splash.

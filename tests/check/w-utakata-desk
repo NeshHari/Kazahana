@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Utakata, the scratchpad: the launcher, the island, themes, reading the words in a picture, no work at rest.
+UTAKATA_PART=desk exec "$(dirname "$0")/w-utakata"

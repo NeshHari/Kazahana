@@ -1,0 +1,38 @@
+# Screen capture: a film is told of every change and little more, and gets nothing of a desktop that
+# is locked meanwhile.
+. "$MINATO_HERE/checks/common"
+"$try" start 1280x720@1.25,720x1280
+# starts them in order, however busy the machine is
+grep_() { run python3 "$MINATO_HERE/checks/capture.py" list | grep -q " $1$"; }
+"$try" window one '#89b4fa'; until_ grep_ one; "$try" window two '#a6e3a1'; until_ grep_ two; sleep 1
+film_() { run python3 "$MINATO_HERE/checks/capture.py" "$@"; }
+# a window that is large and small in turn: no picture has the one size and the content of the other
+rm -f "$TRY_DIR/sizes.stop"; film_ sizes a6e3a1 two "$TRY_DIR/sizes.stop" >"$TRY_DIR/sizes.said" & sized=$!
+sleep 1; for n in $(seq 12); do o key logo+f; rest; sleep 0.2; done; touch "$TRY_DIR/sizes.stop"; wait $sized
+is "a film of a window that changes its size has every picture whole" "$(cat "$TRY_DIR/sizes.said")" "many changes of size, every picture whole"
+same() { compare -metric AE "$1" "$2" null: 2>&1 | cut -d' ' -f1; }
+run wlr-randr --output HEADLESS-2 --transform 90; sleep 1
+o pointer 1100 300; sleep 0.5
+# four at once, each into one buffer: a change that is missed stays wrong in it
+n=0; pids=
+for w in screen:HEADLESS-1 screen:HEADLESS-2 wlr:HEADLESS-1 wlr:HEADLESS-2; do
+  n=$((n + 1)); rm -f "$TRY_DIR/film-$n.png.stop"; film_ film $w 60 "$TRY_DIR/film-$n.png" pointer >"$TRY_DIR/film-$n.said" & pids="$pids $!"
+done
+for n in 1 2 3 4; do until_ grep -q ^frame "$TRY_DIR/film-$n.said"; done; sleep 0.3; lines() { wc -l <"$TRY_DIR/film-$1.said"; }
+was=$(for n in 1 2 3 4; do lines $n; done); o pointer 1106 306; sleep 1.2
+little() { tail -n +$(($(echo "$was" | sed -n "$1p") + 1)) "$TRY_DIR/film-$1.said" | grep ^frame | awk '{ n++; if ($3 > most) most = $3; all = $5 } END { print !n ? "nothing" : (n < 4 && most < all / 50) ? "little" : n " frames, " most " of " all }'; }
+is "a small movement of the pointer is little damage, and none on the other screen" "$(for n in 1 2 3 4; do little $n; done | tr '\n' ' ')" "nothing little nothing little "
+for k in logo+shift+j logo+3 logo+1 logo+w logo+f logo+j logo+f logo+e; do o key $k; sleep 0.35; done; o pointer 300 200; sleep 1
+still() { ask stats >/dev/null; sleep 0.5; ask stats | grep -q '^stats: frames 0 '; }
+until_ still
+for s in 1 2; do look HEADLESS-$s; cp "$TRY_DIR/now.png" "$TRY_DIR/seen-$s.png"; done
+sleep 0.3; for n in 1 2 3 4; do touch "$TRY_DIR/film-$n.png.stop"; done; wait $pids
+is "after much moving every recording is right to the last pixel, on both screens and by both protocols" "$(for n in 1 2 3 4; do same "$TRY_DIR/film-$n.png" "$TRY_DIR/seen-$(((n - 1) % 2 + 1)).png"; done | tr '\n' ' ')" "0 0 0 0 "
+
+# something that never stops moving, so that a film always has more to get
+"$try" run dbus-run-session ghostty --background='#f5c2e7' --background-opacity=1 --title=busy --gtk-single-instance=false -e sh -c 'while :; do date +%N; sleep 0.02; done' >"$TRY_DIR/ghostty.log" 2>&1 9>&- & disown
+until_ sh -c "'$try' run python3 '$MINATO_HERE/checks/capture.py' list | grep -q busy"; sleep 1.5
+for w in screen:HEADLESS-2 wlr:HEADLESS-2; do is "locked while $w is filmed" "$(film_ lock f5c2e7 $w)" "$w: some before, 0 of the desktop while locked, some of the lock, 8 of 8 go on after it"; done
+# (a window capture that is requested after the lock is refused, so one of the eight gets no more)
+is "locked while a window is filmed" "$(film_ lock f5c2e7 busy)" "busy: some before, 0 of the desktop while locked, none of the lock, 7 of 8 go on after it"
+clean

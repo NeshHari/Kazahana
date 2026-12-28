@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# An open panel never lies on what stands at the ends of the bar: that draws together or slides away, and is back
+# once the panel has closed. On small and large screens, along the top and on the left, with very much in the bar.
+#   SIZES="1280x800" SIDES="left" LOOK=1 tests/check/w-apart     only those; and pictures
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+# Stand-ins, so that the desktop's name is in the bar too.
+two=$(mktemp -d); for p in niri Hyprland hyprland; do printf '#!/bin/sh\nexit 0\n' >"$two/$p"; chmod +x "$two/$p"; done
+export DESK_PATH=$two DESK_ENV="ISLAND_TRIAL=1"
+bar() { timeout 10 "$desk" run qs ipc -c island call activities "$@"; }
+is() { bar state | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$1"; }
+until_() { for _ in $(seq 100); do is "$1" && return; sleep 0.05; done; fail "$at: this does not hold: $1. $(bar state | cut -c1-900)"; }
+ends() { bar state | python3 -c 'import json,sys; s=json.load(sys.stdin); print(s["left"], s["right"])'; }
+# Nothing of the two ends lies under the panel or nearer to it than 8 px.
+CLEAR='not s["panel"] or all(not b or b[0]+b[2]+8 <= s["panel"][0] or s["panel"][0]+s["panel"][2]+8 <= b[0] or b[1]+b[3]+8 <= s["panel"][1] or s["panel"][1]+s["panel"][3]+8 <= b[1] for b in (s["left"], s["right"]))'
+# Many programs on every workspace, and a long title: written as xmonad writes it.
+crowd() { python3 - "$dir/run/xmonad/_DESK" <<'PY'
+import json, os, sys
+path = sys.argv[1]; d = json.load(open(path)); n = 900
+def win(app, **more):
+    global n; n += 1
+    return {"id": str(n), "app": app, "title": "A title that is far too long for the bar and is cut off somewhere", "x": 60, "y": 60, "w": 700, "h": 500, **more}
+apps = ["com.mitchellh.ghostty", "firefox", "nvim", "btop", "org.gnome.Zenity", "yad"]
+for i, w in enumerate(d["ws"][:5]): w["wins"] = [win(a, focus=(i == 0 and k == 0), front=(k == 0)) for k, a in enumerate(apps[:5 - i % 3])]
+open(path + ".new", "w").write(json.dumps(d)); os.rename(path + ".new", path)
+PY
+}
+folded=0
+mkdir -p "$out"
+for size in ${SIZES:-1280x800 1600x1000 2560x1440}; do for side in ${SIDES:-top left}; do
+  echo "{\"side\":\"$side\",\"living\":false}" >"$two/seed.json"; export DESK_STATE=$two/seed.json
+  trap '"$desk" stop' EXIT
+  "$desk" start "$size" >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+  crowd; bar set '{"link":"wifi","volume":0.6,"bluetooth":true,"keyboard":"de","awake":true,"silenced":true,"battery":{"there":true,"part":0.64,"charging":true}}'; rest
+  at="$size $side, closed"; until_ 's["left"] and s["right"]'; before=$(ends)
+  for panel in ${PANELS:-today launcher control overview keys desktops power}; do
+    at="$size $side $panel"; ask open "$panel"; until_ 's["panel"]'; rest; until_ "$CLEAR"
+    ! is 'any(s["folds"])' || folded=$((folded + 1))
+    [ -z "${LOOK:-}" ] || "$desk" shot "$out/$size-$side-$panel.png"
+    key -k Escape; opened ""; rest; until_ 's["left"] and s["right"] and not any(s["folds"])'
+    [ "$(ends)" = "$before" ] || fail "$at: afterwards the bar is not as it was: $before, now $(ends)"
+  done
+  clean; "$desk" stop
+  ok "$size, $side: no panel lies on the bar, and all of it is back afterwards"
+done; done
+echo "in $folded of them something had to slide away"

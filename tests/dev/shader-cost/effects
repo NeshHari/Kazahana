@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# What the effects in seseragi/effects, the ooze, the ripple, the honey and the bubbles cost a graphics
+# card, on a Mac, at the sizes they have on a screen of 1920x1080, and a picture
+# of each:
+#
+#   QSB=/path/to/qsb tests/dev/shader-cost/effects [FOLDER FOR THE PICTURES]
+#   ONLY=strand for those whose names begin with it;
+#   ON="orb -m MACHINE" before it where qsb is in a Linux machine
+#
+# As with ./run, this is a Mac's card, and other work on it makes all numbers larger.
+# "before" marks the shaders of commit BEFORE (default 1306b66), for comparison.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../../.." && pwd); qsb=${QSB:-qsb}
+work=$(mktemp -d "$repo/.shader-cost.XXXXXX"); trap 'rm -rf "$work"' EXIT
+out=${1:-$work}; mkdir -p "$out"
+mkdir "$work/in"; cp "$repo"/seseragi/effects/shaders/*.frag.qsb "$repo"/seseragi/shaders/{ripple,ooze,poured,dipped,soap,spray}.frag.qsb "$work/in"
+git -C "$repo" show "${BEFORE:-1306b66}:seseragi/shaders/ripple.frag.qsb" >"$work/in/ripple-before.frag.qsb"
+# All in one go: starting the other machine for each takes longer than the work.
+tar -C "$work/in" -cf - . | ${ON:-} sh -c 'd=$(mktemp -d) && cd "$d" && tar xf - 2>/dev/null && for f in *.qsb; do "$1" -x msl,12 -o "${f%.frag.qsb}.metal" "$f" >/dev/null || exit 1; done && tar cf - *.metal; rm -rf "$d"' sh "$qsb" | tar -C "$work" -xf -
+plunge=$(cd "$repo/seseragi/effects" && node --input-type=module -e '
+import { landed, falling, reach } from "./plunge.mjs"; const r = 16 / 9, at = [r / 2, 0.5], end = Math.hypot(...at);
+const d = Object.assign({ falling: 1 }, falling(0.6, [r / 2, 0.022], at)), l = t => landed(t, end);
+console.log(JSON.stringify([["falls", reach(at, null, d, r), d], ["bursts", reach(at, l(0.12), null, r), l(0.12)], ["runs", reach(at, l(0.3), null, r), l(0.3)], ["joined", reach(at, l(0.3), d, r), Object.assign({}, l(0.3), d)]]));')
+wash=$(cd "$repo/seseragi/effects" && node --input-type=module -e '
+import { calm, well, flow, hold, look, reach, step } from "./wash.mjs"; const r = 16 / 9, at = [0.6, 0.2], end = p => Math.hypot(r - p[0], 1 - p[1]);
+const run = (s, t) => { for (let i = 0; i < t * 100; i++) s = step(s, 0.01, end); return s; }, all = [0, 0, r, 1];
+const drop = run(well(calm(), at, [0.8, 0.65, 0.97, 1], false), 0.4), open = t => run(flow(hold(drop), at, [0.8, 0.65, 0.97, 1], false), t);
+const said = l => { const { colour, ...rest } = l; return Object.assign(rest, { color: colour }); }, d = look(drop.drops[0], 1);
+console.log(JSON.stringify([["wells", reach(d, r), said(d)], ...[["opens", 0.1], ["runs", 0.22]].map(([n, t]) => { const g = open(t).ring; return [n, all, said(look(g, end(g.at)))]; })]));')
+# As large as they are in a bubble: the engine takes them from a smaller copy.
+for p in nagisa garyu; do sips -Z 960 "$repo/wallpapers/wallpapers/dark/$p.png" --out "$work/$p-large.png" >/dev/null; sips -Z 360 "$work/$p-large.png" --out "$work/$p-small.png" >/dev/null; done
+node "$here/strand.mjs" "$work" >"$work/strand.json"
+python3 - "$repo" "$work/strand.json" "${ONLY:-}" "$plunge" "$wash" >"$work/spec.json" <<'PY'
+import json, math, sys
+w = w0 = sys.argv[1] + "/wallpapers/wallpapers/dark/"
+water = dict(gravity=40, tension=.05, viscosity=3e-4, sharpness=.025, kmin=2, kmax=140, calm=15.2, caustic=.008)
+def item(name, shader, size, rings=None, pictures={}, **set): return {"name": name, "shader": shader, "size": size, "set": {"area": size, **set}, "with": pictures, **({"rings": rings} if rings else {})}
+base, rim, accent, W, H = [.07, .07, .11, .95], [.44, .44, .44, .44], [.8, .65, .97, 1], 1920, 1080
+panel = [30, 30, 640, 420]
+end = math.hypot(.5 * W / H, .98) + .25
+unit = 2.26 * 1.66 / end
+ripple = dict(depth=0, dim=.1, part=.45, had=1, bend=.014, ratio=W / H, at=[.5, .02], beforeFit=[1, 1], afterFit=[1, 1], ground=base, softHad=0, burst=0, turned=0, sink=1, speck=1 / H, spot=[.5, .5, .25, .25], seat=[0, 0, 1, 1], seedA=[.54, .84, -.42, .91], seedB=[-.99, .14], **{f'drop{c}': [0, 0, 0] for c in 'ABCDEF'})
+# Out of a bubble in the middle, half as high as the screen, as Ripple.qml has it when the edge is so far.
+def burst(part):
+    far = math.hypot(.5 * W / H, .5) + .4; edge = .25 + (far - .25) * part; t = min(1, (edge - .25) / .25); t = t * t * (3 - 2 * t); k = .5 + .5 * t
+    return {**ripple, **dict(part=part, burst=1, bend=.021, sink=t, spot=[.5, .5, .25, edge], seat=[.5 - k / 2, .5 - k / 2, k, k],
+        **{f'drop{c}': [(edge + .1) * math.cos(i), (edge + .1) * math.sin(i), .03] for i, c in enumerate('ABCDEF')})}
+both = {"before": w + "garyu.png", "after": w + "nagisa.png", "soft": w + "nagisa.png", "softBefore": w + "garyu.png"}
+# Honey in the middle of its way, as honeyForm in seseragi/water.mjs has it: to the button beside it, and
+# four on. Names that end in x2 are for a screen at scale 2.
+near = dict(headX=62, headY=41, headW=20.5, headH=16, headR=9, tailX=34, tailY=41, tailW=17, tailH=9, tailR=9, thread=8, reach=18, wideX=0, wideY=0)
+away = dict(near, headX=230, tailX=120, tailH=7, tailR=7, thread=4.5)
+def honey(name, dots, wide, form): return item(name, "poured", [wide * dots, 82 * dots], **form, originX=0, originY=0, wide=wide, high=82, glow=.4, glowSize=7, dye=1, color=accent, was=accent)
+def words(name, dots): return item(name, "dipped", [41 * dots, 32 * dots], pictures={"source": w + "nagisa.png"}, **near, originX=26, originY=25, wide=41, high=32, solid=1, beside=[1, 1, 1, 1], over=base)
+# A window that lands, as oozeForm has it: the drop still holds its picture, and then the front is near the sides.
+fluid = dict(corner=10, spread=0, hasPicture=1, lean=[.3, .1], ink=[.4, .33, .49, .5], shine=[.7, .7, .7, .7], shade=[0, 0, 0, 1], bare=base)
+def ooze(name, w, h, dots, disc, meet, high, gather): return item(name, "ooze", [w * dots, h * dots], along=[1, 0, disc[2]], pictures={"picture": w0 + "nagisa.png"}, **{**fluid, "area": [w, h]}, disc=disc, sides=[1, 1, w - 2, h - 2], seen=[1, 1, w - 2, h - 2], meet=meet, high=high, gather=gather)
+PLUNGE = json.loads(sys.argv[4])
+all = [
+    ooze("ooze-early", 1006, 1006, 1, [530, 515, 260, 125], 133, .7, 1.8), ooze("ooze", 1006, 1006, 1, [570, 530, 480, 85], 110, .45, 1),
+    ooze("ooze-screen", 1920, 1080, 1, [1010, 550, 800, 70], 100, .35, 1), ooze("ooze-screen-x2", 1920, 1080, 2, [1010, 550, 800, 70], 100, .35, 1),
+    honey("honey", 1, 128, near), honey("honey-x2", 2, 128, near), honey("honey-far", 1, 280, away), honey("honey-far-x2", 2, 280, away), words("honey-words", 1), words("honey-words-x2", 2),
+    item("glass", "glass", [700, 480], pictures={"tex": w + "nagisa.png"}, radius=16, otherRadius=16, reach=18, band=16, bend=30, clarity=.8, lively=.4, hasPicture=1, night=1, light=[-.5, -.85], box1=panel, box2=[280, 24, 120, 34], seen=[-610, -8, W, H], body=base, rim=rim),
+    item("brim", "brim", [260, 32], dots=1, radius=16, front=156, source=156, rest=7, swing=6, phase=.3, spot=4.2, reach=110, lean=0, both=0, glass=0, clear=9, thin=.3, pastA=[.5] * 16, pastB=[.2] * 16, color=[.8, .65, .97, 1], deep=[.6, .5, .75, 1], shine=[.8, .8, 1, 1], film=[.1, .1, .1, .15]),
+    # A focus session, a timer in the bar, and one in its last seconds: Bowl.qml.
+    *[item(n, "bowl", [round(w * 2), round(w * 2)], **{**dict(area=[w, w], dots=2, reach=w / 2 - e, thick=t, gap=g, level=l * w, lean=.02, swell=1.5, phase=2, ripple=0, beat=0, clear=.16, lens=3, gloss=.8, glow=.14, stream=0, drop=[0, 0, 0, 0], color=accent, deep=[.7, .74, 1, 1], shine=[.8, .8, 1, 1], film=[.08, .08, .1, .1])}) for n, w, e, t, g, l in (("bowl", 212, 9.5, 11, 3, .06), ("bowl-bar", 26, 1.25, 2.5, 1, .06), ("bowl-last", 134, 8.5, 9, 2, -.43))],
+    item("sheen", "sheen", [640, 420], part=.5, radius=16, wide=128, strength=.1, color=[1, 1, 1, 1]),
+    item("depth", "depth", [760, 560], radius=16, hollow=1, body=[60, 60, 640, 420], far=[0, 15, 20, .5], near=[0, 1.5, 2.2, .09], color=[0, 0, 0, 1]),
+    item("behind", "behind", [W, H], part=1, near=.16, far=.46, middle=[960, 250], color=[0, 0, 0, 1]),
+    item("touch", "touch", [472, 84], radius=12, held=.5, speed=660, life=.62, night=1, spot=[60, 20], one=[60, 20, .15, 1], two=[300, 40, .3, 1], three=[0, 0, -1, 0], color=[1, 1, 1, 1]),
+    item("glow", "depth", [200, 97], radius=10, hollow=0, body=[26, 26, 148, 44], far=[0, 3, 9, .5], near=[0, 0, 1, 0], color=accent),
+    item("trail", "trail", [152, 14], radius=6, hollow=0, way=[80, 0], body=[81, 1, 70, 12], color=accent),
+    item("arrival", "arrival", [340, 66], shore=2, ends=[60, 280], middle=170, heap=6, wide=22, swing=2, one=[120, 22, 4, 0], two=[150, 32, 3, 0], three=[185, 26, 4, 0], four=[210, 18, 3, 0], five=[0, 0, 0, 0], color=base, edge=[.12, .12, .13, .16]),
+    # The drop, as it lets go, and the ring on its way: look() in seseragi/effects/wash.mjs.
+    *[item(f"wash-{n}", "wash", [max(1, int(p[2] * H)), max(1, int(p[3] * H))], pictures={"before": w + "garyu.png"}, part=p, ratio=W / H, pixel=1 / H, old=int(n != "wells"), cast_=1, shine=[.9] * 3 + [.92], shade=[0, 0, 0, .5], **{**s, "color": s["color"][:3] + [1]}) for n, p, s in WASH],
+    # The drop in the air, as it bursts, and as its ring reaches the sides: landed() in seseragi/effects/plunge.mjs.
+    *[item(f"plunge-{n}", "plunge", [int(p[2] * H), int(p[3] * H)], part=p, pixel=1 / H, at=[W / H / 2, .5], lean=[0, 1], count=15, turn=.4, color=[.5, .4, .6, .62], next=[.5, .4, .6, .62], shine=[.92] * 4, shade=[0, 0, 0, .9], under=[0, 0, 0, .9], **{**dict(front=0, hollow=0, tall=1, film=0, far=0, bead=0, drawn=0, bulge=0, falling=0, lift=0, head=[0, 0, 0], tail=[0, 0, 0]), **s}) for n, p, s in PLUNGE],
+    item("ripple", "ripple", [W, H], rings=dict(width=2048, time=.45 * 1.66, reach=10, exact=0, **water), pictures=both, pace=unit / 10, echo=.6, split=.6, **ripple),
+    *[item(f"burst-{round(p * 100)}", "ripple", [W, H], rings=dict(width=2048, time=p * 1.66, reach=10, exact=0, **water), pictures=both, pace=2.26 * 1.66 / (math.hypot(.5 * W / H, .5) + .15) / 10, echo=.6, split=.6, **burst(p)) for p in (.1, .25, .45, .7)],
+    item("ripple-before", "ripple-before", [W, H], pictures=both, seconds=1.66, strongest=49, **ripple, **water),
+] + json.load(open(sys.argv[2]))
+print(json.dumps([x for x in all if x["name"].startswith(sys.argv[3])]))
+PY
+swiftc -O "$here/effects.swift" -o "$work/effects" && "$work/effects" "$work" "$work/spec.json" "$out"

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Uneri
+GenericName=Music visualiser
+Comment=What you hear, as a ring of something thick
+Exec=sh -c "exec qs -n -p ~/.config/quickshell/island/uneri.qml"
+Icon=uneri
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=music;visualiser;visualizer;spectrum;ring;sound;
+StartupWMClass=uneri
+StartupNotify=false

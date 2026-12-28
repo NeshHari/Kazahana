@@ -1,0 +1,26 @@
+// Written by themes/build from themes/light.toml. Change that, not this.
+// watari theme copies this to theme.kdl, which config.kdl includes.
+layout {
+    border {
+        active-color "#1e66f5"
+        inactive-color "#ccd0da"
+        urgent-color "#d20f39"
+    }
+    insert-hint {
+        color "#7287fd60"
+    }
+    tab-indicator {
+        active-color "#7287fd"
+        inactive-color "#bcc0cc"
+    }
+    shadow {
+        on
+        softness 24
+        spread 0
+        offset x=0 y=8
+        color "#4c4f6952"
+    }
+}
+overview {
+    backdrop-color "#eff1f5"
+}

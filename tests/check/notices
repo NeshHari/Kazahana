@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# The notification centre: grouped by app, a notice dismissed by key, and
+# Clear all only on the second press.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+PATH="$here/.tools/bin:$PATH"
+mkdir -p "$out"
+trap '"$desk" stop' EXIT
+"$desk" start 1920x1080 >"$out/notices.log" 2>&1 || { tail -20 "$out/notices.log"; exit 1; }
+. "$here/alive.sh"
+send() {
+  "$desk" run busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications \
+    org.freedesktop.Notifications Notify susssasa{sv}i "$1" 0 "" "$2" "$3" 2 default Open 1 urgency y "${4:-1}" 0 >/dev/null
+  sleep 0.3
+}
+ask() { "$desk" run qs ipc -c island call island "$@"; }
+send Firefox "Download finished" "report-2026.pdf is in Downloads"
+send Signal Ana "Are we still on for dinner tonight?"
+send Signal Ana "I can bring the dessert"
+send Signal Sam "Sent a photo"
+send System "Battery low" "10% left. Plug in soon." 2
+sleep 6
+"$desk" say notifications; sleep 1.5
+[[ $(ask panel) == notifications ]] || { echo "FAILED: Super+Shift+N did not open the notification centre"; exit 1; }
+got=$(ask notices)
+[[ $got == "System:1 Signal:3 Firefox:1" ]] || { echo "FAILED: grouped as '$got'"; exit 1; }
+"$desk" shot "$out/notices.png"
+# Down to Signal's newest, then Delete.
+"$desk" key -k Down -k Delete; sleep 1
+got=$(ask notices)
+[[ $got == "System:1 Signal:2 Firefox:1" ]] || { echo "FAILED: Delete left '$got'"; exit 1; }
+"$desk" key -M ctrl -k Delete -m ctrl; sleep 0.6
+got=$(ask notices)
+[[ $got == "System:1 Signal:2 Firefox:1" ]] || { echo "FAILED: the first Ctrl+Delete cleared already ('$got')"; exit 1; }
+"$desk" key -M ctrl -k Delete -m ctrl; sleep 1
+answers "" notices || { echo "FAILED: the second Ctrl+Delete left '$(ask notices)'"; exit 1; }
+"$desk" shot "$out/notices-clear.png"
+"$desk" key -k Escape; sleep 0.6
+closed || { echo "FAILED: Escape left the panel open"; exit 1; }
+echo "ok: grouped by app, Delete dismisses one, Clear all asks twice, Escape backs out"

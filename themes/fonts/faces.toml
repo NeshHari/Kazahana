@@ -1,0 +1,48 @@
+# Every font a set may ask for, and those for the terminal and code: its licence and where
+# to get it. `watari fonts` says this when one is not installed. Only fonts that anybody
+# may install are listed.
+
+[text."Fraunces"]
+licence = "SIL OFL 1.1"
+from = "https://github.com/undercasetype/Fraunces"
+[text."Shippori Mincho"]
+licence = "SIL OFL 1.1"
+from = "https://fonts.google.com/specimen/Shippori+Mincho"
+[text."LINE Seed JP"]
+licence = "SIL OFL 1.1"
+from = "https://fonts.google.com/specimen/LINE+Seed+JP"
+[text."Google Sans Flex"]
+licence = "SIL OFL 1.1"
+from = "https://fonts.google.com/specimen/Google+Sans+Flex"
+[text."Nunito"]
+licence = "SIL OFL 1.1"
+from = "https://fonts.google.com/specimen/Nunito"
+[text."Bagel Fat One"]
+licence = "SIL OFL 1.1"
+from = "https://fonts.google.com/specimen/Bagel+Fat+One"
+[text."Recursive"]
+licence = "SIL OFL 1.1"
+from = "https://fonts.google.com/specimen/Recursive"
+
+# For the terminal and code, in every theme: `watari fonts code NAME`. Ghostty draws the
+# prompt's symbols itself, so the font need not have them.
+[code.jetbrains]
+label = "JetBrains Mono"
+family = "JetBrainsMono Nerd Font"
+licence = "SIL OFL 1.1"
+from = "https://www.jetbrains.com/lp/mono/"
+[code.maple]
+label = "Maple Mono"
+family = "Maple Mono"
+licence = "SIL OFL 1.1"
+from = "https://github.com/subframe7536/maple-font"
+[code.casual]
+label = "Rec Mono Casual"
+family = "Rec Mono Casual"
+licence = "SIL OFL 1.1"
+from = "https://github.com/arrowtype/recursive"
+[code.radon]
+label = "Monaspace Radon"
+family = "Monaspace Radon Var"
+licence = "SIL OFL 1.1"
+from = "https://github.com/githubnext/monaspace"

@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# watari update: to the next version and back, killed at any moment, and nothing of one's own is lost; xmonad's source in setup.sh; and no program writes into the repo
+set -eu
+here=$(cd "$(dirname "$0")" && pwd) repo=$(cd "$(dirname "$0")/../.." && pwd)
+t=$(mktemp -d); trap 'rm -rf "$t"' EXIT
+export GIT_AUTHOR_NAME=a GIT_AUTHOR_EMAIL=a@a GIT_COMMITTER_NAME=a GIT_COMMITTER_EMAIL=a@a GIT_CONFIG_GLOBAL=/dev/null
+fail() { echo "FAILED: $*"; cat "$t/log"; exit 1; }
+g() { git -C "$@"; }
+
+# A source with two versions, and a repo like this one with a patch for each.
+g "$t" init -q up; g "$t/up" config uploadpack.allowAnySHA1InWant true
+printf 'one\ntwo\n' >"$t/up/file"; echo '*.o' >"$t/up/.gitignore"; g "$t/up" add -A; g "$t/up" commit -qm 1; first=$(g "$t/up" rev-parse HEAD)
+patch_() { (cd "$t/up"; "$@"; git add -A; git diff --cached; git reset -q --hard); }
+old() { echo patched >>file; echo old >added; }
+new() { echo again >>file; echo new >other; }
+g "$t" init -q repo; mkdir -p "$t/repo/patches" "$t/repo/xmonad/.config/xmonad"
+patch_ old >"$t/repo/patches/x.patch"; g "$t/repo" add -A; g "$t/repo" commit -qm 1; cp "$t/repo/patches/x.patch" "$t/old.patch"
+echo three >>"$t/up/file"; g "$t/up" commit -qam 2; second=$(g "$t/up" rev-parse HEAD)
+patch_ new >"$t/new.patch"
+
+# The real setup.sh, without its last part that runs the steps.
+sed '/^if ((\$#)); then/,$d' "$repo/setup.sh" >"$t/repo/setup.sh"; cp -R "$repo/setup" "$t/repo/"
+into=$t/repo/xmonad/.config/xmonad/x
+fetch() { bash -c '. "$1"; fetch x "$2" "$3" "$here/patches/x.patch"' _ "$t/repo/setup.sh" "$t/up" "$1" >"$t/log" 2>&1; }
+fresh() { rm -rf "$into"; cp "$t/old.patch" "$t/repo/patches/x.patch"; fetch "$first" || fail "the first fetch failed"; echo built >"$into/a.o"; cp "$t/new.patch" "$t/repo/patches/x.patch"; }
+
+fresh; fetch "$second" || fail "it refused to update an unchanged source"
+[ "$(cat "$into/file")" = "$(printf 'one\ntwo\nthree\nagain')" ] && [ -e "$into/other" ] && [ ! -e "$into/added" ] && [ -e "$into/a.o" ] || fail "the source is not the new one: $(ls "$into")"
+fetch "$second" || fail "fetching the same source again failed"
+echo "ok: an older, unchanged source is updated, and what was built stays"
+
+# setup.sh by hand after "watari update": what it builds goes into the version that is on, also while the next one waits.
+v=$t/versions to=$t/sys/watari; mkdir -p "$t/sys/island" "$v"/{one,two}"$t/sys/island" "$t/state/watari"
+for one in one two; do echo $one | tee "$v/$one$to" >"$v/$one$t/sys/island/file"; done; ln -s two "$v/now"
+printf '{\n  "before": null,\n  "next": {\n    "id": "two"\n  },\n  "on": {\n    "commit": "x",\n    "id": "one",\n    "name": "1"\n  }\n}\n' >"$t/state/watari/update.json"
+echo "by hand" >"$to"; echo built >"$t/built"
+put() { XDG_STATE_HOME=$t/state bash -euc '. "$1"; sudo() { "$@"; }; versions=$2 records=$3/records; mkdir -p "$records"; place 755 "$3/built" "$4"; lead "$3/sys/island"; place 644 "$3/built" "$3/sys/other"' _ "$t/repo/setup.sh" "$v" "$t" "$to" >"$t/log" 2>&1 || fail "setup.sh could not put a file into a version"; }
+put; put
+[ "$(readlink "$to") $(cat "$v/one$to" "$v/two$to" "$t/sys/island/file" "$t/sys/other" | xargs)" = "$v/now$to built two two built" ] && [ ! -L "$t/sys/other" ] && [ "$(ls "$t/sys" | xargs)" = "island other watari" ] || fail "the versions are mixed: $(ls -l "$t/sys")"
+rm "$t/state/watari/update.json" "$to"; put
+[ ! -L "$to" ] && [ "$(cat "$to")" = built ] || fail "without versions a file is not put in its place"
+echo "ok: setup.sh after an update builds into the version that is on, and the one that waits is still taken"
+
+# Killed at any step, the next run must finish the job, and not take the half-done source for one that somebody changed.
+play='step=0; one() { step=$((step + 1)); ((step != AT)) || kill -9 $$; }; for c in git rm mv tar mkdir; do eval "$c() { one; command $c \"\$@\"; one; }"; done'
+at=0 cut=0; exec 3>&2 2>/dev/null # bash reports each kill
+while at=$((at + 1)); [ $at -lt 200 ]; do
+  fresh
+  if AT=$at bash -c '. "$1"; eval "$4"; fetch x "$2" "$3" "$here/patches/x.patch"' _ "$t/repo/setup.sh" "$t/up" "$second" "$play" >"$t/log" 2>&1; then break; fi
+  cut=$((cut + 1)); fetch "$second" || fail "killed at its step $at, the next run does not go on"
+  [ "$(cat "$into/file")" = "$(printf 'one\ntwo\nthree\nagain')" ] && [ -e "$into/other" ] && [ ! -e "$into/added" ] && [ ! -e "$t/repo/.fetch" ] || fail "killed at its step $at, the next run leaves: $(ls "$into")"
+done; exec 2>&3
+[ $cut -gt 20 ] || fail "it was killed at only $cut steps"
+echo "ok: killed at any of $cut steps, the source is whole after the next run"
+
+# If the network or a patch fails, the old source stays, and setup.sh must not report success.
+whole() { (cd "$into"; cat file added a.o .git/river-port) | cksum; }
+fresh; before=$(whole); mv "$t/up" "$t/away"
+! fetch "$second" || fail "without a network it reports success"
+[ "$before" = "$(whole)" ] || fail "without a network the old source did not stay as it was: $(ls "$into")"
+mv "$t/away" "$t/up"; sed 's/^ three/ four/' "$t/new.patch" >"$t/repo/patches/x.patch"; ! cmp -s "$t/new.patch" "$t/repo/patches/x.patch" || fail "the check has no wrong patch"
+! fetch "$second" || fail "with a patch that does not fit it reports success"
+[ "$before" = "$(whole)" ] || fail "with a patch that does not fit the old source did not stay as it was: $(ls "$into")"
+cp "$t/new.patch" "$t/repo/patches/x.patch"; fetch "$second" || fail "after a patch that does not fit, the next run fails too"
+[ "$(cat "$into/file")" = "$(printf 'one\ntwo\nthree\nagain')" ] && [ ! -e "$t/repo/.fetch" ] || fail "after that the source is not the new one: $(ls "$into")"
+echo "ok: without a network, or with a patch that does not fit, the old source stays whole"
+
+changes=("echo mine >>file" "echo mine >>added" "rm added" "echo mine >mine" "git commit -qam mine" "echo mine >mine; git add mine; git commit -qm mine mine" "rm .git/river-port")
+for change in "${changes[@]}"; do
+  fresh; (cd "$into"; eval "$change"); before=$(cd "$into"; cat file added mine 2>/dev/null | cksum)
+  ! fetch "$second" || fail "after \"$change\" the source was replaced"
+  grep -q "Move it away first" "$t/log" && [ "$before" = "$(cd "$into"; cat file added mine 2>/dev/null | cksum)" ] || fail "after \"$change\" the source did not stay as it was, or it does not say what to do"
+done
+# Without the history it cannot tell whether something was changed. Then it replaces nothing, and says what to do.
+fresh; g "$t/repo" commit -qm 2 patches; mv "$t/repo/.git" "$t/whole.git"; g "$t" clone -q --depth 1 "file://$t/whole.git" "$t/shallow"; mv "$t/shallow/.git" "$t/repo/.git"; before=$(whole)
+! fetch "$second" || fail "without the history the source was replaced"
+grep -q "fetch --unshallow" "$t/log" && [ "$before" = "$(whole)" ] || fail "without the history the source did not stay as it was, or it does not say what to do"
+rm -rf "$t/repo/.git" "$t/shallow"; mv "$t/whole.git" "$t/repo/.git"
+echo "ok: a source with anything changed, added, removed or committed is left alone"
+
+# "watari update" itself, the real program, on a made-up machine. A folder stands for /, a repository beside it for the one on
+# the net, and tests/check/stand-in-setup for setup.sh. watari/src/update/tests.rs cuts the power at every single step; here
+# the real processes are killed, git among them.
+(cd "$repo/watari" && cargo build -q --release) >"$t/log" 2>&1 || fail "watari cannot be built"
+now=$(cat "$repo/VERSION") w=$t/world; mkdir -p "$w"/{up,home,run,bin} "$t/maker"; chmod 700 "$w/run"
+# Whoever makes the versions, with a key of their own. A script types the passphrase.
+printf '#!/bin/sh\necho only for this check\n' >"$t/types"; chmod +x "$t/types"
+release() { HOME=$t/maker SSH_ASKPASS=$t/types SSH_ASKPASS_REQUIRE=force "$repo/watari/release" "$@"; }
+(
+  cd "$w/up"; cp "$here/stand-in-setup" setup.sh; cp "${CARGO_TARGET_DIR:-$repo/watari/target}/release/watari" program
+  for f in quickshell/.config/quickshell/island/shell.qml niri/.config/niri/{config,own}.kdl patches/x.patch; do mkdir -p "$(dirname $f)"; echo "$f of 0.0.1" >$f; done
+  echo "quickshell niri" >stow-packages; echo 0.0.1 >VERSION
+  mkdir watari; git init -qb main; : >watari/signers; release key; cp watari/signers "$t/signers"
+  git add -A; git commit -qm first; release tag HEAD "The first"; git clone -q "$w/up" "$w/repo"
+  for f in {1..150}; do echo "$f" >niri/.config/niri/new-$f.kdl; done
+  echo "config of $now" >niri/.config/niri/config.kdl; echo "$now" >VERSION; git add -A; git commit -qm second; release tag HEAD "It rains"
+) >"$t/log" 2>&1 || fail "no signed version can be made"
+cat >"$w/bin/sudo" <<S
+#!/bin/sh
+[ "\$1" != -k ] || exit 0
+echo "\$3 \$4 \$5" >>"$w/asked"; shift; exec "\$@"
+S
+chmod +x "$w/bin/sudo"
+desk() { env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME HOME="$w/home" XDG_RUNTIME_DIR="$w/run" WATARI_ROOT="$w/root" PATH="$w/bin:$PATH" "$@"; }
+installed=$w/root/usr/local/bin/watari; mkdir -p "$w/root"; cp "$t/signers" "$w/root/signers" # Its own list is built in.
+KAZAHANA_INTO=$w/root "$w/repo/setup.sh" watari utakata; rm "$w/builds"; desk "$w/repo/setup.sh" dotfiles; echo mine >>"$w/repo/niri/.config/niri/own.kdl"
+mkdir -p "$w/home/.config/watari"; echo hyprland >"$w/home/.config/watari/without"
+# There is no desktop called that, so it ends right after it has taken the version that waits.
+login() { desk "$installed" run nowhere >"$t/log" 2>&1 || grep -q nowhere "$t/log" || fail "a login does not get as far as the desktop"; }
+# Everything is of one version, nothing of one's own is gone, and git finds nothing wrong.
+sound() {
+  local v new; v=$(cat "$w/repo/VERSION"); new=$(ls "$w"/home/.config/niri | grep -c new- || true)
+  [ "$v" = "$1" ] || [ "$1" = any ] || fail "$2: it is $v, not $1"
+  [ "$new" = "$([ "$v" = 0.0.1 ] && echo 0 || echo 150)" ] || fail "$2: with $v there are $new new files in the home"
+  [ "$(git -C "$w/repo" status --porcelain)" = " M niri/.config/niri/own.kdl" ] && git -C "$w/repo" fsck --connectivity-only >"$t/log" 2>&1 || fail "$2: git says $(git -C "$w/repo" status --porcelain | head -5)"
+  [ "$(tail -n 1 "$w/home/.config/niri/own.kdl") $(cat "$w/home/.config/watari/without")" = "mine hyprland" ] || fail "$2: a file of one's own is not the same"
+  [ "$(desk "$installed" version)" = "watari $now" ] || fail "$2: watari does not start"
+}
+keep_world() { rm -rf "$t/kept"; cp -a "$w" "$t/kept"; }
+again() { rm -rf "$w"; cp -a "$t/kept" "$w"; }
+# spans WORDS...: how many ms that takes here when nobody kills it, for 24 moments spread over it. The first time warms up.
+spans() { local a; for _ in 1 2; do again; a=$(date +%s%N); desk "$installed" "$@" >"$t/log" 2>&1 || true; span=$((($(date +%s%N) - a) / 1000000)); done; again; }
+# killed MS WORDS...: true if it was killed before it ended by itself.
+killed() {
+  local it; setsid env HOME="$w/home" XDG_RUNTIME_DIR="$w/run" WATARI_ROOT="$w/root" PATH="$w/bin:$PATH" "$installed" "${@:2}" >"$t/log" 2>&1 & it=$!
+  sleep "$(printf '%d.%03d' $(($1 / 1000)) $(($1 % 1000)))"; kill -9 -- "-$it" 2>/dev/null || { wait "$it" || true; return 1; }
+  wait "$it" || true
+}
+desk "$installed" update look >"$t/log" 2>&1 && grep -q "New is $now" "$t/log" && grep -q "  - It rains" "$t/log" || fail "it does not say what is new"
+sound 0.0.1 "after looking"; [ ! -e "$w/asked" ] || fail "looking asks for the password"
+keep_world
+# The same version, from somebody who has the address and not the key.
+HOME=$t/stranger; mkdir "$HOME"; ssh-keygen -q -t ed25519 -N '' -f "$HOME/key"
+for how in "-c tag.gpgSign=false tag" "-c gpg.format=ssh -c user.signingkey=$HOME/key tag -s"; do
+  # shellcheck disable=SC2086
+  g "$w/up" $how -f "v$now" -m "It rains" "v$now^{}" >/dev/null
+  ! desk "$installed" update >"$t/log" 2>&1 || fail "it takes a version that somebody else made: $how"
+  grep -q "It was not taken" "$t/log" || fail "it does not say why"; sound 0.0.1 "after a version from somebody else"
+  [ ! -e "$w/asked" ] && [ ! -e "$w/home/.cache/watari/update/builds" ] || fail "something of that version ran"
+done
+again; echo "ok: only a version that is signed with the key of this one is taken"
+spans update; exec 3>&2 2>/dev/null; cut=0
+for n in {1..24}; do
+  ms=$((span * n / 24)); killed $ms update || { again; continue; }
+  cut=$((cut + 1)); login; sound any "killed after $ms ms, then a login"
+  desk "$installed" update >"$t/log" 2>&1 || fail "killed after $ms ms, the next update fails"; login; sound "$now" "killed after $ms ms, updated again"
+  again
+done
+exec 2>&3; [ $cut -gt 8 ] || fail "the update was killed only $cut times"
+echo "ok: killed at any of $cut moments in $span ms, the desktop is whole after a login, and the next update finishes"
+
+# What runs keeps its version, and its files, until the next login.
+mkfifo "$t/still"; desk "$installed" monitor <"$t/still" >/dev/null 2>&1 & old=$!; exec 4>"$t/still"
+desk "$installed" update >"$t/log" 2>&1 || fail "the update fails"
+grep -q "Log out and in again" "$t/log" || fail "it does not say when the new version is on"
+sound 0.0.1 "after the update, before the login"; [ "$(cat "$w/asked")" = "update place $w/root" ] || fail "the password was asked for: $(cat "$w/asked")"
+desk "$installed" monitor <"$t/still" >/dev/null 2>&1 4>&- & new=$!; sleep 0.5
+runs=$(readlink "/proc/$(pgrep -P "$new")/exe"); [[ $runs == "$w/root/usr/local/lib/kazahana/0.0.1-"*/watari ]] || fail "in the running session watari is already ${runs:-gone}"
+pgrep -P "$old" >/dev/null || fail "what ran does not run any more"; exec 4>&-; wait "$old" "$new" || true
+keep_world; spans run nowhere; exec 3>&2 2>/dev/null; cut=0
+for n in {1..24}; do
+  ms=$((span * n / 24)); killed $ms run nowhere || { again; continue; }
+  cut=$((cut + 1)); login; sound "$now" "killed $ms ms into the login"; again
+done
+exec 2>&3; [ $cut -gt 5 ] || fail "the login was killed only $cut times"
+echo "ok: a running session keeps its version; killed at any of $cut moments in the $span ms of the login, the next one finishes it"
+
+login; sound "$now" "after the login"; builds=$(wc -l <"$w/home/.cache/watari/update/builds"); began=$(date +%s%N)
+desk "$installed" update back >"$t/log" 2>&1 || fail "it does not go back"; echo "   going back took $((($(date +%s%N) - began) / 1000000)) ms"
+login; sound 0.0.1 "after going back"; [ "$(wc -l <"$w/home/.cache/watari/update/builds")" = "$builds" ] || fail "going back builds something"
+echo "ok: back to the version before, without building"
+
+# btop and Neovim through links into the repo, as after "./setup.sh demo": they must not save anything into it.
+export PATH="$here/.tools/bin:$PATH" HOME=$t/home; unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME
+: >"$t/log"; mkdir -p "$HOME/.config" "$t/links"; cp -R "$repo/btop/.config/btop" "$repo/nvim/.config/nvim" "$t/links"; ln -s "$t"/links/* "$HOME/.config"
+now() { (cd "$t/links"; find . -type f | LC_ALL=C sort | xargs cksum); }
+before=$(now)
+if command -v btop >/dev/null; then
+  # In a pseudo-terminal, until q is pressed.
+  python3 - >"$t/log" 2>&1 <<'P' || fail "btop did not run"
+import fcntl, os, pty, select, struct, sys, termios, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ["TERM"] = "xterm-256color"; os.environ.setdefault("LANG", "C.UTF-8")
+    time.sleep(0.3); os.execvp("btop", ["btop", "--force-utf"])
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 130, 0, 0))
+begun, drawn, pressed = time.time(), 0, False
+while time.time() - begun < 20:
+    if select.select([fd], [], [], 0.2)[0]:
+        try: got = os.read(fd, 65536)
+        except OSError: got = b""
+        if not got: break
+        drawn += len(got)
+    if not pressed and drawn > 5000 and time.time() - begun > 3: os.write(fd, b"q"); pressed = True
+else:
+    os.kill(pid, 9); sys.exit("btop does not quit")
+if not pressed: sys.exit(f"btop ended by itself after {drawn} bytes")
+P
+  [ "$(now)" = "$before" ] || fail "btop wrote into the repo when it quit"
+  echo "ok: btop leaves its settings file as it is"
+else echo "skipped: btop is not installed"; fi
+if command -v nvim >/dev/null; then
+  # A stand-in for lazy that only writes its list, as the real one does after an install.
+  lazy=$HOME/.local/share/nvim/lazy/lazy.nvim/lua/lazy; list=$HOME/.local/state/nvim/lazy-lock.json; mkdir -p "$lazy"
+  echo 'return { setup = function(_, o) if vim.env.ADDS then local l = vim.json.decode(io.open(o.lockfile):read("*a")); l["which-key.nvim"].commit = "mine"; vim.fn.writefile({ vim.json.encode(l) }, o.lockfile) end end }' >"$lazy/init.lua"
+  echo 'return { visible = function() return false end }' >"$lazy/view.lua"
+  start() { nvim --headless --clean --cmd "set rtp^=$HOME/.config/nvim" -c "lua dofile('$HOME/.config/nvim/lua/general/lazy.lua')" -c qa >"$t/log" 2>&1 && [ ! -s "$t/log" ] || fail "nvim did not start"; }
+  has() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2], {}).get("commit"))' "$list" "$1"; }
+  start; [ "$(has plenary.nvim)" = "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["plenary.nvim"]["commit"])' "$t/links/nvim/lazy-lock.json")" ] || fail "the list of plug-ins does not start as a copy of ours"
+  ADDS=1 start; [ "$(has which-key.nvim)" = mine ] || fail "lazy does not write its list to the state folder"
+  [ "$(now)" = "$before" ] || fail "Neovim wrote into the repo"
+  sed -i.old '1a\
+  "added": { "branch": "main", "commit": "new" },
+' "$t/links/nvim/lazy-lock.json"; start
+  [ "$(has added) $(has which-key.nvim)" = "new mine" ] || fail "after an update the list has: $(has added) $(has which-key.nvim)"
+  echo broken >"$list"; start; [ "$(cat "$list")" = broken ] || fail "a list that cannot be read was overwritten"
+  echo "ok: Neovim keeps its list of plug-ins in the state folder; an update adds new ones to it and changes none"
+else echo "skipped: nvim is not installed"; fi

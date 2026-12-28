@@ -1,0 +1,23 @@
+# Minato on stand-ins for real cards: the planes, formats and limits of real ones, their faults, and its
+# shaders through the real compilers. minato/hardware/README.md says what this proves and what it cannot.
+# Needs `cargo build --release` in minato/hardware too. minato/hardware/faults does all cases on all cards,
+# minato/hardware/pairs all that is known about two cards in one computer.
+. "$MINATO_HERE/checks/common"
+hardware=$MINATO_HERE/hardware; mkdir -p "$TRY_DIR/faults" "$TRY_DIR/pairs"
+lib=${CARGO_TARGET_DIR:-$hardware/target}/release/libplayed_card.so
+[ -e "$lib" ] || { echo "NOT ok: the stand-in is not built: cargo build --release in minato/hardware"; exit 1; }
+"$hardware/shaders" || true
+faults() { TRY_DIR=$TRY_DIR/faults JOBS=${JOBS:-3} "$hardware/faults" "$@" || true; }
+faults - "nvidia-rtx4060 plain" "intel-n100 plain" "amd-rdna2 pointer" "amd-rdna2 flip_lost" "amd-rdna2 lost" "nvidia-rtx4060 unready" \
+  "nvidia-rtx4060 console" "nvidia-rtx3060 sleep_whole" "nvidia-gtx1650 flip_stuck" "intel-gen12 link" "amd-rdna2 plugged" "amd-rdna2 busy" "amd-rdna2 gone" "amd-rdna2 half" "intel-uhd620 lid" "amd-rdna2 night" "amd-rx6600 three_sharp" "nouveau-gtx1060 link" >"$TRY_DIR/cases" 2>&1
+# two cards in one laptop: Minato takes the one with the screen and leaves the other alone
+TRY_DIR=$TRY_DIR/pairs JOBS=2 "$hardware/pairs" amd-vega-apu+nvidia-rtx4060 builtin asleep >>"$TRY_DIR/cases" 2>&1 || true
+# only known faults may be reported as known, and a fixed one has to leave the list
+sed '/^#/d' "$hardware/known" >"$TRY_DIR/known"
+while IFS= read -r line; do
+  hit=; while IFS=$'\t' read -r case words; do [[ $line != "NOT ok: $case on "*": $words"* ]] || hit=1; done <"$TRY_DIR/known"
+  if [ -n "$hit" ]; then echo "known, not fixed: ${line#NOT ok: }"; else echo "$line"; fi
+done <"$TRY_DIR/cases"
+while IFS=$'\t' read -r case words; do
+  grep -q "^NOT ok: $case on .*: $words" "$TRY_DIR/cases" || echo "NOT ok: $case: \"$words\" passes now: take it out of minato/hardware/known"
+done <"$TRY_DIR/known"

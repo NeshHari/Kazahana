@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# The programs whose copies are never kept: their panel, and forgetting copies and leaving out a program from the clipboard's list.
+#   w-private [3840x2160@2]     on a screen of that size
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+unset XDG_CACHE_HOME
+export DESK_ENV="XDG_DATA_DIRS=$(readlink -f "$here/.tools")/share"
+screen=${1:-1600x1000}; begin "$screen"
+home=$dir/home list=$home/.config/watari/never-kept
+run() { "$desk" run "$@"; }
+# Asks cliphist itself. If it cannot answer, that must not count as forgotten.
+kept() { run cliphist list >"$out/kept" || fail "the history cannot be read"; grep -qF -- "$1" "$out/kept"; }
+# Gone from the list, and its text from the file too.
+gone() { ! kept "$1" && ! grep -qaF -- "$1" "$home/.cache/cliphist/db"; }
+listed() { grep -qixF -- "$1" "$list" 2>/dev/null; }
+unlisted() { ! listed "$1"; }
+front() { python3 -c 'import json, sys; print(next((w["app"] for s in json.load(open(sys.argv[1]))["ws"] for w in s["wins"] if w.get("focus")), ""))' "$dir/run/xmonad/_DESK"; }
+is_front() { [ "$(front)" = "$1" ]; }
+opens() { "$desk" say "$1"; opened "$1"; sleep 0.5; rest; }
+ctrl() { key -M ctrl -k "$1" -m ctrl; sleep 0.3; }
+all() { key -M ctrl -M shift -k d -m shift -m ctrl; sleep 0.3; }
+# The width and height of the screen in pointer coordinates.
+size() { local s=$screen by=1; [[ $s == *@* ]] && by=${s#*@}; s=${s%@*}; echo $((${s%x*} / by)) $((${s#*x} / by)); }
+window() {
+  QT_QUICK_BACKEND=software QS_APP_ID="$1" WINDOW_TITLE="$1" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+  wait_ is_front "$1" || fail "the window of $1 did not come: '$(front)' is in front"
+}
+copies() { run wl-copy --type text/plain "$1"; sleep 0.7; }
+
+run watari clipboard follow >>"$out/watari.log" 2>&1 &
+run wl-paste --no-newline --type text --watch watari remember >>"$out/watari.log" 2>&1 &
+sleep 0.5
+opens private; [ -s "$list" ] || fail "there is no file $list"; shot nothing-yet; key -k Escape; opened ""
+
+window org.example.Notes; copies "from the notes"
+window org.example.Bank; copies "account made-up-1"; copies "account made-up-2"; copies "account made-up-3"
+kept made-up-3 || fail "nothing is kept to begin with"
+
+# One copy, from the clipboard's list.
+opens clipboard; shot clipboard
+ctrl d; shot clipboard-forget; kept made-up-3 || fail "it went at the first press"
+key -k Escape; sleep 0.2; is_open clipboard || fail "Escape closed the clipboard, not only the question"
+ctrl d; ctrl d; wait_ gone made-up-3 || fail "it did not go at the second press"
+kept made-up-2 || fail "another copy went too"
+ok "Ctrl D twice forgets one copy, and Escape cancels"
+
+# A row that slides under a resting pointer must not be chosen: the next press would forget the wrong copy.
+key -k Escape; opened ""; copies "one more"; copies "and one more"; opens clipboard
+read -r wide high < <(size); printf 'm %s 180 %s %s\n' $((wide / 2 - 250)) "$wide" "$high" >"$dir/kin"; sleep 0.4
+printf 'm %s 184 %s %s\n' $((wide / 2 - 250)) "$wide" "$high" >"$dir/kin"; sleep 0.4; shot pointed
+key -k Up; key -k Up; ctrl d; ctrl d; wait_ gone "and one more" || fail "the first one did not go"
+sleep 0.4; shot pointed-after; ctrl d; ctrl d; wait_ gone "one more" || fail "the row under the resting pointer was chosen"
+kept made-up-2 || fail "the copy under the resting pointer went"
+printf 'm 5 %s %s %s\n' $((high - 5)) "$wide" "$high" >"$dir/kin"; key -k Escape; opened ""; opens clipboard
+ok "a copy that slides under the resting pointer is not chosen"
+
+# From there to its program, and back.
+ctrl e; opened private; sleep 0.5; shot from-clipboard
+key -k Return; wait_ listed org.example.Bank || fail "Enter did not leave out the program of the copy"
+sleep 0.4; shot left-out; kept made-up-2 || fail "its earlier copies went without a question"
+ctrl d; shot forget; kept made-up-2 || fail "its copies went at the first press"
+key -k Escape; sleep 0.2; is_open private || fail "Escape closed the panel, not only the question"
+ctrl d; ctrl d; wait_ gone made-up || fail "its copies did not go"
+kept "from the notes" || fail "another program's copies went too"
+key -k Escape; opened clipboard; key -k Escape; opened ""
+copies "account made-up-4"; kept made-up-4 && fail "it is left out, and still kept"
+ok "from a copy to its program: left out at once, and its earlier copies go on the second press"
+
+# By name, and Escape one step at a time.
+opens private; shot list; key "bank"; sleep 0.4; shot typed
+key -k Return; wait_ unlisted org.example.Bank || fail "Enter did not take it back in"
+key -k Escape; sleep 0.2; is_open private || fail "Escape closed the panel, not only cleared what was typed"
+key "zzqq"; sleep 0.4; shot none; key -k Return; key -k Escape; sleep 0.2; key -k Escape; opened ""
+ok "found by name and taken back in"
+
+# A program that opens while the panel is open appears in it. A password manager needs a second press.
+opens private; window org.keepassxc.KeePassXC
+key "keepass"; sleep 0.6
+key -k Return; sleep 0.3; shot manager; grep -qi '^keep ' "$list" && fail "a password manager is kept at the first press"
+key -k Return; wait_ grep -qi '^keep org.keepassxc' "$list" || fail "it is not taken back in at the second press"
+sleep 0.3; key -k Return; wait_ unlisted "keep org.keepassxc.KeePassXC" || fail "it is not left out again"
+# A line written into the file by hand is read within half a second, even on a busy machine. Pressed before that, Enter would do the opposite.
+key -M ctrl -k a -m ctrl; key "notes"; sleep 0.4; echo org.example.Notes >>"$list"; sleep 2; shot by-hand
+key -k Return; wait_ unlisted org.example.Notes || fail "a line written by hand was not seen, or did not go"
+# Its hint can be clicked, and a double click is one press.
+read -r x y _ < <(run qs ipc -c island call click spot "Forget all" 0); [ -n "${y:-}" ] || fail "there is no hint for forgetting all"
+read -r wide high < <(size); printf '%s\n' "m $x $y $wide $high" "s 40" "b 272 1" "s 30" "b 272 0" "s 60" "b 272 1" "s 30" "b 272 0" >"$dir/kin"; sleep 0.6
+shot forget-double; kept "from the notes" || fail "a double click on the hint forgot everything"
+key -k Escape; sleep 0.2; is_open private || fail "a click on the hint asked nothing"
+all; shot forget-all; kept "from the notes" || fail "everything went at the first press"
+all; wait_ gone "from the notes" || fail "not everything went"
+key -k Escape; sleep 0.2; key -k Escape; opened ""
+ok "a password manager asks first, a line written by hand shows, and everything goes on the second press"
+
+for t in $("$here/contracts" --names themes); do theme "$t"; opens private; shot list; key -k Escape; opened ""; done
+clean
+ok "no errors, in every theme"

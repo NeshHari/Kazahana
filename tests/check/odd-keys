@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""A broken own.toml: keys/build says clearly what is wrong, and changes no file
+
+Each line of a good file in turn is left out or given an odd value. Then the likeliest mistakes, F1 to F12, and a
+full disk.
+"""
+import contextlib, importlib.machinery, importlib.util, io, json, re, shutil, sys, tempfile
+from pathlib import Path
+
+repo = Path(__file__).resolve().parents[2]
+ODD = ['""', '"a\\"b"', '"\\u0001"', '"no such"', '"M-"', '"M-<F13>"', '"Super+F9"', "5", "0.5", "nan", "true", "[]", "[[]]", "[1]", "{}", "{ a = 1 }", "1979-05-27"]
+GOOD = '[[key]]\nkeys = "M-b"\ndoes = "Mine"\nrun = "mine"\nrepeat = true\n[[key]]\nkeys = "M-<F9>"\ndoes = "Weather"\nisland = "weather"\n'
+
+
+def fail(msg):
+    sys.exit(f"FAILED: {msg}")
+
+
+with tempfile.TemporaryDirectory() as t:
+    root = Path(t).resolve()
+    (root / "keys").mkdir()
+    for f in ("build", "keys.toml"): shutil.copy(repo / "keys" / f, root / "keys")
+    loader = importlib.machinery.SourceFileLoader("build", str(root / "keys/build"))
+    sys.dont_write_bytecode = True
+    build = importlib.util.module_from_spec(importlib.util.spec_from_loader("build", loader))
+    loader.exec_module(build)
+    build.shutil.which = lambda name: None  # tests/check/w-own-keys has niri itself read the result
+    for path in build.TARGETS: (root / path).parent.mkdir(parents=True, exist_ok=True)
+    home = build.OWN = root / "home"
+    home.mkdir()
+
+    def run(*words):
+        """Returns the exit code and the output."""
+        sys.argv = ["keys/build", *words]
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+            ended = build.main()
+        return ended, out.getvalue() + err.getvalue()
+
+    def tree():
+        return {p: p.read_bytes() for p in root.rglob("*") if p.is_file() and p.name != "own.toml"}
+
+    def own(text):
+        (home / "own.toml").write_text(text)
+        before = tree()
+        try:
+            ended, said = run("--own")
+        except Exception as e:
+            fail(f"{text!r}: {type(e).__name__}: {e}")
+        if ended and (tree() != before or "Nothing was changed" not in said): fail(f"{text!r}: it says {said!r}, and wrote files all the same")
+        if not ended: json.loads((home / "island.json").read_text())
+        return ended, said
+
+    if own(GOOD)[0]: fail(f"a good own.toml: {own(GOOD)[1]}")
+    count = stopped = 0
+    lines = GOOD.split("\n")
+    for i, line in enumerate(lines):
+        if not (key := re.match(r"(\w+)\s*=", line)): continue
+        for value in [None, *ODD]:
+            now = [] if value is None else [f"{key[1]} = {value}"]
+            stopped += bool(own("\n".join(lines[:i] + now + lines[i + 1:]))[0]); count += 1
+    if stopped < count * 0.8: fail(f"only {stopped} of {count} odd ones were refused")
+    print(f"ok: {count} odd own.toml: {stopped} were refused with a clear message and nothing written")
+
+    for what, text, want in (
+        ("key for keys", '[[key]]\nkey = "M-b"\ndoes = "x"\nrun = "x"\n', r"M-b: no keys, and key is not a field: it is keys, with an s"),
+        ("a list", "key = [1]\n", r"1: each key begins with \[\[key\]\]"),
+        ("lists in a list", 'key = [["M-b", "x"]]\n', r"each key begins with \[\[key\]\]"),
+        ("one pair of brackets", '[key]\nkeys = "M-b"\n', r"in two pairs of brackets"),
+        ("as others write it", '[[key]]\nkeys = "Super+F9"\ndoes = "x"\nrun = "x"\n', r"Super\+F9: not a key.*M-<F9>"),
+    ):
+        ended, said = own(text)
+        if not ended or not re.search(want, said): fail(f"{what}: it says {said!r}")
+    print("ok: the likeliest mistakes are named, with what to write instead")
+
+    for n in range(1, 13):
+        ended, said = own(f'[[key]]\nkeys = "M-<F{n}>"\ndoes = "x"\nrun = "x"\n')
+        if ended: fail(f"F{n}: {said}")
+        for file, name in (("xmonad", f"M-<F{n}>"), ("niri.kdl", f"Mod+F{n} "), ("hyprland.lua", f'"SUPER + F{n}"'), ("island.json", f'"F{n}"')):
+            if name not in (home / file).read_text(): fail(f"F{n} is not in {file}")
+    print("ok: F1 to F12 can be your own keys")
+
+    # On "US, international" the sign is a dead key: niri and Hyprland get both names, and Hyprland lets go of both of ours.
+    ended, said = own('[[key]]\nkeys = "M-`"\ndoes = "x"\nrun = "x"\n')
+    if ended: fail(f"M-`: {said}")
+    if "Mod+dead_grave " not in (home / "niri.kdl").read_text() or (home / "hyprland.lua").read_text().count('"SUPER + dead_grave"') != 2: fail("a dead ` is not bound")
+    print("ok: ` and ' are also bound where they are dead keys")
+
+    # A full disk at each file in turn: first with no files yet, then with existing ones.
+    write_text = Path.write_text
+    def full_disk(*words):
+        """Lets the write of file 1, 2, 3 … fail until all succeed; returns the number of files."""
+        for at in range(1, 100):
+            left, before = [at], tree()
+            def full(self, text, **how):
+                left[0] -= 1
+                if left[0] == 0:
+                    write_text(self, text[:9], **how)
+                    raise OSError(28, "No space left on device")
+                return write_text(self, text, **how)
+            Path.write_text = full
+            ended, said = run(*words)
+            Path.write_text = write_text
+            if not ended: return at - 1
+            if "could not be written: No space left" not in said or "Nothing was changed" not in said: fail(f"a full disk: it says {said!r}")
+            if tree() != before: fail(f"a disk that fills up at file {at} leaves changed or half-written files")
+    first = full_disk()
+    keys = root / "keys/keys.toml"
+    write_text(keys, keys.read_text().replace("M-<Return>", "M-<F9>", 1))
+    if (first, full_disk()) != (len(build.TARGETS), len(build.TARGETS)): fail("the full disk was not tried at each of our files")
+    write_text(home / "own.toml", GOOD.replace("Mine", "Other"))
+    if full_disk("--own") != 4: fail("the full disk was not tried at each of the files for your own keys")
+    print("ok: on a full disk every file stays as it was")

@@ -1,0 +1,125 @@
+--- a/src/input.c
++++ b/src/input.c
+@@ -654,7 +654,8 @@ static guint modifier_mask(const SeekeyInput *input)
+ static void build_combo(const SeekeyConfig *config, KeyEventMessage *event)
+ {
+     static const struct { guint mask; const char *prefix; } modifiers[] = {
+-        { SEEKEY_MOD_CTRL, "Ctrl + " }, { SEEKEY_MOD_SUPER, "Super + " },
++        /* Super first: every chord of this desktop is written that way, and it is the first key down. */
++        { SEEKEY_MOD_SUPER, "Super + " }, { SEEKEY_MOD_CTRL, "Ctrl + " },
+         { SEEKEY_MOD_ALT, "Alt + " }, { SEEKEY_MOD_ALTGR, "AltGr + " },
+         { SEEKEY_MOD_SHIFT, "Shift + " },
+     };
+--- a/src/main.c
++++ b/src/main.c
+@@ -11,8 +11,10 @@
+ #include "window_state.h"
+ 
+ #include <cairo.h>
++#include <glib-unix.h>
+ #include <linux/input-event-codes.h>
+ #include <locale.h>
++#include <signal.h>
+ #include <stdlib.h>
+ #include <string.h>
+ 
+@@ -49,6 +51,10 @@ typedef struct {
+     SeekeyRuntimeLock *preview_lock;
+     SeekeyConfig config;
+     guint visible_bubbles;
++    /* The row on its way: from where, since when, and how far it is raised. */
++    guint row_tick;
++    gint64 row_since_us;
++    int row_start, row_low, row_lift;
+     gboolean has_seen_input;
+     int exit_status;
+ } AppState;
+@@ -144,11 +150,69 @@ static void remove_bubble_widget(GtkWidget *widget)
+     if (parent) gtk_box_remove(GTK_BOX(parent), widget);
+ }
+ 
++enum { ROW_MS = 180, ROW_LIFT = 62 };
++
++static gboolean row_step(GtkWidget *box, GdkFrameClock *clock, gpointer data)
++{
++    AppState *state = data;
++    gint64 gone = gdk_frame_clock_get_frame_time(clock) - state->row_since_us;
++    double p = CLAMP(gone / (ROW_MS * 1000.0), 0, 1), left = (1 - p) * (1 - p) * (1 - p);
++    gtk_widget_set_margin_start(box, (int)(state->row_start * left + 0.5));
++    gtk_widget_set_margin_bottom(box, (int)(state->row_lift + (state->row_low - state->row_lift) * left + 0.5));
++    if (p < 1) return G_SOURCE_CONTINUE;
++    state->row_tick = 0;
++    return G_SOURCE_REMOVE;
++}
++
++/* The row goes to its place from `start` further right, and to its height from where it is. */
++static void row_go(AppState *state, int start)
++{
++    state->row_start = start;
++    state->row_low = gtk_widget_get_margin_bottom(state->box);
++    state->row_since_us = g_get_monotonic_time();
++    gtk_widget_set_margin_start(state->box, start);
++    if (!state->row_tick)
++        state->row_tick = gtk_widget_add_tick_callback(state->box, row_step, state, NULL);
++}
++
++/* The first bubble goes, and those after it glide into its place. */
++static void leave_row(AppState *state, GtkWidget *widget)
++{
++    GtkWidget *next = gtk_widget_get_next_sibling(widget);
++    int wide = gtk_widget_get_prev_sibling(widget) ? 0
++        : gtk_widget_get_width(widget) + (int)state->config.box_spacing;
++    remove_bubble_widget(widget);
++    if (next && wide) row_go(state, gtk_widget_get_margin_start(state->box) + wide);
++}
++
++/* USR1: something lies in the row's place at the foot of the screen, so it stands above that (as far as
++ * label.qml goes); USR2: down again. keys.py says when. */
++static gboolean row_up(gpointer data)
++{
++    AppState *state = data;
++    state->row_lift = ROW_LIFT;
++    if (state->box) row_go(state, gtk_widget_get_margin_start(state->box));
++    return G_SOURCE_CONTINUE;
++}
++
++static gboolean row_down(gpointer data)
++{
++    AppState *state = data;
++    state->row_lift = 0;
++    if (state->box) row_go(state, gtk_widget_get_margin_start(state->box));
++    return G_SOURCE_CONTINUE;
++}
++
+ static Bubble *append_bubble(AppState *state, GtkWidget *widget)
+ {
++    /* Nobody is left who could be on the way. */
++    if (!state->visible_bubbles) {
++        state->row_start = 0;
++        gtk_widget_set_margin_start(state->box, 0);
++    }
+     /* Config is immutable; one append can exceed max-items by at most one. */
+     if (state->visible_bubbles == state->config.max_items)
+-        remove_bubble_widget(gtk_widget_get_first_child(state->box));
++        leave_row(state, gtk_widget_get_first_child(state->box));
+     gtk_box_append(GTK_BOX(state->box), widget);
+     Bubble *bubble = g_new0(Bubble, 1);
+     bubble->widget = widget;
+@@ -218,7 +282,7 @@ static gboolean expire_bubble(gpointer data)
+         seekey_glass_fade(bubble->widget, state->config.fade_ms);
+         bubble->timeout_id = g_timeout_add(state->config.fade_ms, expire_bubble, bubble);
+     } else {
+-        remove_bubble_widget(bubble->widget);
++        leave_row(state, bubble->widget);
+     }
+     return G_SOURCE_REMOVE;
+ }
+@@ -1111,6 +1175,8 @@ int main(int argc, char **argv)
+         g_action_map_add_action(G_ACTION_MAP(app), G_ACTION(state.privacy_action));
+     }
+     g_signal_connect(app, "activate", G_CALLBACK(activate), &state);
++    g_unix_signal_add(SIGUSR1, row_up, &state);
++    g_unix_signal_add(SIGUSR2, row_down, &state);
+     g_signal_connect(app, "shutdown", G_CALLBACK(shutdown_app), &state);
+ 
+     int app_argc = 1;

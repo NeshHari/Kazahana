@@ -1,0 +1,289 @@
+// niri with the keys, colours and motion of the xmonad desktop.
+// Mod is Super. Mod+D goes to another desktop, Mod+Shift+Slash lists the keys.
+
+prefer-no-csd
+screenshot-path null
+hotkey-overlay {
+    skip-at-startup
+}
+
+cursor {
+    // A link to the pointer in use. pointer.kdl, below, has its real name and size.
+    xcursor-theme "xw-pointer"
+    xcursor-size 24
+    hide-when-typing
+}
+environment {
+    QT_QPA_PLATFORM "wayland;xcb"
+    QT_QPA_PLATFORMTHEME "qt6ct"
+    MOZ_ENABLE_WAYLAND "1"
+    ELECTRON_OZONE_PLATFORM_HINT "auto"
+    _JAVA_AWT_WM_NONREPARENTING "1"
+}
+
+// Starts the island, the clipboard and the rest, and restarts any that ends.
+spawn-at-startup "watari" "parts"
+
+input {
+    keyboard {
+        repeat-delay 350
+        repeat-rate 35
+    }
+    touchpad {
+        tap
+        natural-scroll
+        // Off while you type, so that the palm moves nothing.
+        dwt
+    }
+    // Also Super when niri runs in a window of another desktop, whose own shortcuts are off while
+    // that window has the focus.
+    mod-key "Super"
+    mod-key-nested "Super"
+}
+
+// Deep focus declares its workspace here with much wider gaps (watari/src/focus/niri.rs). If a
+// workspace is declared twice, niri takes the first, so this comes before ours.
+include optional=true "deep.kdl"
+workspace "one"
+workspace "two"
+workspace "three"
+workspace "four"
+workspace "five"
+
+layout {
+    gaps 10
+    background-color "transparent"
+    always-center-single-column
+    default-column-width { proportion 0.5; }
+    preset-column-widths {
+        proportion 0.33333
+        proportion 0.5
+        proportion 0.66667
+        proportion 1.0
+    }
+    focus-ring {
+        off
+    }
+    border {
+        on
+        width 2
+        active-color "#89b4fa"
+        inactive-color "#1e1e2e"
+        urgent-color "#f38ba8"
+    }
+    // The dark theme's shadow. theme.kdl, below, has that of the chosen theme.
+    shadow {
+        on
+        softness 30
+        spread 0
+        offset x=0 y=12
+        color "#000000e6"
+    }
+    insert-hint {
+        color "#b4befe60"
+    }
+    tab-indicator {
+        hide-when-single-tab
+        width 4
+        gap 6
+        active-color "#b4befe"
+        inactive-color "#45475a"
+    }
+}
+overview {
+    // Three rows at a time, so that a window can be carried two workspaces on.
+    zoom 0.28
+    backdrop-color "#11111b"
+    workspace-shadow {
+        off
+    }
+}
+// No corner opens the overview, as on the other two desktops: before it is first moved the pointer lies in one, and
+// the overview took the keyboard right after the login.
+gestures {
+    hot-corners {
+        off
+    }
+}
+
+// The island draws the wallpaper. It stays put while the workspaces move.
+layer-rule {
+    match namespace="^island-wallpaper$"
+    place-within-backdrop true
+}
+window-rule {
+    geometry-corner-radius 8
+    clip-to-geometry true
+    draw-border-with-background false
+}
+// Unfocused windows have a smaller shadow, as on xmonad. niri makes its colour fainter
+// by itself.
+window-rule {
+    match is-focused=false
+    shadow {
+        softness 20
+        offset x=0 y=6
+    }
+}
+window-rule {
+    match app-id="^com.mitchellh.ghostty"
+    match app-id=r#"^quick\.commands$"#
+    background-effect {
+        blur true
+    }
+}
+// Small by nature, so they float, as on xmonad (Custom/MyManagement.hs). What has a parent or a
+// fixed size niri lets float by itself.
+window-rule {
+    match app-id=r#"^xdg-desktop-portal|^\.?blueman-"#
+    match app-id=r#"^(com\.gabm\.satty|(org\.pulseaudio\.)?pavucontrol|nm-connection-editor|org\.gnome\.(Calculator|FileRoller))$"#
+    open-floating true
+}
+window-rule {
+    match app-id=r#"^quick\.commands$"#
+    open-floating true
+    default-column-width { proportion 0.6; }
+    default-window-height { proportion 0.5; }
+}
+// A film that a browser shows in a small window: in the lower right corner, and you go on typing where you were.
+window-rule {
+    match title="^Picture[- ]in[- ][Pp]icture$"
+    open-floating true
+    open-focused false
+    default-floating-position x=10 y=10 relative-to="bottom-right"
+}
+window-rule {
+    match app-id=r#"^gamescope$|^steam_app_|\.exe$"#
+    open-fullscreen true
+}
+// An invisible window of one pixel, with which deep focus measures the strip.
+window-rule {
+    match app-id=r#"^watari\.measure"#
+    open-focused false
+    default-column-width { fixed 1; }
+    border {
+        off
+    }
+    shadow {
+        off
+    }
+    opacity 0.0
+}
+window-rule {
+    match app-id=r#"^watari\.measure\.above$"#
+    open-floating true
+}
+// Another desktop, live: "watari show xmonad".
+window-rule {
+    match app-id="^(minato|aquamarine)$"
+    open-fullscreen true
+}
+window-rule {
+    match app-id="^utakata$"
+    open-floating true
+    default-floating-position x=0 y=12 relative-to="top"
+}
+
+// Everything moves on springs, with a slight overshoot. An interrupted movement goes on
+// from where it is, at the speed it has.
+animations {
+    workspace-switch {
+        spring damping-ratio=0.86 stiffness=224 epsilon=0.0001
+    }
+    horizontal-view-movement {
+        spring damping-ratio=0.86 stiffness=224 epsilon=0.0001
+    }
+    window-movement {
+        spring damping-ratio=0.86 stiffness=224 epsilon=0.0001
+    }
+    // The content of a window is not stretched: the moving edge uncovers the new
+    // content or covers the old, and the old fades into the new.
+    window-resize {
+        spring damping-ratio=0.86 stiffness=224 epsilon=0.0001
+        custom-shader r"
+            vec4 resize_color(vec3 coords_curr_geo, vec3 size_curr_geo) {
+                vec3 next = niri_curr_geo_to_next_geo * coords_curr_geo;
+                vec3 prev = niri_curr_geo_to_prev_geo * coords_curr_geo;
+                // Beyond the edge of the old content: stretch it.
+                if (prev.x > 1.0) prev.x = coords_curr_geo.x;
+                if (prev.y > 1.0) prev.y = coords_curr_geo.y;
+                vec4 was = texture2D(niri_tex_prev, (niri_geo_to_tex_prev * prev).st);
+                // The last 3% of shrinking, and the swing past the end: stretch the new content.
+                vec2 reach = vec2(niri_curr_geo_to_next_geo[0][0], niri_curr_geo_to_next_geo[1][1]);
+                if (reach.x > 1.0) next.x = coords_curr_geo.x * max(1.0, reach.x / 1.03);
+                if (reach.y > 1.0) next.y = coords_curr_geo.y * max(1.0, reach.y / 1.03);
+                if (next.x > 1.0 || next.y > 1.0) return was;
+                vec4 now = texture2D(niri_tex_next, (niri_geo_to_tex_next * next).st);
+                return mix(was, now, smoothstep(0.0, 0.5, niri_clamped_progress));
+            }"
+    }
+    overview-open-close {
+        spring damping-ratio=0.9 stiffness=219 epsilon=0.0001
+    }
+    config-notification-open-close {
+        spring damping-ratio=0.646 stiffness=301 epsilon=0.001
+    }
+    // A window opens as on xmonad and Hyprland: from 88% of its size, and opaque well
+    // before it has grown. The ripple is faint, because more would bend the text.
+    window-open {
+        spring damping-ratio=0.826 stiffness=240 epsilon=0.0001
+        custom-shader r"
+            vec4 open_color(vec3 coords_geo, vec3 size_geo) {
+                float p = niri_progress, c = niri_clamped_progress;
+                vec2 at = (coords_geo.xy - 0.5) * size_geo.xy;
+                float far = length(at) / (0.5 * length(size_geo.xy));
+                float wave = sin(far * 14.0 - c * 11.0) * (1.0 - c) * 0.005;
+                vec2 uv = 0.5 + (coords_geo.xy - 0.5) * (1.0 + wave) / mix(0.88, 1.0, p);
+                vec3 tex = niri_geo_to_tex * vec3(uv, 1.0);
+                return texture2D(niri_tex, tex.st) * (1.0 - (1.0 - c) * (1.0 - c));
+            }"
+    }
+    // On the same spring as the windows that take its place.
+    window-close {
+        spring damping-ratio=0.86 stiffness=224 epsilon=0.0001
+        custom-shader r"
+            vec4 close_color(vec3 coords_geo, vec3 size_geo) {
+                float c = niri_clamped_progress;
+                float far = length((coords_geo.xy - 0.5) * size_geo.xy) / (0.5 * length(size_geo.xy));
+                float wave = sin(far * 12.0 + c * 8.0) * c * 0.005;
+                vec2 uv = 0.5 + (coords_geo.xy - 0.5) * (1.0 + wave) / mix(1.0, 0.9, c);
+                vec3 tex = niri_geo_to_tex * vec3(uv, 1.0);
+                return texture2D(niri_tex, tex.st) * (1.0 - smoothstep(0.0, 1.0, c));
+            }"
+    }
+}
+
+// Every key is in keys.kdl, written by keys/build from keys/keys.toml.
+include "keys.kdl"
+// Caps Lock as Hyper, with this machine's keyboard layout (watari/src/hyper.rs). A layout in own.kdl wins.
+include optional=true "hyper.kdl"
+// Your own keys, written by keys/build --own from ~/.config/keys/own.toml. They
+// replace ours where the key is the same.
+include optional=true "~/.config/keys/niri.kdl"
+// The keys with digits again, for keyboards where 1 to 0 need Shift, such as French ones.
+// Watari writes this before niri starts.
+include optional=true "digits.kdl"
+
+// The mouse wheel, which keys.toml does not cover.
+binds {
+    Mod+WheelScrollDown cooldown-ms=120 { focus-workspace-down; }
+    Mod+WheelScrollUp cooldown-ms=120 { focus-workspace-up; }
+}
+
+// The theme that watari theme chose (a copy from themes/*.kdl; without it the colours above
+// are the dark theme's), the pointer, your own settings in own.kdl, and the accent colour.
+include optional=true "theme.kdl"
+include optional=true "pointer.kdl"
+include optional=true "own.kdl"
+include optional=true "accent.kdl"
+// Less motion, if it is on (watari/src/calm.rs).
+include optional=true "calm.kdl"
+// The background while you come from another desktop: the main colour of its last picture,
+// until that picture covers the screen. Watari writes this before niri starts and empties it
+// afterwards.
+include optional=true "ground.kdl"
+// While windows come back from another desktop they do not take the keyboard. Watari writes this too.
+include optional=true "quiet.kdl"
+// The scale of each screen, right from the first frame: Watari writes it before niri
+// starts. A screen that own.kdl sets up keeps that.
+include optional=true "screens.kdl"

@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# The preview of a workspace shows its windows even when the workspace is hidden:
+# three windows in three colours are sent to workspace two, and their colours have
+# to appear in the preview under its dot.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+mkdir -p "$out"
+fail() { echo "FAILED: $*"; "$desk" shot "$out/glimpse-failed.png"; exit 1; }
+"$desk" start 1600x1000 >"$out/glimpse.log" 2>&1 || { tail "$out/glimpse.log"; exit 1; }
+trap '"$desk" stop' EXIT
+colours=("#f38ba8" "#a6e3a1" "#89b4fa")
+open() { QT_QUICK_BACKEND=software WINDOW_COLOUR=$1 WINDOW_TITLE=$2 "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 & sleep 0.8; }
+for i in 0 1 2; do open "${colours[i]}" "window $i"; done
+python3 - "$dir/run/xmonad/_DESK" <<'PY'
+import json,sys
+w=[w for s in json.load(open(sys.argv[1]))["ws"] for w in s["wins"]]
+assert len(w)==3 and len({x["shot"] for x in w})==3 and sum(x.get("front",False) for x in w)==1, w
+PY
+echo "ok: every window has its own id for pictures, and one is in front"
+for _ in 0 1 2; do "$desk" key -M logo -M shift -k 2 -m shift -m logo; sleep 0.3; done
+# Windows are only laid out once their workspace has been shown.
+go() { "$desk" key -M logo -k "$1" -m logo; sleep 0.6; }
+go 2; go 1
+
+vin() { echo "$*" >"$dir/kin"; }
+over() { vin "m $1 25 1600 1000"; sleep 0.1; vin "m $(($1 + 1)) 25 1600 1000"; }
+# Pixels of exactly that colour in the strip's corner, where the preview hangs.
+painted() { magick "$out/glimpse.png" -crop 300x230+0+48 +repage -alpha off -fill black +opaque "$1" -fill white -opaque "$1" -format '%[fx:round(mean*w*h)]' info:; }
+shows() { # colour...: each fills a good part of its window
+  local c n=0
+  for _ in $(seq 24); do
+    "$desk" shot "$out/glimpse.png"; n=0
+    for c in "$@"; do [ "$(painted "$c")" -gt 900 ] && n=$((n + 1)); done
+    [ "$n" = $# ] && return 0; sleep 0.2
+  done
+  fail "$n of $# windows show in the preview"
+}
+# The dots start at 14+13 and are 18 apart; the first, the current workspace, is 19 wider.
+over 70; shows "${colours[@]}"; cp "$out/glimpse.png" "$out/glimpse-hidden.png"
+echo "ok: the windows of a hidden workspace show in its preview"
+
+open "#f9e2af" "a new one"; "$desk" key -M logo -M shift -k 2 -m shift -m logo; go 2; go 1
+over 72; shows "#f9e2af"
+echo "ok: a window that comes later shows there too"
+
+vin "m 800 700 1600 1000"; sleep 4
+[ "$("$desk" run qs ipc -c island call glimpses count)" = 0 ] || fail "the pictures are kept after the preview has closed"
+echo "ok: the pictures go with the preview, and no more are taken"

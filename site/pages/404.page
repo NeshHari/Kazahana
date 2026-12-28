@@ -1,0 +1,6 @@
+title: Page not found
+says: 404. The page was moved, or it never existed.
+with: snow
+go: ::go Start page > index | Key bindings > keys
+---
+Press {=/} to search the site from the island at the top.

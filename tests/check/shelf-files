@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Fills the shelf with made-up files, for w-shelf and for pictures with tests/check/snap:
+#   tests/check/shelf-files HOME
+#   PREP='"$REPO/tests/check/shelf-files" "$HOME"' tests/check/snap "dark light" shelf "shelf:-k space"
+# Screenshots, a recording and downloads of every kind, from this repo's wallpapers,
+# from a minute to a month old.
+set -eu
+tools=$(cd "$(dirname "$0")" && pwd)/.tools
+h=$1 w=$(cd "$(dirname "$0")/../.." && pwd)/wallpapers/wallpapers
+mkdir -p "$h/Pictures" "$h/Videos" "$h/Downloads/Kanazawa trip"
+old() { touch -d "$1" "$2"; }
+part() { magick "$w/$1" -resize 2400x1500^ -gravity center -crop "$2" +repage "$3"; }
+shot() { local f="$h/Pictures/$(date -d "$1" +%Y-%m-%d-%T).png"; part "$2" "$3" "$f"; old "$1" "$f"; }
+shot "-4 minutes" dark/nagisa.png 1920x1080+0+0
+shot "-50 minutes" ukiyo/yoake.png 900x1100+0+0
+shot "-1 day" ukiyo-light/susuki.png 1400x700+0+0
+shot "-3 days" light/nagisa.png 1280x800+0+0
+part ukiyo/yoake.png 1280x720+0+0 "$h/Videos/still.png"
+f="$h/Videos/Recording $(date -d "-20 minutes" "+%Y-%m-%d at %H.%M.%S").mp4"
+ffmpeg -nostdin -v error -y -loop 1 -framerate 5 -i "$h/Videos/still.png" -t 12 -c:v libx264 -preset ultrafast -pix_fmt yuv420p "$f"; rm "$h/Videos/still.png"; old "-20 minutes" "$f"
+cd "$h/Downloads"
+lines=(); for i in $(seq 18); do lines+=(-draw "rectangle 120,$((300 + i * 62)) $((1100 - i * 137 % 400)),$((318 + i * 62))"); done
+magick -size 1240x1754 xc:white -fill "#22303c" -font "$(find -L "$tools/share/fonts" -name "Inter*.tt[cf]" | head -1)" -pointsize 90 -draw "text 120,220 'Report 2026'" -fill "#b8c0c8" "${lines[@]}" "Report 2026.pdf"
+part ukiyo-light/susuki.png 700x1300+0+0 "Print for the hallway.jpg"
+printf 'Things to take along\n\n- the tickets\n- a warm coat\n- something to read on the train\n' >"Packing list.txt"
+truncate -s 48000000 "Photos from Ana.zip"; truncate -s 5200000 "Window Seat.flac"
+for i in 1 2 3; do echo "$i" >"Kanazawa trip/$i.txt"; done
+for x in "-9 minutes:Report 2026.pdf" "-2 hours:Photos from Ana.zip" "-6 hours:Kanazawa trip" "-1 day:Print for the hallway.jpg" "-2 days:Packing list.txt" "-20 days:Window Seat.flac"; do old "${x%%:*}" "${x#*:}"; done
+[ -z "${COMING:-}" ] || { : >"linux-6.18.iso"; truncate -s 734000000 "linux-6.18.iso.part"; }

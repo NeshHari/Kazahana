@@ -1,0 +1,28 @@
+#!/bin/busybox sh
+# The guest's init: mounts the nix store and the check's folder from the host, starts the system
+# services a session needs, then runs the files that appear in /work/ask, one at a time.
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t proc proc /proc 2>/dev/null || { mkdir -p /proc /sys /dev /run /tmp; mount -t proc proc /proc; }
+mkdir -p /sys /dev /run /tmp /etc /root /var /nix/store /work /home/me /usr/bin /etc/udev
+mount -t sysfs sys /sys; mount -t devtmpfs dev /dev; mkdir -p /dev/pts /dev/shm
+mount -t devpts devpts /dev/pts; mount -t tmpfs shm /dev/shm; mount -t tmpfs run /run; mount -t tmpfs tmp /tmp
+while read -r m; do insmod "/modules/$m.ko" || echo "no $m"; done </modules/list
+opt=trans=virtio,version=9p2000.L,msize=1048576,access=any
+mount -t 9p -o $opt,ro,cache=loose store /nix/store && mount -t 9p -o $opt,cache=mmap,dfltuid=501,dfltgid=100 work /work || { echo "GUEST: no store"; poweroff -f; }
+printf 'root:x:0:0:root:/root:/bin/sh\nme:x:501:100:me:/home/me:/bin/sh\n' >/etc/passwd
+printf 'root:x:0:\nvideo:x:44:\ninput:x:174:\ntty:x:5:\nrender:x:303:\nusers:x:100:\nseat:x:900:me\n' >/etc/group
+echo 'hosts: files' >/etc/nsswitch.conf; echo '127.0.0.1 localhost guest' >/etc/hosts; hostname guest; ip link set lo up
+echo 0123456789abcdef0123456789abcdef >/etc/machine-id
+. /work/paths
+export PATH=$TOOLS/bin:$BUILT/bin:/bin TOOLS BUILT
+ln -s /bin/env /usr/bin/env; ln -sf "$(readlink -f "$BUILT/bin/bash")" /bin/bash; [ ! -d "$TOOLS/etc/fonts" ] || cp -rL "$TOOLS/etc/fonts" /etc/fonts
+"$BUILT/bin/systemd-udevd" --daemon; udevadm trigger --action=add; udevadm settle
+mkdir -p /run/user/501; chown -R 501:100 /home/me /run/user/501; chmod 700 /run/user/501; chown 501 /dev/tty1; chmod 666 /dev/dri/* /dev/input/* /dev/uinput
+seatd -g users >/work/seatd.log 2>&1 &
+sleep 0.3
+rm -f /work/ask /work/said; echo "GUEST: listening"
+while :; do
+	if [ -f /work/ask ]; then mv /work/ask /work/asked; sh /work/asked >/tmp/said 2>&1 </dev/null; cp /tmp/said /work/said.new; mv /work/said.new /work/said; fi
+	usleep 50000
+done

@@ -1,0 +1,32 @@
+# What GitHub counts for the bar of languages, and what it folds away in a change. It changes nothing in a checkout.
+# To see what a file has: git check-attr -a FILE
+
+# Other people's, kept here with a few changes of our own.
+minato/vendor/**                                      linguist-vendored
+
+# Written by seseragi/build, keys/build and themes/build.
+quickshell/.config/quickshell/island/seseragi/**      linguist-generated
+seseragi/tests/motion.json                            linguist-generated
+xmonad/.config/xmonad/lib/Custom/MyMotion.hs          linguist-generated
+xmonad/.config/xmonad/lib/Custom/MyKeyList.hs         linguist-generated
+xmonad/.config/xmonad/lib/Custom/MyCatppuccin.hs      linguist-generated
+niri/.config/niri/keys.kdl                            linguist-generated
+niri/.config/niri/themes/*.kdl                        linguist-generated
+hypr/.config/hypr/keys.lua                            linguist-generated
+hypr/.config/hypr/themes.lua                          linguist-generated
+quickshell/.config/quickshell/island/keys.json        linguist-generated
+quickshell/.config/quickshell/island/themes/*.json    linguist-generated
+gtk/.config/xw-gtk/*.css                              linguist-generated
+btop/.config/btop/xw/*.theme                          linguist-generated
+television/.config/television/xw/*.toml               linguist-generated
+bat/.config/bat/themes/xw-*.tmTheme                   linguist-generated
+ghostty/.config/ghostty/themes/xw-*                   linguist-generated
+starship/.config/starship/*.toml                      linguist-generated
+fish/.config/fish/conf.d/colours.fish                 linguist-generated
+keys/KEYS.md                                          linguist-generated
+themes/THEMES.md                                      linguist-generated
+
+# GitHub guesses at .frag, which can also be JavaScript. Here they are all shaders.
+*.frag                                                linguist-language=GLSL
+*.vert                                                linguist-language=GLSL
+*.glsl                                                linguist-language=GLSL

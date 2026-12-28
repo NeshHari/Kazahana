@@ -1,0 +1,50 @@
+# The lock while everything around it misbehaves: nothing but the lock or black is ever seen.
+. "$MINATO_HERE/checks/common"
+wild() { run setsid python3 "$MINATO_HERE/checks/wild.py" "$@" >>"$TRY_DIR/wild.log" 2>&1 & }
+times() { "$try" log | grep -c "$1" || true; }
+came() { [ "$(times "$1")" -ge "$2" ]; }
+# every colour with more than 1500 pixels on a screen, which leaves out the pointer's
+colours() { rm -f "$TRY_DIR/now.png"; look "$@" 2>/dev/null || true; magick "$TRY_DIR/now.png" -format %c histogram:info: 2>/dev/null | awk '{ sub(":", "", $1); if ($1 + 0 > 1500) print tolower(substr($3, 2, 6)) }' | sort -u | tr '\n' ' '; }
+# wild.py's clients may turn a screen off, as any program may, and then there is no screenshot
+back() { for s in HEADLESS-1 HEADLESS-2; do run wlr-randr --output "$s" --on 2>/dev/null || true; done; run wlopm --on HEADLESS-1 || true; }
+trap 'pkill -f "$MINATO_HERE/checks/wild.py (heal 300 cba6f7|pointer f38ba8|client 7[0-9] )" || true; "$try" stop' EXIT
+
+"$try" start 640x480,512x384
+o pointer 320 240; wild pointer f38ba8 60; sleep 1.5; o pointer 300 230; o pointer 320 260; sleep 0.5
+is "a program that draws its own pointer" "$(look HEADLESS-1; at 320,260)" f38ba8
+wild heal 1 cba6f7; until_ came '^minato: locked' 1; sleep 0.4
+is "its pointer is not seen on the lock" "$(colours HEADLESS-1)" "cba6f7 "
+until_ came '^minato: unlocked' 1; sleep 0.5
+o pointer 300 230; o pointer 320 260
+
+wild heal 300 cba6f7; lock=$!; until_ came '^minato: locked' 2
+run wlr-randr --output HEADLESS-1 --off; run wlr-randr --output HEADLESS-1 --on; sleep 1
+is "a screen that goes and comes back has its lock" "$(colours HEADLESS-1) $(times 'still locked')" "cba6f7  0"
+opened=$(times '^minato: unlocked'); wild client 71 1000000 3; wild client 72 1000000 3
+seen=
+for n in $(seq 6); do
+  case $((n % 6)) in
+  0) o plug 400x300@1.5 ;;
+  1) o key logo+2; o key logo+1; run wlopm --off HEADLESS-2 || true ;;
+  2) pkill -KILL -f "^$TRY_DIR/xmonad-" || true ;;
+  3) run wlopm --on '*' || true; run wlr-randr --output HEADLESS-1 --scale 1.5 || true ;;
+  4) o swipe down; o swipe 0 60; o swipe up; run wlr-randr --output HEADLESS-1 --scale 1 --transform 90 || true ;;
+  5) o unplug HEADLESS-3; run wlr-randr --output HEADLESS-1 --transform normal || true ;;
+  esac
+  back; seen+=$(colours HEADLESS-1)
+  # a dark screen gives no screenshot
+  case $((n % 6)) in 1 | 2) ;; *) run wlopm --on HEADLESS-2 || true; seen+=$(colours HEADLESS-2) ;; esac
+done
+is "under fire nothing but it and black is seen" "$(tr ' ' '\n' <<<"$seen" | grep . | sort -u | grep -vE '^(cba6f7|000000)$' | tr '\n' ' ')" ""
+is "and nobody opened it" "$(($(times '^minato: unlocked') - opened))" 0
+# black is right too, on a screen that was just turned off and on
+is "it was looked at" "$(tr ' ' '\n' <<<"$seen" | awk '/cba6f7|000000/ { n++ } /cba6f7/ { lock = 1 } END { print (n > 5 && lock) ? "yes" : n " pictures" }')" yes
+pkill -KILL -f "$MINATO_HERE/checks/wild.py client 7[0-9] "; sleep 0.5; opened=$(times '^minato: unlocked')
+run wlopm --on '*'; back # one of them may have darkened it
+pkill -KILL -f "$MINATO_HERE/checks/wild.py heal 300 cba6f7"; until_ came 'still locked' 1; sleep 0.5
+is "its program is shot: black" "$(colours HEADLESS-1)" "000000 "
+# it never had a lock surface, so it was never sent `locked`, and may go
+is "another that only goes away again opens nothing" "$(run python3 "$MINATO_HERE/checks/wild.py" giveup) $(sleep 0.5; colours HEADLESS-1) $(($(times '^minato: unlocked') - opened))" "gave up 000000  0"
+run python3 "$MINATO_HERE/checks/wild.py" heal; sleep 0.5
+is "a proper one opens it" "$(($(times '^minato: unlocked') - opened))" 1
+is "nothing in Minato failed" "$("$try" log | grep -c 'panicked at')" 0

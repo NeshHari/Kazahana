@@ -1,0 +1,69 @@
+# A lock program that dies or hangs. Only the one that Minato starts itself (MINATO_LOCK) may take
+# its place, and the screens stay black until it is there.
+. "$MINATO_HERE/checks/common"
+locker() { run setsid python3 "$MINATO_HERE/checks/locker.py" "$@" >"$TRY_DIR/$1.log" 2>&1 </dev/null & }
+kills() { pkill "-$1" -f "$MINATO_HERE/checks/locker.py ($2)"; }
+times() { "$try" log | grep -c "$1" || true; }
+trap 'kills KILL "cba6f7|94e2d5|f38ba8|f9e2af" || true; "$try" stop' EXIT
+middle() { look; at 320,240; }
+
+# Without MINATO_LOCK Minato has none to wait for, and any lock program may take over
+# once it covers the screens.
+"$try" start 640x480
+"$try" window one '#89b4fa'; until_ seen_at 320,240 89b4fa
+locker cba6f7; until_ seen_at 320,240 cba6f7; kills KILL cba6f7; sleep 0.5
+mkfifo "$TRY_DIR/words" 2>/dev/null || true; exec 7<>"$TRY_DIR/words"
+run setsid python3 "$MINATO_HERE/checks/locker.py" f9e2af bare >"$TRY_DIR/bare.log" 2>&1 <"$TRY_DIR/words" & sleep 1.5
+is "one without a lock surface is not told that it is on" "$(cat "$TRY_DIR/bare.log")" ""
+echo draw >&7; until_ seen_at 320,240 f9e2af
+is "with one it is" "$(cat "$TRY_DIR/bare.log")" locked
+echo open >&7; until_ seen_at 320,240 89b4fa
+is "and opens it" "$(middle) $(times '^minato: unlocked')" "89b4fa 1"
+is "nothing in Minato failed" "$(times 'panicked at')" 0
+"$try" stop
+
+# Ours comes late, so that another can try first, and the shell that started it is gone before it asks.
+export MINATO_LOCK="(sleep 3; exec python3 '$MINATO_HERE/checks/locker.py' 94e2d5) &"
+"$try" start 640x480
+"$try" window one '#89b4fa'; until_ seen_at 320,240 89b4fa
+locker cba6f7; until_ seen_at 320,240 cba6f7
+is "anybody may lock" "$(middle) $(cat "$TRY_DIR/cba6f7.log")" "cba6f7 locked"
+kills KILL cba6f7
+is "but not take over from one that died, and open it" "$(run python3 "$MINATO_HERE/checks/locker.py" f38ba8 takes)" refused
+is "it is black meanwhile" "$(middle) $(times '^minato: unlocked')" "000000 0"
+until_ seen_at 320,240 94e2d5
+is "Minato's own may" "$(middle)" 94e2d5
+kills KILL 94e2d5; until_ seen_at 320,240 94e2d5
+is "and the next one, too" "$(middle) $(times '^minato: unlocked')" "94e2d5 0"
+
+# Stopped, it is like one that hangs: the connection is there and nobody answers.
+hangs=$(pgrep -f "$MINATO_HERE/checks/locker.py 94e2d5"); kills STOP 94e2d5; before=$(times 'starts the lock program')
+for n in $(seq 8); do o key a; sleep 1; done
+kills CONT 94e2d5; sleep 1
+is "one that says nothing for eight seconds is left alone" "$(middle) $(pgrep -f "$MINATO_HERE/checks/locker.py 94e2d5")" "94e2d5 $hangs"
+kills STOP 94e2d5; o key a; sleep 25; o key a
+is "nor for half a minute" "$(times 'starts the lock program')" "$before"
+gone() { [ "$(times 'does not answer')" = 1 ]; }; until_ gone; until_ gone; until_ gone
+is "one that hangs loses its place, and it is black" "$(middle) $(times 'does not answer')" "000000 1"
+until_ seen_at 320,240 94e2d5
+is "another has it" "$(middle) $(times '^minato: unlocked')" "94e2d5 0"
+is "nothing in Minato failed" "$(times 'panicked at')" 0
+"$try" stop; sleep 4
+
+# One that hangs before it has shown anything.
+"$try" start 640x480
+"$try" window one '#89b4fa'; until_ seen_at 320,240 89b4fa
+locker cba6f7 bare; until_ seen_at 320,240 000000
+is "one without a lock surface: black" "$(middle)" 000000
+blind() { [ "$(times 'shows nothing and is replaced')" = 1 ]; }; until_ blind; until_ blind; until_ blind; until_ seen_at 320,240 94e2d5
+is "and it loses its place as well" "$(middle) $(times 'shows nothing') $(times '^minato: unlocked')" "94e2d5 1 0"
+"$try" stop; sleep 4
+
+# One that answers but never shows anything.
+"$try" start 640x480
+"$try" window one '#89b4fa'; until_ seen_at 320,240 89b4fa
+locker cba6f7 blank; until_ seen_at 320,240 000000; sleep 20
+is "one that shows nothing yet has its time" "$(middle) $(times 'is replaced')" "000000 0"
+until_ blind; until_ blind; until_ seen_at 320,240 94e2d5
+is "then it loses its place, for there is no way in" "$(middle) $(times 'is replaced') $(times '^minato: unlocked')" "94e2d5 1 0"
+is "nothing in Minato failed" "$(times 'panicked at')" 0

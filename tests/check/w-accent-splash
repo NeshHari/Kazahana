@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# A new accent splashes over the screen once, takes the colour along, and is never in the way.
+#
+#   tests/check/w-accent-splash              all of it, about a minute
+#   ONLY=shadow tests/check/w-accent-splash  only that its shadow has no hard edge
+#   FILM=dark,light tests/check/w-accent-splash   only films, in these themes (SIZE=1920x1080, SIDE=left,
+#                                            SPEED=0.08, ACCENTS=green,peach), in $out/film-THEME
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"; . "$here/pointer.sh"
+screen="1280 800"
+state() { timeout 10 "$desk" run qs ipc -c island call splash state; }
+is() { state | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$1" 2>/dev/null; }
+now_() { is "$1" || fail "this does not hold: $1: $(state)"; }
+soon() { wait_ is "$1" || fail "this did not come true in time: $1: $(state)"; }
+speed() { ask speed "$1"; }
+over() { soon "not s['plays'] and s['aim'] == s['worn'] and s['screens'] == 0"; }
+# A point in the window: that share of its width from the left, halfway down.
+within() { python3 -c 'import json,sys; w=next(w for s in json.load(open(sys.argv[1]))["ws"] for w in s["wins"] if w["title"]=="given"); print(int(w["x"]+w["w"]*float(sys.argv[2])), w["y"]+w["h"]//2)' "$dir/run/xmonad/_DESK" "$1"; }
+given() { timeout 10 "$desk" run qs ipc -p "$here/w-accent-splash.qml" call given state; }
+there() { grep -q "\"title\": *\"$1\"" "$dir/run/xmonad/_DESK"; }
+window() {
+  # With a second one beside it: a single window has no border.
+  QT_QUICK_BACKEND=software WINDOW_TITLE=beside WINDOW_INK=none WINDOW_COLOUR=#181825 "$desk" run env "$@" setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+  wait_ there beside || wait_ there beside || fail "the first window did not come"
+  QT_QUICK_BACKEND=software "$desk" run env "$@" setsid qs -p "$here/w-accent-splash.qml" >"$out/window.log" 2>&1 &
+  wait_ there given || wait_ there given || fail "the window did not come"
+  sleep 0.8
+}
+heard() { [ "$(given)" = "$1" ]; }
+
+if [ -n "${FILM:-}" ]; then
+  [ -z "${SIDE:-}" ] || { mkdir -p "$out"; echo "{\"side\":\"$SIDE\"}" >"${CHECK_OUT:-/tmp}/side.json"; export DESK_STATE=${CHECK_OUT:-/tmp}/side.json; }
+  begin "${SIZE:-1280x800}"; _quiet
+  first=1
+  for t in ${FILM//,/ }; do
+    theme "$t"
+    [ -z "$first" ] || { case $t in *light*) window WINDOW_COLOUR=#f6f2ea WINDOW_INK=#4c4f69 ;; *) window ;; esac; first=; }
+    rest; mkdir -p "$out/film-$t"; "$desk" say accent theme; sleep 1.5; rest
+    for c in $(tr , " " <<<"${ACCENTS:-green}"); do
+      speed "${SPEED:-0.08}"; a=$(date +%s%3N); "$desk" say accent "$c"; n=0
+      while [ $(($(date +%s%3N) - a)) -lt "$(awk "BEGIN{print int(1250 / ${SPEED:-0.08})}")" ]; do "$desk" run grim -t ppm "$out/film-$t/$c-$(printf %03d $n)-$(($(date +%s%3N) - a)).ppm"; n=$((n + 1)); done
+      speed 1; over; rest
+    done
+  done
+  clean; exit 0
+fi
+
+# On a bright yellow wall, where it shows best: the splash's shadow has to fade out, with no hard edge.
+# So no pixel next to an untouched one may be 5 or more of 255 darker.
+fades=$(cat <<'PY'
+import sys
+wall = (224, 224, 16); worst = {}; seen = 0
+for name in sys.argv[1:]:
+    d = open(name, "rb").read(); w, h = map(int, d.split(None, 3)[1:3]); d = d[-w * h * 3:]; top = h // 9
+    # How much darker than the wall a pixel is, if it has the wall's hue; -1 is the fluid and its rim.
+    dark = [224 - r if abs(r - g) < 2 and abs(b - r / 14) < 3 and r < 226 else -1 for r, g, b in zip(d[0::3], d[1::3], d[2::3])]
+    fluid = {i + k for i, v in enumerate(dark) if v < 0 for k in (-3, -2, -1, 1, 2, 3)}
+    fluid |= {i + k * w for i in fluid for k in (-3, -2, -1, 1, 2, 3)}
+    ends = []
+    for i in range(top * w, (h - 1) * w - 1):
+        for j in (i + 1, i + w):
+            a, b = dark[i], dark[j]
+            if a > 4 and i not in fluid: seen += 1
+            if min(a, b) in (0, 1) and max(a, b) > 4 and i not in fluid and j not in fluid: ends.append((max(a, b), i % w, i // w))
+    if len(ends) > 5: worst[name.split("/")[-1]] = f"{len(ends)} places, {max(ends)[0]} levels at {max(ends)[1:]}"
+print(worst or f"{seen} pixels of shadow"); sys.exit(bool(worst) or seen < 2000)
+PY
+)
+shadow() {
+  magick -size 1280x800 'xc:#e0e010' "$out/yellow.png"; "$desk" run watari wallpaper "$out/yellow.png" >/dev/null 2>&1
+  yellow() { "$desk" shot "$out/look.png"; [ "$(magick "$out/look.png" -alpha off -fill black +opaque '#e0e010' -fill white -opaque '#e0e010' -format '%[fx:mean>0.8]' info:)" = 1 ]; }
+  wait_ yellow || fail "the yellow wall is not up"; rest
+  speed 0.05; "$desk" say accent green; soon "s['plays']"; sleep 5
+  for i in 1 2 3 4 5 6 7 8; do sleep 0.3; "$desk" run grim -t ppm "$out/yellow-$i.ppm"; done
+  speed 1; over; rest; said=$(python3 -c "$fades" "$out"/yellow-?.ppm) || fail "the splash's shadow ends in an edge: $said"
+  magick "$out/yellow-4.ppm" "$out/yellow-4.png"; rm -f "$out"/yellow-?.ppm
+  ok "its shadow runs out to nothing: $said"
+}
+begin 1280x800; _quiet
+[ "${ONLY:-}" != shadow ] || { shadow; clean; exit 0; }
+now_ "s['may'] and not s['plays'] and s['times'] == 0 and s['worn'] == '#cba6f7'"
+ok "no splash plays as the desktop starts"
+window
+# How many pixels of the screen have about this colour: the window's border and the island have the
+# accent, and the border runs from it to its companion.
+in_() { "$desk" shot "$out/look.png"; magick "$out/look.png" -alpha off -fuzz 4% -fill black +opaque "$1" -fuzz 0 -fill white +opaque black -format '%[fx:round(mean*w*h)]' info:; }
+
+click $(within 0.5); n=$(given); n=${n%% *}
+speed 0.1; "$desk" say accent green
+soon "s['plays'] and s['screens'] == 1"; now_ "s['aim'] == '#a6e3a1' and s['worn'] == '#cba6f7'"
+[ "$(in_ '#cba6f7')" -gt 200 ] || fail "the old colour is gone before the wave has come"
+# While the splash plays, the window still gets its keys and clicks.
+key -k a; key -k b; click $(within 0.3); click $(within 0.7)
+now_ "s['plays']"; wait_ heard "$((n + 2)) ab" || fail "the window was given \"$(given)\" and not two clicks and ab"
+ok "it plays over the screen, and clicks and keys go through it"
+wait_ is "s['worn'] == '#a6e3a1'" || soon "s['worn'] == '#a6e3a1'"; now_ "s['plays']"
+speed 1; over; rest; now_ "s['times'] == 1 and s['drawn'] > 5"
+wait_ sh -c '[ "$1" -gt 200 ]' x "$(in_ '#a6e3a1')" || fail "the border and the island are not in the new colour"
+[ "$(in_ '#94e2d5')" -gt 100 ] || fail "the border does not run to the companion of the new colour"
+[ "$(in_ '#cba6f7')" -lt 40 ] || fail "something still has the old colour"
+a=$(state); sleep 0.8; [ "$(state)" = "$a" ] && [ "$(ask moving)" = 0 ] || fail "something is still drawn or moving at rest"
+ok "the wave brings the new colour everywhere, and at rest nothing is drawn"
+
+speed 0.3; for _ in 1 2 3 4 5; do "$desk" say accent next; sleep 0.25; done
+speed 1; over; rest
+now_ "s['choice'] == 'lavender' and s['worn'] == '#b4befe' and s['times'] == 2"
+"$desk" say accent lavender; sleep 0.3; now_ "s['times'] == 2 and not s['plays']"
+ok "five accents in a row are one splash and end in the last one; choosing the same one again plays none"
+
+# The accent is changed back while the drop is in the air.
+speed 0.2; "$desk" say accent red; soon "s['plays']"; "$desk" say accent lavender; speed 1; over; now_ "s['worn'] == '#b4befe'"
+ok "changed back halfway, it ends in the old colour"
+
+n=$(state | python3 -c 'import json,sys; print(json.load(sys.stdin)["times"])')
+none() { over; rest; now_ "s['times'] == $n and s['choice'] == '$1'"; }
+# The theme changes halfway through a splash: the splash is gone at once.
+speed 0.1; "$desk" say accent peach; soon "s['plays']"; n=$((n + 1)); speed 1
+theme light; now_ "not s['plays'] and s['worn'] == s['aim'] == '#fe640b'"; theme dark; none peach
+# In a theme with a few accents, one it does not have is the nearest of its own, and the choice comes back with the next theme.
+few() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["colours"][sys.argv[2]])' "$repo/quickshell/.config/quickshell/island/themes/gruvbox.json" "$1"; }
+theme gruvbox; now_ "not s['plays'] and s['worn'] == '$(few peach)'"; "$desk" say accent lavender; n=$((n + 1)); over; now_ "s['worn'] == '$(few blue)' and s['choice'] == 'lavender'"
+theme dark; none lavender; now_ "s['worn'] == '#b4befe'"
+mkdir -p "$dir/run/watari"; "$desk" say curtain; soon "not s['may']"; "$desk" say accent sky; sleep 0.2; now_ "not s['plays'] and s['worn'] == '#89dceb'"; "$desk" say curtain off; soon "s['may']"; none sky
+ok "a new theme plays no splash, and stops one that is playing"
+echo locked >"$dir/run/island/locked"; sleep 0.3
+if is "s['may']"; then echo >"$dir/run/island/locked"; fail "it would play behind the lock"; fi
+"$desk" say accent red; sleep 0.2; now_ "s['worn'] == '#f38ba8'"; echo >"$dir/run/island/locked"; soon "s['may']"; none red
+ok "behind the lock there is none"
+"$desk" key -M logo -M shift -k f -m shift -m logo; sleep 0.8
+if is "s['may']"; then fail "it would play over a window that has the whole screen: $(cat "$dir/run/xmonad/_DESK")"; fi
+"$desk" say accent teal; sleep 0.2; now_ "s['worn'] == '#94e2d5'"; none teal
+ok "over a window that has the whole screen there is none"
+# With the island open over that window it does play, and goes on if the island closes. C is the control centre's own key.
+ask open control; shown control; rest; soon "s['may']"; speed 0.1; key -k c; n=$((n + 1)); soon "s['plays'] and s['times'] == $n"; "$desk" shot "$out/open-full.png"
+ask close; sleep 0.6; now_ "s['plays']"; speed 1; over; soon "not s['may']"; now_ "s['worn'] == s['aim'] != '#94e2d5'"
+"$desk" key -M logo -M shift -k f -m shift -m logo; soon "s['may']"
+# The splash is a window over the open island, which has to keep the keyboard and the pointer.
+hears() { timeout 10 "$desk" run qs ipc -c island call activities keys | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if s["active"] and s["panel"] == "control" else 1)'; }
+place_() { "$desk" run qs ipc -c island call activities state | python3 -c 'import json,sys; p=json.load(sys.stdin)["panel"]; print(int(p[0]+p[2]*float(sys.argv[1])), int(p[1]+p[3]*float(sys.argv[2])))' "$@"; }
+ask open control; shown control; "$desk" keyed control; rest; quiet=$(place_ 0.155 0.376) # the switch "Do not disturb"
+speed 0.05; key -k c; n=$((n + 1))
+for _ in $(seq 12); do hears || fail "the control centre has lost the keyboard to the splash: $("$desk" run qs ipc -c island call activities keys)"; done
+now_ "s['plays'] and s['times'] == $n"
+key d; says "s['quiet'] and s['at']=='quiet'"; key -k Down; says "s['at']=='night'"; click $quiet; says "not s['quiet']"; key d; key d; key -k Down -k Up; says "not s['quiet'] and s['at']=='quiet'"
+a=$(state | python3 -c 'import json,sys; print(json.load(sys.stdin)["choice"])'); key -k c; soon "s['choice'] != '$a'"
+now_ "s['plays'] and s['times'] == $n"; opened control; key -k Escape; opened ""; now_ "s['plays']"; speed 1; over
+ok "while it plays over the open control centre every key and click still goes there, and it closes only by Escape"
+# The drop lies on the open island itself, which takes the next key.
+for p in control settings launcher; do
+  ask open $p; [ $p = control ] && shown control || opened $p; rest; "$desk" shot "$out/$p-before.png"; speed 0.1; "$desk" say accent next; n=$((n + 1)); soon "s['plays'] and s['times'] == $n"; sleep 3.5; "$desk" shot "$out/$p-open.png"
+  [ "$(magick "$out/$p-before.png" "$out/$p-open.png" -crop 500x260+390+40 +repage -metric AE -fuzz 6% -compare -format '%[fx:int(w*h*mean+0.5)]' info: 2>/dev/null || echo 9999)" -gt 3000 ] || fail "nothing of the splash lies over the open $p"
+  speed 1; over; key -k Escape; opened ""; rest; now_ "s['times'] == $n"
+done
+ok "it plays over the open island, over a fullscreen window too, and Escape still closes the island"
+clean
+"$desk" stop
+# Its shadow, on a desktop without a window.
+"$desk" start 1280x800 >>"$out/desk.log" 2>&1; _quiet; shadow; clean; "$desk" stop
+
+# Less motion; and then the bar on the left, with a second, finer screen beside it.
+echo '{"calm":true}' >"$out/calm.json"; DESK_STATE=$out/calm.json "$desk" start 1280x800 >>"$out/desk.log" 2>&1
+"$desk" say accent red; soon "s['choice'] == 'red'"; now_ "s['worn'] == '#f38ba8' and s['times'] == 0 and not s['may']"; clean; "$desk" stop
+ok "with less motion only the colour changes"
+echo '{"side":"left"}' >"$out/left.json"; DESK_STATE=$out/left.json DESK_SECOND=1920x1200@1.5 "$desk" start 1280x800 >>"$out/desk.log" 2>&1
+_quiet; speed 0.05; "$desk" say accent green; soon "s['plays'] and s['screens'] == 2"
+sleep 2.5; "$desk" shot "$out/two-1.png"; sleep 4.5; "$desk" shot "$out/two-2.png"; sleep 3; "$desk" shot "$out/two-3.png"
+speed 1; over; rest; clean
+ok "it plays on both of two screens, with the bar on the left"

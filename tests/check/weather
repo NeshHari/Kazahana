@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Choosing the first place: a search by name, the list, its forecast, the units, and
+# Escape from a second search. Without the network: tests/check/sky/curl answers in
+# the services' own format.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+d=$here/desk desk=$here/desk dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}; mkdir -p "$out"
+trap '"$d" stop' EXIT
+fail() { echo "FAILED: $*"; "$d" shot "$out/weather-failed.png" || true; exit 1; }
+# Degrees are Celsius to begin with, except in the United States.
+DESK_ENV="LC_ALL=C.UTF-8" DESK_PATH=$here/sky "$d" start 1600x1000 >"$out/weather.log" 2>&1 || { tail "$out/weather.log"; exit 1; }
+key() { "$d" key "$@"; }
+. "$here/alive.sh"
+ask() { "$d" run qs ipc -c island call island "$@"; }
+view() { for _ in {1..60}; do [[ $(ask weather) == "$1" ]] && return; sleep 0.1; done; fail "the weather shows '$(ask weather)', not '$1'"; }
+state=$dir/home/.local/state/island.json
+key -M logo -k u -m logo; view search; sleep 0.5
+[ ! -e "$dir/home/net-log" ] || fail "a request was sent before a place was chosen"
+"$d" shot "$out/weather-nothing.png"
+key Paris; key -k Return; view places
+"$d" shot "$out/places.png"
+key -k Down -k Up -k Return; view forecast
+sleep 0.5; "$d" shot "$out/weather-dark.png"
+key -M ctrl -k u -m ctrl
+echo light >"$dir/home/.local/state/xw/theme"; "$d" say theme light; sleep 1
+"$d" shot "$out/weather-light.png"
+for _ in $(seq 50); do grep -q '"fahrenheit": *true' "$state" && break; sleep 0.1; done
+python3 - "$state" <<'PY' || fail "the choice was not kept"
+import sys, json
+s = json.load(open(sys.argv[1]))
+assert s["fahrenheit"] and "France" in s["weather"]["label"] and len(s["places"]) == 1, s
+PY
+[ "$(stat -c %a "$dir/home/.local/state/weather.json")" = 600 ] || fail "others can read where your places are: $(ls -l "$dir/home/.local/state/weather.json")"
+key a; view search; key Rome; key -k Escape; view forecast
+key -k Escape; sleep 0.7
+closed || fail "Escape leaves it open"
+if grep -Ei 'TypeError|ReferenceError|Weather.qml.*(error|undefined|loop)' "$dir/island.log"; then fail "errors in island.log"; fi
+echo 'ok: Paris from a list of two, its forecast, units, out of a search, closed'

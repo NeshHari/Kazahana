@@ -1,0 +1,9 @@
+gui:
+  theme:
+    selectedLineBgColor:
+      - bold
+      - default
+  showRandomTip: false
+  showBottomLine: false
+# Not lazygit's thanks and links over the first start.
+disableStartupPopups: true

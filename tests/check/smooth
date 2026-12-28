@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Plays every movement of the island in slow motion, some reversed halfway, and
+# records all positions on each step (ISLAND_TRACE). On a spring the speed changes
+# little from one step to the next, so any jump is a fault. See jolts.py.
+#
+#   tests/check/smooth            play them all and look for jumps
+#   FILM=1 tests/check/smooth     also take numbered stills of each
+#   ONLY="swap hop" …             only these
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}/smooth
+PATH="$here/.tools/bin:$PATH"
+rm -rf "$out"; mkdir -p "$out"
+trap '"$desk" stop' EXIT
+speed=${SPEED:-0.1}
+DESK_ENV="ISLAND_MOTION_SPEED=$speed ISLAND_TRACE=1 ISLAND_TRIAL=1" "$desk" start 1600x1000 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+ask() { timeout 10 "$desk" run qs ipc -c island call island "$@"; }
+rest() { for _ in $(seq 900); do [ "$(ask moving)" = 0 ] && return; sleep 0.1; done; cp "$dir/island.log" "$out/" || true; echo "FAILED: it does not come to rest after $(tail -1 "$out/scenes")"; exit 1; }
+# scene NAME SECONDS: starts this scene; with FILM, takes stills for that long.
+film=
+scene() {
+  [ -z "$film" ] || wait "$film" || true; film=
+  rest; echo "$1 $(date +%s%3N)" >>"$out/scenes"
+  [ -n "${FILM:-}" ] || return 0
+  ( s=$(date +%s%3N); n=$((s + $2 * 1000)); while t=$(date +%s%3N); [ "$t" -lt "$n" ]; do "$desk" run grim -t jpeg -q 80 "$out/$1-$(printf %05d $((t - s))).jpg"; sleep 0.1; done ) &
+  film=$!
+}
+wants() { [ -z "${ONLY:-}" ] || [[ " $ONLY " == *" $1 "* ]]; }
+nap() { sleep "$(awk -v s="$1" -v k="$speed" 'BEGIN {print s / k}')"; }  # seconds of the slowed animation clock
+send() {
+  "$desk" run busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications \
+    org.freedesktop.Notifications Notify susssasa{sv}i "$1" 0 "" "$2" "$3" 0 0 "${4:-9000}" >/dev/null
+}
+# Off, because at this speed the living wallpaper takes a minute to settle.
+"$desk" say living
+hop() { "$desk" key -M logo -k "$1" -m logo; }
+rest
+if wants open; then scene open 6; ask open control; nap 0.45; scene close 4; ask close; nap 0.3; fi
+if wants turn; then scene turn 9; ask open control; nap 0.1; ask close; nap 0.08; ask open control; nap 0.12; ask close; nap 0.3; fi
+if wants swap; then
+  ask open control; rest
+  scene swap 6; ask open weather; nap 0.45
+  scene swapback 8; ask open power; nap 0.1; ask open control; nap 0.45
+  scene swaplist 6; ask open launcher; nap 0.45; scene swapend 3; ask close; nap 0.3
+fi
+if wants hop; then
+  scene hop 7; hop 5; nap 0.6
+  scene hopturn 9; hop 1; nap 0.12; hop 5; nap 0.6
+  scene hopone 7; hop 4; nap 0.6; hop 1
+fi
+if wants notice; then
+  scene notice 6; send Signal Ana "Are we still on for dinner tonight?" 7000; nap 0.55
+  scene noticenext 14; send Firefox "Download finished" "report-2026.pdf is in Downloads. It is a longer text than the one before, so that the drop has to grow for it, over two lines." 6000; sleep 14
+  rest
+fi
+# An activity parts from the clock and goes back in, and the clock stays where it is. Also reversed halfway,
+# with one activity after another, and with two at once.
+if wants part; then
+  bar() { timeout 10 "$desk" run qs ipc -c island call activities set "$1"; }
+  scene part 8; bar '{"mic":true}'; nap 0.7; scene partback 8; bar '{}'; nap 0.7
+  scene partturn 12; bar '{"mic":true}'; nap 0.12; bar '{}'; nap 0.1; bar '{"mic":true}'; nap 0.7
+  scene partnext 12; bar '{"recording":true}'; nap 1; scene parttwo 12; bar '{"recording":true,"mic":true}'; nap 1
+  scene partone 12; bar '{"mic":true}'; nap 1; scene partover 8; bar '{}'; nap 0.7
+  scene partopen 12; bar '{"mic":true}'; nap 0.3; ask open control; nap 0.2; ask close; nap 0.7; bar '{}'; nap 0.7
+fi
+if wants left; then scene left 7; "$desk" say side; nap 0.6; scene top 7; "$desk" say side; nap 0.6; fi
+if wants away; then scene away 7; "$desk" say hide; nap 0.6; scene back 9; "$desk" say hide; nap 0.8; fi
+rest
+# Scenes with windows, only for the pictures: the trace does not have them.
+if [ -n "${FILM:-}" ]; then
+  for c in "#89b4fa one" "#a6e3a1 two"; do
+    set -- $c
+    QT_QUICK_BACKEND=software WINDOW_COLOUR=$1 WINDOW_TITLE=$2 "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+    sleep 1
+  done
+  rest
+  if wants ripple; then scene ripple 19; "$desk" run watari wallpaper "$dir/home/wallpapers/dark/garyu.png" >/dev/null; nap 1.8; fi
+  if wants focus; then scene focus 9; "$desk" key -M logo -M ctrl -k f -m ctrl -m logo; nap 0.8; scene unfocus 8; "$desk" key -M logo -M ctrl -k f -m ctrl -m logo; nap 0.8; fi
+  if wants curtain; then
+    scene curtain 9; "$desk" run watari theme light >/dev/null; nap 1.8
+  fi
+  [ -z "$film" ] || wait "$film" || true
+fi
+cp "$dir/island.log" "$out/island.log"
+python3 "$here/jolts.py" "$out/scenes" "$out/island.log" "$speed"
+if grep -Ei 'binding loop|TypeError|ReferenceError|spring was dropped|not assigned a valid texture provider' "$out/island.log"; then echo "FAILED: errors in island.log"; exit 1; fi
+# When the bar moves to the side, its window keeps the height it had at the top until the desktop answers. Nothing in it
+# may be placed by that height, or it jumps when the answer comes. The clock is stepped by hand here.
+if wants left; then
+  hand() { timeout 20 "$desk" run qs ipc -c island call byhand "$@" >/dev/null; }
+  rest; hand stop; from=$(wc -l <"$dir/island.log")
+  hand side 6; sleep 0.8; hand step 1; hand go
+  python3 - "$dir/island.log" "$from" <<'PY'
+import json, re, sys
+steps = [json.loads(m[2]) for l in open(sys.argv[1]).read().splitlines()[int(sys.argv[2]):] if (m := re.search(r"trace \d+ ([\d.]+) (\{.*\})", l)) and float(m[1]) > 0][:7]
+if len(steps) < 7 or steps[5]["leftY"] != 14: sys.exit(f"FAILED: late: it did not go to the side by hand: {len(steps)} steps")
+a, b = steps[5:]
+far = [f"{k} leaps {a[k]:g} -> {b[k]:g}" for k in ("rightY", "pillY", "leftY") if abs(b[k] - a[k]) > 6]
+if far: sys.exit("FAILED: late: when the desktop answers, " + ", ".join(far))
+print("ok: late: nothing jumps when the desktop answers")
+PY
+fi

@@ -1,0 +1,244 @@
+#!/usr/bin/env bash
+# The recipes in xmonad/.config/xmonad/recipes: each compiles without a warning, none takes a key the desktop has,
+# and each does what its first lines say, on Minato, with real key presses.
+#
+# They are switched on here by the two lines that each of them names. A program they start is a stand-in: a window
+# with its app id. If a recipe is new and this check does not try it, that is said and fails.
+#
+#   tests/check/w-recipes            all
+#   ONLY="Grid Tags" ...             only these, though all of them are switched on. Picker is the layout picker with them
+#   KEEP=1 ...                       leave the desktop running afterwards
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+desk=$here/desk
+PATH="${CHECK_TOOLS:-$here/.tools}/bin:$PATH"
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}/recipes; mkdir -p "$out/stub"
+told=$dir/run/xmonad/_DESK
+bad=0
+ok() { echo "ok: $1"; }
+no() { echo "FAILED: $1"; [ ! -e "$dir/pid" ] || "$desk" shot "$out/failed-$((++bad)).png"; bad=$((bad + 1)); }
+x=$repo/xmonad/.config/xmonad
+
+# Every one by itself, as part of nobody's config.
+(cd "$x" && ghc --make -no-link recipes/*.hs -i -ilib -irecipes -j4 -v0 -O0 -Wall -Werror -outputdir "$out/o") >"$out/ghc.log" 2>&1 \
+  && ok "$(ls "$x"/recipes/*.hs | wc -l) files in recipes compile without a warning" || { no "a recipe does not compile"; head -40 "$out/ghc.log"; exit 1; }
+
+# The config itself uses none of them.
+names=$(cd "$x/recipes" && ls *.hs | sed 's/\.hs//')
+used=$(for n in $names; do grep -lE "^import (qualified )?$n\b" -r "$x/lib" "$x/xmonad.hs"; done)
+[ -z "$used" ] && ok "the config imports none of them" || no "the config imports a recipe: $used"
+
+# Stand-ins: the terminal is a window with the app id it was asked for, named after that or after its folder.
+cat >"$out/stub/ghostty" <<'S'
+#!/bin/sh
+app=com.mitchellh.ghostty
+for o; do case $o in --class=*) app=${o#--class=} ;; -e) break ;; esac; done
+name=$app; [ "$app" != com.mitchellh.ghostty ] || name="term-${PWD##*/}"
+mkdir -p "$STANDS/$app"; { echo "//@ pragma AppId $app"; cat "$STANDS/window.qml"; } >"$STANDS/$app/shell.qml"
+NAME=$name QT_QUICK_BACKEND=software exec qs -p "$STANDS/$app/shell.qml" >/dev/null 2>&1
+S
+cp "$here/w-recipes.qml" "$out/window.qml"; : >"$out/said"; : >"$out/pass"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s"\n' "$out/said" >"$out/stub/notify-send"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s"\n' "$out/pass" >"$out/stub/pass"
+chmod +x "$out"/stub/*
+export DESK_PATH=$out/stub STANDS=$out
+DESK_ENV="XMONAD_GHC=ghc STANDS=$out" "$desk" start 1600x1000 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+[ -n "${KEEP:-}" ] || trap '"$desk" stop' EXIT
+mkdir -p "$dir/home/Downloads" "$dir/home/Documents" "$dir/home/.password-store/mail"; : >"$dir/home/.password-store/mail/home.gpg"
+
+# A copy of the config, with every recipe switched on by its own two lines.
+conf=$dir/home/.config/xmonad bin=$dir/home/.cache/xmonad/xmonad-$(uname -m)-linux; mkdir -p "${bin%/*}"
+rm "$conf" && cp -r "$x" "$conf" && rm -rf "$conf/xmonad" "$conf/xmonad-contrib"
+python3 - "$conf" <<'PY' || { no "the two lines of a recipe do not fit the config"; exit 1; }
+import glob, os, re, sys
+conf = sys.argv[1]
+main, layouts = f"{conf}/xmonad.hs", f"{conf}/lib/Custom/MyLayouts.hs"
+m, l = open(main).read(), open(layouts).read()
+choice = re.search(r"^choice = .*$", l, re.M).group()
+def put(text, line, before): # an import, before the first one
+    return re.sub(before, line + "\n" + before, text, count=1)
+own, parts = [], []
+for f in sorted(glob.glob(f"{conf}/recipes/*.hs")):
+    n, s = os.path.basename(f)[:-3], open(f).read()
+    head = s[:s.index("\nmodule ")]
+    if n == "Look": continue
+    lines = re.findall(r"^-- > (.*)$", head, re.M)
+    assert len(lines) == 2 and lines[0].startswith(f"import {n} ("), (n, lines)
+    assert re.search(r"^-- Keys: ", head, re.M), (n, "does not name its keys")
+    if "In xmonad.hs" in head:
+        m = put(m, lines[0], "import XMonad\n"); parts.append(lines[1])
+    else:
+        l = put(l, lines[0], "import XMonad hiding")
+        if lines[1].startswith("choice = "):
+            mine = re.fullmatch(r"import \w+ \((.*)\)", lines[0]).group(1)
+            assert lines[1] == choice.replace("tiles Tall |||", f"tiles Tall ||| {mine} |||"), (n, "is not the row of layouts with one more in it", lines[1], choice)
+            own.append(mine)
+        else:
+            assert l.count("lone choice\n") == 1; l = l.replace("lone choice\n", lines[1] + "\n")
+# Two that are nobody's recipe, for the picker: one whose name is no word, and one that shows no window.
+own += [r'renamed [Replace "A <b>very</b> long name, \"quoted\" `touch named` and é at its end: Odd"] (tiles Grid)', "Bare"]
+l = put(l, "import Bare (Bare (..))", "import XMonad hiding")
+open(f"{conf}/lib/Bare.hs", "w").write("""{-# LANGUAGE FlexibleInstances, MultiParamTypeClasses #-}
+module Bare (Bare (..)) where
+import XMonad
+data Bare a = Bare deriving (Show, Read)
+instance LayoutClass Bare Window where pureLayout _ _ _ = []
+""")
+l = l.replace(choice, choice.replace("tiles Tall |||", "tiles Tall ||| " + " ||| ".join(own) + " |||"))
+# At the end, before the island and the bar.
+assert m.count("    islandPart,\n") == 1; m = m.replace("    islandPart,\n", "".join(f"    {p}\n" for p in parts) + "    islandPart,\n")
+open(main, "w").write(m); open(layouts, "w").write(l)
+# Nobody waits 25 minutes here.
+c = f"{conf}/recipes/Countdown.hs"; s = open(c).read(); assert "minutes = 25" in s; open(c, "w").write(s.replace("minutes = 25", "minutes = 1 / 20"))
+PY
+xm() { "$desk" run env XDG_STATE_HOME="$dir/home/.local/state" XDG_DATA_HOME="$dir/home/.local/share" STANDS="$out" XMONAD_GHC=ghc XMONAD_XMESSAGE="$conf/say-wrong" "$dir/xmonad-$(uname -m)-linux" "$@"; }
+# This also runs xmonad --check, which finds a key that is there twice.
+xm --recompile >"$out/recompile.log" 2>&1 && ok "with all of them switched on by their two lines the config is built, and no key is there twice" \
+  || { no "the config with all recipes is not built: $(tail -20 "$out/recompile.log" "$dir/home/.local/share/xmonad/xmonad.errors")"; exit 1; }
+# The desktop's xmonad is the one it started with. From here on it is the one just built, as in a real session.
+ln -sf "$bin" "$dir/xmonad-$(uname -m)-linux"
+again() {
+  local back; back=$(grep -c "note: restored" "$dir/xmonad.log"); xm --restart
+  for _ in $(seq 100); do [ "$(grep -c "note: restored" "$dir/xmonad.log")" -gt "$back" ] && break; sleep 0.1; done; sleep 1
+}
+again
+
+# is WHAT EXPRESSION: true within six seconds. at(name) is the workspace of a window, win(name) the window, here the
+# workspace in view, layout its layout.
+ask() {
+  python3 - "$told" "$1" <<'PY'
+import json, re, sys
+d = json.load(open(sys.argv[1]))
+def called(v): return re.split(r"[*:]", v["title"])[0]
+spaces = {w["name"]: w for w in d["ws"]}
+every = [(w["name"], v) for w in d["ws"] for v in w["wins"]] + [("pads", v) for v in d["pads"]]
+def at(n): return sorted(w for w, v in every if called(v) == n)
+def win(n): return next(v for _, v in every if called(v) == n)
+cur = d["ws"][d["screens"][0]["ws"]]; here, layout = cur["name"], cur["layout"]
+focus = next((called(v) for v in cur["wins"] if v.get("focus")), "")
+order = [called(v) for v in cur["wins"]]
+print(eval(sys.argv[2]))
+PY
+}
+is() { local a; for _ in $(seq 30); do a=$(ask "$2" 2>&1); [ "$a" != True ] || { ok "$1"; return; }; sleep 0.2; done
+  no "$1: $(ask "(here, layout, focus, [(w, v['title'], [v.get(k) for k in 'xywh'], v.get('float')) for w, v in every])" 2>&1) ($2: $(tail -1 <<<"$a"))"; }
+has() { local n; for _ in $(seq 40); do grep -qE "$3" "$2" 2>/dev/null && { ok "$1"; return; }; sleep 0.2; done; no "$1: $(cat "$2" 2>&1)"; }
+# press "M-M1-S-x": as xmonad.hs writes it
+press() {
+  local k=$1 down=() up=()
+  while :; do case $k in M-?*) down+=(-M logo); up=(-m logo "${up[@]}"); k=${k#M-} ;; M1-?*) down+=(-M alt); up=(-m alt "${up[@]}"); k=${k#M1-} ;;
+    C-?*) down+=(-M ctrl); up=(-m ctrl "${up[@]}"); k=${k#C-} ;; S-?*) down+=(-M shift); up=(-m shift "${up[@]}"); k=${k#S-} ;; *) break ;; esac; done
+  "$desk" key "${down[@]}" -k "$k" "${up[@]}"; sleep 0.35
+}
+# What is written goes into a prompt that has just opened. The first key of a new keyboard can be lost, so that one is Shift.
+write() { sleep 0.6; "$desk" shot "$out/$now.png"; "$desk" key -k Shift_L -s 120 "$@"; sleep 0.4; }
+window() { NAME=$1 COLOUR=$2 QT_QUICK_BACKEND=software "$desk" run setsid qs -p "$out/window.qml" >/dev/null 2>&1 & for _ in $(seq 50); do [ "$(ask "at('$1') != []")" != True ] || return 0; sleep 0.1; done; }
+layout() { xm --send _ISLAND_LAYOUT go "$1"; }
+look() { # focus a window by its name, from the workspace it is on
+  local w; w=$(ask "win('$1')['id']"); xm --send _NET_ACTIVE_WINDOW "$w" 2>/dev/null; sleep 0.2
+  for _ in 1 2 3 4 5 6 7 8; do [ "$(ask "focus == '$1'")" != True ] || return 0; press M-j; done; no "cannot focus $1"; }
+# still NAME: waits until the window is in one place
+still() { local was='' now; for _ in $(seq 30); do now=$(ask "[win('$1')[k] for k in 'xywh']"); [ "$now" != "$was" ] || return 0; was=$now; sleep 0.25; done; no "$1 does not come to rest"; }
+# floats NAME, tile NAME: brings a window here into that state, whatever it was before, and waits until it is there. The key
+# only turns the state round, so it is pressed again only if nothing at all has come of it for three seconds.
+state() {
+  local i; for i in 1 2 3; do
+    [ "$(ask "bool(win('$2').get('float'))")" != "$1" ] || { still "$2"; return; }
+    look "$2"; press M-S-t; for _ in $(seq 15); do [ "$(ask "bool(win('$2').get('float'))")" != "$1" ] || break; sleep 0.2; done
+  done; no "$2 does not change: float should be $1"; }
+floats() { state True "$1"; }
+tile() { state False "$1"; }
+# Nothing floats over the tiles here.
+flat() { local w; while IFS= read -r w; do [ -z "$w" ] || tile "$w"; done < <(ask "'\n'.join(called(v) for v in cur['wins'] if v.get('float') and not v.get('min'))"); }
+
+for w in "apple #f38ba8" "berry #89b4fa" "cherry #fab387" "date #a6e3a1"; do window $w; done
+
+Grid() { press M-M1-g; write -s 200 cher -s 300 -k Return; is "Grid goes to the window whose letters were typed" "focus == 'cherry'"
+  press M-2; press M-M1-S-g; write -s 200 app -s 300 -k Return; is "and brings one here" "at('apple') == ['two'] and here == 'two'"; press M-S-1; press M-1; }
+Tags() { look cherry; press M-M1-y; press M-2; press M-M1-u; is "Tags goes to the marked window on another workspace" "here == 'one' and focus == 'cherry'"
+  press M-3; press M-M1-S-u; is "and brings it here" "here == 'three' and at('cherry') == ['three']"; press M-M1-y; press M-S-1; press M-1
+  press M-2; press M-M1-u; is "unmarked, it is left alone" "here == 'two'"; press M-1; }
+Copies() { look cherry; press M-M1-2; is "Copies puts the window on a second workspace" "at('cherry') == ['one', 'two']"
+  press M-M1-c; is "and on all of them" "len([w for w in at('cherry') if w in ('one', 'two', 'three', 'four', 'five')]) == 5"
+  "$desk" shot "$out/Copies.png"; press M-M1-S-c; is "and leaves only the one here" "at('cherry') == ['one']"; }
+Pockets() { look berry; press M-M1-S-6; press M-M1-6; is "Pockets hides the window" "at('berry') in (['pads'], [])"; press M-2; press M-M1-6
+  is "and shows it on whichever workspace this is" "at('berry') == ['two']"
+  press M-M1-6; is "a window is in the pocket" "at('berry') == ['pads']"; again; press M-M1-S-g; write -s 200 berr -s 300 -k Return; is "and Grid fetches it after a restart" "at('berry') == ['two']"
+  press M-S-1; press M-1; is "and it goes back" "here == 'one' and at('berry') == ['one']"; tile berry; }
+Drawer() { press M-M1-i; is "Drawer shows the first" "at('drawer.log') == ['one'] and win('drawer.log').get('float')"; press M-M1-S-i
+  is "the second puts the first away" "at('drawer.python') == ['one'] and win('drawer.log').get('min')"; "$desk" shot "$out/Drawer.png"
+  press M-M1-S-i; is "and its key puts it away too" "win('drawer.python').get('min')"
+  press M-M1-i; is "the first comes back" "focus == 'drawer.log'"; press M-M1-v; is "and M-M1-v puts away whichever is there" "win('drawer.log').get('min')"; }
+Topics() { press M-M1-t; "$desk" keyed choose; write down -s 300 -k Return; is "Topics opens an empty topic with its program in its folder" "here == 'downloads' and at('term-Downloads') == ['downloads']"
+  press M-M1-t; "$desk" keyed choose; write config -s 300 -k Return; is "and another" "here == 'config' and at('term-xmonad') == ['config'] * 2"
+  press M-1; press M-M1-S-t; is "and goes back to the last one" "here == 'config'"; press M-M1-S-t; is "and to the one before" "here == 'downloads'"; press M-1; }
+Projects() { press M-M1-w; write write -s 200 -k Return; is "Projects goes to a project and starts its program in its folder" "here == 'write' and at('term-Documents') == ['write']"
+  press M-1; look date; press M-M1-S-w; write write -s 200 -k Return; is "and takes a window there" "at('date') == ['write']"
+  press M-1; press M-M1-w; write write -s 200 -k Return; look date; press M-S-1; press M-1; is "and back again" "here == 'one' and at('date') == ['one']"; }
+Tree() { press M-M1-a; write -k Down -s 100 -k Down -s 100 -k Right -s 100 -k Down -s 100 -k Down -s 300; "$desk" shot "$out/Tree-open.png"; "$desk" key -k Return; is "Tree does what the line in a branch says" "layout == 'Tabs'"
+  press M-M1-a; write -k Escape; layout Tall; is "and Escape leaves everything as it was" "layout == 'Tall'"; }
+Passwords() { press M-M1-p; write mho -s 300 -k Return; has "Passwords asks pass for the one that matches" "$out/pass" '^--clip mail/home$'; }
+Names() { press M-M1-n; write mail -s 200 -k Return; is "Names puts a name beside the workspace's own" "here == 'one' and spaces['one'].get('label') == 'mail'"
+  press M-2; press M-1; sleep 0.3; "$desk" shot "$out/Names-shown.png"; press M-M1-n; write -k BackSpace -k BackSpace -k BackSpace -k BackSpace -k Return; is "an empty one takes it away" "not spaces['one'].get('label')"; }
+Nudge() { floats date; look date; set -- $(ask "'%d %d %d %d' % tuple(win('date')[k] for k in 'xywh')"); press M-M1-d; sleep 0.2; "$desk" shot "$out/Nudge.png"
+  "$desk" key -s 200 -k l -s 100 -k l -s 100 -k j -s 100 -M shift -k l -m shift; is "Nudge moves and resizes with letters alone" "[win('date')[k] for k in 'xywh'] == [$1 + 80, $2 + 40, $3 + 40, $4]"
+  "$desk" key -s 200 -k c; is "c centres the window" "abs(2 * win('date')['x'] + win('date')['w'] - 1600) <= 4 and abs(2 * win('date')['y'] + win('date')['h'] - 1000) <= 4"
+  "$desk" key -s 200 -k Escape -s 200 -k l; is "and after Escape the letters go to the window again" "win('date')['title'].endswith(':l')"; tile date; }
+Snap() { floats date; look date; local w; w=$(ask "win('date')['w']")
+  for _ in 1 2 3 4 5 6 7 8; do press M-M1-h; done; is "Snap moves the window until the edge of the screen" "win('date')['x'] <= 4 and win('date')['w'] == $w"
+  press M-M1-S-l; is "and lets one side grow to the next edge" "win('date')['x'] <= 4 and win('date')['w'] > $w"; "$desk" shot "$out/Snap.png"; tile date; }
+Morning() { press M-M1-s; is "Morning opens each program on its workspace, and you stay here" "here == 'one' and at('morning.files') == ['two'] and at('morning.monitor') == ['three']"; }
+Jot() { press M-M1-o; write "Call the bank +s today" -s 200 -k Return; has "Jot writes a task with its date" "$dir/home/notes.org" "TODO Call the bank"; grep -q "SCHEDULED: <$(date +%Y-%m-%d)" "$dir/home/notes.org" || no "the task has no date: $(cat "$dir/home/notes.org")"; }
+FloatNext() { press M-M1-z; sleep 0.3; "$desk" shot "$out/FloatNext.png"; window elder "#cba6f7"; is "FloatNext: the next window floats" "win('elder').get('float')"; window fig "#94e2d5"; is "and the one after it is a tile" "not win('fig').get('float')"; }
+Snippets() { look apple; press M-M1-e; sleep 0.8; "$desk" shot "$out/Snippets.png"; "$desk" key -k m; is "Snippets types the text into the window" "'me@example.org' in win('apple')['title']"
+  press M-M1-e; "$desk" key -s 200 -k d; is "and the date" "'$(date +%Y-%m-%d)' in win('apple')['title']"; }
+Pointer() { layout Tall; flat; look apple; printf 'm 1590 990 1600 1000\ns 200\n' >"$dir/kin"; sleep 0.5; look berry; is "Pointer goes into the window that gets the focus" "'*' in win('berry')['title']"; look apple; is "and on to the next" "'*' in win('apple')['title'] and '*' not in win('berry')['title']"
+  set -- $(ask "'%d %d' % next((v['x'] + v['w'] // 2, v['y'] + v['h'] // 2) for v in cur['wins'] if called(v) != 'apple' and not v.get('min'))")
+  printf "m $(($1 - 4)) $2 1600 1000\ns 50\nm $1 $2 1600 1000\n" >"$dir/kin"; is "and the mouse can leave the window in use" "focus == 'apple' and [called(v) for v in cur['wins'] if '*' in v['title']][:1] not in ([], ['apple'])"; }
+Patterns() { "$desk" run ghostty --class=steam_app_620 >/dev/null 2>&1 & window "Mail Settings" "#f9e2af"
+  is "Patterns sends a window to its workspace by the beginning of its app id" "at('steam_app_620') == ['four'] and here == 'one'"
+  is "and lets one float in the middle by the end of its title" "(lambda v: v.get('float') and abs(2 * v['x'] + v['w'] - 1600) <= 4)(win('Mail Settings'))"; }
+Countdown() { : >"$out/said"; press M-M1-f; press M-M1-f; has "Countdown stops at the second press" "$out/said" "Stopped"; press M-M1-f; has "and says when the time is up" "$out/said" "Time is up"; sleep 3; [ "$(grep -c "Time is up" "$out/said")" = 1 ] || no "it said that more than once: $(cat "$out/said")"; }
+Lens() { local t was; layout Tall; t=$(ask "[called(v) for v in cur['wins'] if not v.get('float') and not v.get('min')][1]"); look "$t"; sleep 0.4; was=$(ask "win('$t')['w'] * win('$t')['h']"); layout Lens
+  is "Lens makes the window in use larger than its tile" "layout == 'Lens' and win('$t')['w'] * win('$t')['h'] > 1.3 * $was"; sleep 0.5; "$desk" shot "$out/Lens.png"; }
+Spiral() { layout Spiral; is "Spiral gives each window less than the one before" "layout == 'Spiral' and (lambda s: all(a >= b * 0.98 for a, b in zip(s, s[1:])) and s[0] > 2 * s[-1])([v['w'] * v['h'] for v in cur['wins'] if not v.get('float') and not v.get('min')])"; sleep 0.5; "$desk" shot "$out/Spiral.png"; }
+Folded() { layout Folded; is "Folded gives the main window three fifths, and the others the same column" "layout == 'Folded' and (lambda t: abs(t[0]['w'] / (t[0]['w'] + t[1]['w']) - 0.6) < 0.03 and len({v['x'] for v in t[1:]}) == 1)([v for v in cur['wins'] if not v.get('float') and not v.get('min')])"; sleep 0.5; "$desk" shot "$out/Folded.png"; }
+Beside() { "$desk" run ghostty --class=utakata >/dev/null 2>&1 & is "Beside has its program" "at('utakata') == ['one']"; layout Beside; tile utakata; look utakata
+  is "Beside keeps its program in a column at the left" "layout == 'Beside' and win('utakata')['x'] == min(v['x'] for v in cur['wins'] if not v.get('float') and not v.get('min')) and win('utakata')['w'] < 420 and win('utakata')['h'] > 800"; "$desk" shot "$out/Beside.png"; layout Tall; }
+PerPlace() { layout Tall; press M-2; is "PerPlace begins with tabs on the second workspace" "layout == 'Tabs'"; window guava "#fab387"; sleep 0.5; xm --send _ISLAND_LAYOUT ask; sleep 0.5
+  is "the picker is told of the layouts there, and tabs share one place" "(lambda l: [v['name'] for v in l] == ['Tabs', 'Pair', 'Max'] and len(l[0]['tiles']) > 1 and len({tuple(v[1:]) for v in l[0]['tiles']}) == 1)(json.load(open('$dir/run/xmonad/_LAYOUTS'))['layouts'])"
+  press M-space; is "M-Space goes to the two halves there" "layout == 'Pair'"; press M-space; is "and back" "layout == 'Tabs'"
+  press M-3; is "and the third has a grid" "layout == 'Grid'"; press M-1; is "the first has all the others" "layout == 'Tall'"; }
+
+for n in $names; do
+  [ $n != Look ] || continue
+  [ "$(type -t $n)" = function ] || { no "nothing here tries the recipe $n"; continue; }
+  [ -z "${ONLY:-}" ] || [[ " $ONLY " = *" $n "* ]] || continue
+  now=$n; $n
+done
+# The picker (M-M1-Space) with all these layouts in it: ours first, then the added ones, in the order of the config.
+opens() { press M-M1-space; "$desk" keyed layouts || no "the picker does not open"; }
+gone() { for _ in $(seq 60); do [ -n "$("$desk" run qs ipc -c island call island panel 2>/dev/null)" ] || return 0; sleep 0.1; done; no "the picker does not go"; }
+places="[(called(v), v['x'], v['y'], v['w'], v['h']) for v in cur['wins']]"
+Picker() {
+  local was; press M-1; layout Tall; flat; sleep 0.6; was=$(ask "$places")
+  opens; press 9; is "9 in the picker is the first layout somebody added" "layout == 'Beside'"
+  press Right; is "the next is there too, and the windows stand as in it" "layout == 'Folded' and (lambda t: abs(t[0]['w'] / (t[0]['w'] + t[1]['w']) - 0.6) < 0.03)([v for v in cur['wins'] if not v.get('min')])"
+  sleep 0.8; "$desk" shot "$out/Picker.png"
+  press Up; is "up is the one above" "layout == 'Pair'"
+  press Escape; is "Escape goes back" "layout == 'Tall' and $places == $was"; gone
+  opens; press 9; press l; press l; press l; is "l goes on to Spiral" "layout == 'Spiral'"; press Return; gone; is "Enter keeps it" "layout == 'Spiral'"
+  opens; press 1; is "from there 1 is Tall" "layout == 'Tall'"; press Escape; is "and Escape goes back to the added one" "layout == 'Spiral'"; gone
+  layout Tall; opens; press h; is "back over the start is the last, which shows no window" "layout == 'Bare'"
+  press h; is "a name of many words is reached as well" "layout == 'Odd'"; sleep 0.6; "$desk" shot "$out/Picker-odd.png"
+  press Escape; is "and left again" "layout == 'Tall'"; gone
+  find "$dir/home" -name named | grep -q . && no "a layout's name was run as a command" || ok "a name is never a command"
+  press M-2; opens; press 3; is "where a workspace has layouts of its own, the picker has those and Maximised" "here == 'two' and layout == 'Max'"
+  press Escape; is "and goes back there" "layout == 'Tabs'"; gone; press M-1
+  ! grep "Layouts.qml" "$dir/island.log" && ok "the picker complains of nothing" || no "the picker complains"
+}
+[ -n "${ONLY:-}" ] && [[ " $ONLY " != *" Picker "* ]] || { now=Picker; Picker; }
+! grep -E "failed|rror" "$dir/home/.local/state/xw/xmonad.log" 2>/dev/null && ok "no part failed on the way" || no "a part failed: $(cat "$dir/home/.local/state/xw/xmonad.log")"
+exit $((bad > 0))

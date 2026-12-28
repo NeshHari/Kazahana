@@ -1,0 +1,20 @@
+# To see that the rig works, and what the notes look like, by night and by day.
+0 key super+enter
+2.5 key super+enter
+5 key super+ctrl+n
+8 end
+film
+bars 7 112
+0 at 50% 60%
+0.05 sound song:15.0
+0.5 key super+shift+w | Wallpapers
+2.2 key esc
+2.8 hold super
+2.95 press left | Carry a window
+3 move 60% 40% 0.7
+3.9 let left
+4 let super
+4.4 key super+ctrl+t | Day breaks
+6 key super+p | Open anything
+6.6 type 5 km in miles
+8.5 end

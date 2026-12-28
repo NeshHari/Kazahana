@@ -1,0 +1,345 @@
+# The whole film: somebody shows their desktop, everything on it, in one take. Its beats are those of "Slow Honey", 112 a
+# minute, from the song's bar 7 on (15.0 s): 8 the beat comes in, 15 quiet, 16 all of it, 32 rests, 40 rises, 43 quiet, 44 all
+# of it again, 64 it thins out, 72 it is over. What is great falls on a bar; the rest goes as a hand goes.
+# A bubble is seen 0.1 s after its key, day and night 0.2, a drop 0.32: it has to fall first.
+0 run watari wallpaper "$HOME/wallpapers/ukiyo/susuki.png"
+0.4 run watari clipboard follow
+0.5 run wl-paste --no-newline --type text --watch watari remember
+0.6 run wl-paste --no-newline --type image --watch watari remember
+1 run watari rates
+# the bubbles, Utakata and the weather once before, so that what they need is there
+5 key super+shift+w
+8 key esc
+9.5 key super+ctrl+n
+12 key super+ctrl+n
+13.5 key super+u
+17 key esc
+# oil under the cursor while something is typed
+18.5 key super+ctrl+shift+t
+# niri once before, too, with three windows of its own: it goes on running, out of sight
+22 key super+`
+28 key super+enter
+31 type nvim +9 water.mjs
+33 key enter
+34 key super+enter
+37 type btop
+38 key enter
+39 key super+enter
+42 type yazi ~/kazahana/pictures
+44.5 key enter
+46 key super+h
+46.6 key super+h
+48 key super+`
+51 at 58% 62%
+52 end
+film
+bars 7 112
+0.05 sound song:15.0
+0.05 mark first
+
+# --- 7 to 9: at once into the bubbles. The dragon on the lift, the surf a bar later, and it stays
+7:1+0.08 key super+shift+w | Wallpapers
+7:2.8 key left | Next
+7:3.6 key home | First
+7:4.6 mark dragon
+8:1-0.1 key space | Try it on
+8:2.6 mark garyu
+8:3 key right | Next
+9:1-0.1 key enter | Keep it
+9:3 mark nagisa
+
+# --- 10 to 14: an ordinary evening. A terminal, an editor, the machine, a folder; and a line is written
+10:1 move 40% 48% 0.7
+10:2 key super+enter | Terminal
+10:3 type nvim +9 water.mjs
+11:1.6 key enter | quiet
+11:3 key super+enter | Terminal
+11:4 type btop
+12:1 key enter | quiet
+12:2.2 key super+enter | Terminal
+12:3.2 type yazi ~/kazahana/pictures | 0.045
+13:1.7 key enter | quiet
+13:2.4 mark three
+13:2.8 key down | Through a folder
+13:3.3 key down | Through a folder
+13:3.8 key down | Through a folder
+13:4.2 mark yazi
+13:4.5 key super+m | The main window
+14:1 key shift+o | quiet
+14:1.6 type slow as hony | 0.077
+14:3.8 key back | A slip
+14:4.1 type ey | 0.09
+14:4.65 key esc | quiet
+14:4.9 mark written
+
+# --- 15 to 17: three layouts in the quiet bar; then a window is a drop, is carried, and lands on the bar; and one is resized
+15:1 key super+space | Next layout
+15:2 mark bsp
+15:2.3 key super+space | Next layout
+15:3.2 mark tabs
+15:3.5 key super+shift+space | Back to the first
+15:3.4 move 74% 24% 0.6
+15:4.75 hold super
+16:1-0.09 press left | Carry a window
+16:1+0.05 move 66% 40% 0.35
+16:2 mark lifted
+16:2 move 60% 74% 0.6
+16:3.3 move 66% 52% 0.35
+16:4.1 throw 24% 40% 0.22
+16:4.6 let left
+16:4.7 let super
+17:1 mark lands
+17:1.6 move 50.2% 58% 0.6
+17:3 press left | Pull the gap
+17:3.1 move 60% 60% 0.6
+17:4.4 let left
+17:4.8 mark resized
+# what was copied before, from the terminal in front
+17:1.2 run printf 'https://github.com/xmonad/xmonad' | wl-copy --type text/plain
+17:3 run printf 'tea house by the lake, after eight' | wl-copy --type text/plain
+17:4.8 run printf 'honey: [0.34, 0]' | wl-copy --type text/plain
+
+# --- 18 to 23: the launcher finds a program, the program reckons with real rates, and one thing leads to the next
+18:1.4 key super+p | Open anything
+18:2.4 type utak
+18:3.6 mark program
+18:4 key enter | Open it
+19:1.4 mark utakata
+19:1.5 key ctrl+end | quiet
+19:2.2 type 38400 yen in eur =
+20:1 mark money
+20:2.2 key ctrl+shift+c | Copy the answer
+20:3.4 key super+p | Open anything
+20:4.4 key ctrl+v | Paste
+21:1 type  * 2
+21:1.9 mark sum
+21:2.4 key ctrl+a | quiet
+21:3 type 42 km in miles
+21:4.7 mark units
+22:1.2 key ctrl+a | quiet
+22:1.7 type 9 am in new york
+22:4.2 mark word
+22:4.7 key super+shift+p | Emoji
+23:1.6 type honey pot
+23:3 mark emoji
+23:3.2 key enter | Copy it
+23:3.9 key enter | quiet
+23:4.2 key ctrl+v | Paste
+24:1 mark pasted
+24:1.3 key super+ctrl+right | The right half
+24:2.2 mark half
+24:2.5 key super+ctrl+n | Put it away
+24:3 key super+/ | Today
+24:4 mark today
+24:4.4 key tab | Calendar
+25:1.2 mark calendar
+25:1.6 key tab | To-dos
+25:2.4 mark todos
+25:2.8 key tab | Clock
+25:3.6 mark clock
+25:4 key tab | Focus
+26:1 key space | Go on
+26:2 mark focus
+26:2.2 key space | Pause
+26:3 key super+u | Weather
+26:3.9 mark weather
+26:4.2 key right | Later
+26:4.8 key right | Later
+27:1.4 key right | Later
+27:1.8 mark weather2
+27:2 key super+i | Control centre
+27:3 mark control
+28:1-0.32 key c | Next accent
+28:1.4 mark splash1
+28:3-0.32 key c | Next accent
+28:3.4 mark splash2
+28:4.6 key super+ctrl+c | Connections
+29:1.8 mark links
+29:2.6 key super+shift+s | Sound of every program
+29:3.8 mark mixer
+30:1 key super+shift+i | System
+30:2.4 mark system
+30:3.2 key esc | Close
+30:3.8 key super+2 | Workspace 2
+31:1-0.32 key super+ctrl+a | Next accent
+31:1.4 mark splash3
+31:3 mark bare
+
+# --- 32 to 39: the song rests. Its player; then a message comes by itself; a picture is taken, drawn on and kept
+32:1 key super+shift+m | Music
+32:2.2 mark player
+32:2.4 move 48.1% 36% 0.6
+32:3.8 press left | Wind to the loud part
+32:4 move 55.7% 36% 0.5
+33:1 let left
+33:1 sound song:105.0
+33:2.4 mark seek
+34:1 mark seek2
+34:3 press left | And back again
+34:3.1 move 47.8% 36% 0.6
+35:1 let left
+35:1 sound song:68.571
+bars 32 112 from 35
+32:2 mark back
+32:2.4 key esc | Close
+32:3.4 run notify-send -a "Tea House" "Your table by the lake" "Is half past eight all right?" -A yes="Yes, please" -A later="Later"
+33:1 mark notice
+33:1.2 move 55% 14% 0.7
+33:2.8 press left | Answer it
+33:2.95 let left
+33:4 mark answered
+34:1 key super+1 | Workspace 1
+34:1.8 key super+ctrl+n | Utakata
+34:2.8 mark note
+34:3.4 key print | Take a picture
+34:4.4 move 23% 13% 0.5
+35:1.6 press left | Draw it out
+35:1.7 move 77% 60% 0.6
+35:3 let left
+35:3.8 key a | Arrow
+35:4.2 move 72% 54% 0.4
+36:1.2 press left | Arrow
+36:1.3 move 66% 41% 0.45
+36:2.4 let left
+36:3.4 mark arrow
+36:4 key h | Hide
+36:4.4 move 33.5% 25% 0.5
+37:1.6 press left | Hide
+37:1.7 move 47% 31% 0.5
+37:2.8 let left
+37:4 mark hidden
+38:1 key ctrl+s | Save it
+38:2 mark saved
+38:2.2 move 58.5% 17.7% 0.45
+38:3.4 press left | On the shelf
+38:3.55 let left
+39:1 mark shelf
+39:1.8 key esc | Close
+39:2.4 key super+n | Put the notice away
+39:3 key super+ctrl+n | Put it away
+39:3.6 key super+y | What was copied
+39:4.8 mark copied
+40:1.4 type tea
+40:2.4 mark copied2
+40:3 key esc | Close
+
+# --- 40 to 43: it rises. A file, the keys, the settings; and in the quiet bar one window alone
+40:3.6 key super+v | Find a file
+40:4.6 type nagisa
+41:1.8 mark files
+41:2.4 key esc | Close
+41:3 key super+shift+/ | Every key
+41:4.2 type layout
+42:1.2 mark keys
+42:1.6 key esc | Close
+42:2.2 key super+alt+, | Settings
+42:3.4 mark settings
+42:4.4 key esc | Close
+43:1 key super+ctrl+f | Deep focus
+43:2.6 mark deep
+43:3.8 key super+ctrl+f | Back
+
+# --- 44 to 45: all of the song again, and what it looks like
+43:4.6 key super+2 | Workspace 2
+44:1-0.05 key super+ctrl+r | Uneri, the song
+44:2 key super+shift+f | Fullscreen
+44:4 mark uneri
+45:1 key super+ctrl+a | Next accent
+45:3 mark uneri2
+46:2 mark uneri3
+46:3 key super+shift+f | Back
+46:4 key super+ctrl+r | Put it away
+
+# --- 47 to 51: day breaks over everything, and the bubbles once more over the light; then night
+47:1 key super+print | Record the screen
+47:2.4 mark record
+47:3 key enter | Begin
+47:3.8 key super+1 | Workspace 1
+48:1-0.2 key super+ctrl+t | Day breaks
+48:3 mark day
+48:4 key super+2 | Workspace 2
+49:1.6 mark yoake-day
+49:2.4 key super+shift+w | Wallpapers
+49:4 key left | Next
+50:1-0.1 key space | Try it on
+50:2 mark susuki-day
+50:2.2 key left | Next
+50:3-0.1 key space | Try it on
+50:4 mark nagisa-day
+50:4.2 key left | Next
+51:1-0.1 key enter | Keep it
+51:3 mark garyu-day
+52:1-0.2 key super+ctrl+t | Night falls
+52:3 mark yoake
+52:3.4 key super+print | Stop
+52:4.6 mark recorded
+
+# --- 53 to 59: the bar runs to the left and is used there
+53:1 key super+shift+b | The bar to the left
+53:3 mark left
+53:3.4 key super+n | Put the notice away
+54:1 key super+1 | Workspace 1
+54:2.6 key super+2 | Workspace 2
+54:4 key super+o | All workspaces
+55:1.4 mark overview
+55:1.6 move 24% 24% 0.6
+55:3 press left | Carry a window
+55:3.1 move 78% 22% 0.7
+55:4.6 let left
+56:1.4 mark moved
+56:2 key esc | Close
+56:3 key volup | Louder
+56:3.5 key volup | Louder
+56:4 mark volume
+56:4.4 key brightup | Brighter
+57:1 key brightup | Brighter
+57:1.6 mark light
+57:2.4 key super+esc | Ways to leave
+57:4 mark power
+58:1 key esc | Not now
+58:2 key super+shift+d | To-dos
+58:3.4 key a | A new one
+58:4.2 type Water the garden tomorrow | 0.055
+59:3.4 key enter | Write it down
+60:1 mark todo
+60:1.8 key esc | Close
+60:2.6 key super+shift+b | The bar to the top
+
+# --- 61 to 64: niri, the real one, over this desktop: its endless strip, and all of it from afar
+61:1 key super+d | Desktops
+61:2.4 mark desks
+61:2.8 key right | niri
+61:3.8 key space | Show it live
+62:1.6 mark niri
+62:2.6 key super+l | Along the strip
+62:3.6 key super+l | Along the strip
+63:1.2 mark niri2
+63:2 key super+h | And back
+63:3 key super+h | And back
+63:4.4 mark niri3
+64:1 key super+shift+o | From afar
+64:3 mark niri4
+64:3.6 key super+shift+o | Back
+64:4.6 key super+` | Back to xmonad
+65:1.4 key super+4 | Workspace 4
+
+# --- 65 to 68: the lock and its bird (a play of it, door-demo.qml: it locks nothing)
+65:2 run TZ=${ZONE:-Asia/Tokyo} DOOR_DEMO=wait qs -p "$HOME/.config/quickshell/island/door-demo.qml"
+65:2 say The lock
+65:2.7 key h | quiet
+66:1 mark lock
+66:2 key t | quiet
+67:1 mark lock2
+67:2 key r | quiet
+68:1.6 mark lock3
+68:3 key esc | quiet
+
+# --- 68 to 72: the song thins out; the first picture again, a drop of gold, the name
+68:2 run watari wallpaper "$HOME/wallpapers/ukiyo/susuki.png"
+68:4 move 99.9% 99.9% 0.8
+69:1 run pkill -f player.py
+69:3 mark grass
+70:1-0.32 key super+ctrl+a | quiet
+70:1.2 mark card
+71:1 mark name
+72:4 end

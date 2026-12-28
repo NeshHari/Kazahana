@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# What is locked stays locked through a crossing, and nothing of the desktop from before the lock is shown again.
+#
+# The screens can be locked at any moment of a crossing: while its picture is taken, while Watari waits for the
+# user to come back from another console, while the old desktop ends, or on a next desktop that then crashes.
+# lock.sh is replaced by one that only writes down where it was called; the check itself says when they are locked.
+#   ONLY="console"   only the cases with one of these words in their name
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+crossing_ready
+# lock.sh as this check needs it: it notes the desktop and its windows, and is opened at once.
+rm "$h/scripts"; mkdir "$h/scripts"; ln -s "$repo"/scripts/scripts/* "$h/scripts/"; rm "$h/scripts/lock.sh"
+printf '#!/bin/sh\n[ -n "$NIRI_SOCKET" ] && echo niri >>"%s" || echo xmonad >>"%s"\nrm -f "%s/island/left-locked"; : >"%s/island/locked"\n' "$out/locks" "$out/locks" "$rt" "$rt" >"$h/scripts/lock.sh"; chmod +x "$h/scripts/lock.sh"
+# With this file it says there that it was called, and takes its time.
+slow=$out/slow; sed -i "2i [ ! -e '$slow' ] || { echo called >>'$slow'; sleep 2; }" "$h/scripts/lock.sh"
+fakes=$out/fakes; mkdir -p "$fakes" "$out/tty/tty0"; : >"$out/locks"
+printf '#!/bin/sh\n[ ! -x "%s/niri" ] || exec "%s/niri"\nexec niri\n' "$fakes" "$fakes" >"$out/niri"; chmod +x "$out/niri"; export WATARI_NIRI=$out/niri
+# The console in front is read from the kernel. For this session it is a file of the check's own.
+front() { echo "$1" >"$out/tty/tty0/active"; }
+front tty2; export XDG_VTNR=2
+watari() {
+  [ "$1" = run ] || { command watari "$@"; return; }
+  exec unshare -c --keep-caps -m sh -c 'mount --bind "$0" /sys/class/tty && exec watari "$@"' "$out/tty" "$@"
+}
+crossing_begin xmonad
+pane one 3a5a8a; pane two 8a3a5a
+way=$h/.local/state/watari/way locked=$rt/island/locked wrong=; mkdir -p "$rt/island"
+at() { # stage, command: runs it the moment Watari begins to wait for that stage
+  local stage=$1; shift
+  ( trap - ERR; for _ in $(seq 10000); do ! grep -q "^> $stage" "$way" 2>/dev/null || { "$@"; exit; }; sleep 0.002; done ) >/dev/null 2>&1 &
+}
+_ready() { watari status | grep -q '"ready":true' && [ ! -e "$way" ]; }
+begin() {
+  name=$1; [ -z "${ONLY:-}" ] || case $name in *"$ONLY"*) ;; *) return 1 ;; esac
+  rm -f "$h/.local/bin/grim" "$fakes/niri"; : >"$locked"; : >"$out/locks"
+  until_ 25 _ready || true; now=$(watari status | sed 's/.*"desktop":"\([a-z]*\)".*/\1/'); [ "$now" = xmonad ] || go_only xmonad; until_ 14 _both || true
+  until_ 20 _ready || true; lines=$(wc -l <"$log")
+}
+bad() { wrong="$wrong $name,"; echo "FAILED: $name: $1"; tail -n +"$((lines + 1))" "$log" | grep -a ^watari | tail -8 | sed 's/^/   /'; echo "   $(timeline)"; }
+to() { timeout 30 watari to "$@" >"$out/to" 2>&1; }
+_both() { [ "$(desk_says '" ".join(sorted(w["title"] for w in wins if w["title"] in ("one","two")))' 2>/dev/null)" = "one two" ]; }
+_on() { watari status 2>/dev/null | grep -q "\"desktop\":\"$1\".*\"ready\":true"; }
+stays() { # it never left xmonad, and its windows are there
+  sleep 1; _on xmonad || { bad "it is not on xmonad: $(watari status)"; return; }
+  ! tail -n +"$((lines + 1))" "$log" | grep -aq "^watari: niri is up" || { bad "it was on niri meanwhile"; return; }
+  until_ 14 _both || { bad "its windows are not there: $(windows | tr '\n' ',')"; return; }
+  : >"$locked"; until_ 10 _covered || { bad "the picture still lies over it"; return; }
+  ok "$name: xmonad stays, with its windows"
+}
+comes_locked() { # desktop: that one was locked first of all, and showed no picture of the last
+  until_ 25 _on "$1" || { bad "it is not on $1: $(watari status)"; return; }
+  now=$1; until_ 14 _both || { bad "the windows are not on $1: $(windows | tr '\n' ',')"; return; }
+  until_ 15 test ! -e "$way" || true
+  [ "$(cat "$out/locks")" = "$1" ] || { bad "lock.sh was called on \"$(tr '\n' ' ' <"$out/locks")\", not once on $1"; return; }
+  ! timeline | sed 's/.*\(gone\|did not start\)//' | grep -q "picture held\|island drawn" || { bad "the picture from before the lock was over it"; return; }
+  ok "$name: $1 is locked before its windows come, and shows no picture of the last one"
+}
+
+if begin "locked while the picture is taken, and the crossing is forced"; then
+  printf '#!/bin/sh\nsleep 0.4; PATH=%s exec grim "$@"\n' "${PATH#"$h/.local/bin:"}" >"$h/.local/bin/grim"; chmod +x "$h/.local/bin/grim"
+  _lock() { echo locked >"$locked"; }; at "its picture is taken" _lock
+  if to niri now; then bad "it crossed"; else grep -q "the screens are locked" "$out/to" || bad "it does not say why it stayed: $(cat "$out/to")"; stays; fi
+fi
+if begin "locked while the user is at another console"; then
+  at "the windows close" front tty3; to niri || true; sleep 1
+  watari status | grep -q '"desktop":"xmonad"' || bad "it did not wait for the console"
+  echo locked >"$locked"; front tty2; stays
+fi
+if begin "locked while the old desktop ends"; then
+  # It hangs as it is asked to end, so that there is time to lock it. It is gone within a few milliseconds
+  # otherwise, so its process is looked up before, and one program waits for the stage and stops it.
+  old=$(pgrep -f "^$_minato .*--window" | while read -r p; do grep -qzxF "XDG_RUNTIME_DIR=$rt" "/proc/$p/environ" 2>/dev/null && echo "$p"; done || true)
+  [ -n "$old" ] || bad "the old desktop's process was not found"
+  python3 - "$way" "$locked" $old >"$out/stopped" 2>&1 <<'PY' &
+import os, signal, sys, time
+way, locked, *old = sys.argv[1:]; end = time.time() + 25
+while time.time() < end:
+    try: begun = "\n> the old desktop ends" in "\n" + open(way).read()
+    except OSError: begun = False
+    if begun:
+        for p in old: os.kill(int(p), signal.SIGSTOP)
+        time.sleep(0.5); open(locked, "w").write("locked\n"); break
+    time.sleep(0.0005)
+PY
+  to niri || bad "it stayed: $(cat "$out/to")"; comes_locked niri
+fi
+if begin "the next desktop is locked and crashes before it is ready"; then
+  printf '#!/bin/sh\nsleep 0.3; echo locked >"%s"; echo gone >&2; exit 3\n' "$locked" >"$fakes/niri"; chmod +x "$fakes/niri"
+  to niri || bad "it stayed: $(cat "$out/to")"; until_ 20 _said_more "^watari: back to xmonad" 0 || true; comes_locked xmonad
+fi
+if begin "the desktop crashes locked, and Watari too while it locks the next one"; then
+  _called() { [ "$(wc -l <"$slow")" -ge "$1" ]; }
+  : >"$slow"; echo locked >"$locked"; pid=$(watari status | sed 's/.*"pid":\([0-9]*\).*/\1/')
+  kill -KILL $(pgrep -P "$pid") "$pid"; until_ 20 _called 1 || bad "the desktop after the crash is not locked"
+  # The file is empty by now, as after a real lock.sh whose desktop has gone.
+  : >"$locked"; kill -KILL "$(pgrep -P "$session" -f '^watari run')"
+  if until_ 25 _called 2; then ok "$name: the one after that is locked as well"; else bad "it is open: $(watari status)"; fi
+  rm "$slow"
+fi
+[ -z "$wrong" ] || { echo "FAILED:$wrong"; exit 1; }

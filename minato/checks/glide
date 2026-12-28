@@ -1,0 +1,63 @@
+# Translucent windows in slow motion, by screenshots: switching tabs, the bar of the tabs, a window that
+# gets smaller, and one that has the screen to itself.
+. "$MINATO_HERE/checks/common"
+export MINATO_SPEED=0.12
+"$try" start 1280x720
+cat >"$TRY_DIR/white.qml" <<'Q'
+import Quickshell
+import Quickshell.Wayland
+ShellRoot { PanelWindow { WlrLayershell.layer: WlrLayer.Background; exclusionMode: ExclusionMode.Ignore; anchors { top: true; bottom: true; left: true; right: true } color: "#ffffff" } }
+Q
+"$try" run qs -p "$TRY_DIR/white.qml" --no-color >"$TRY_DIR/white.log" 2>&1 </dev/null & until_ seen_at 640,700 ffffff
+# the window is seven eighths a6e3a1 and one eighth what is behind it
+there() { ask windows | grep -c '^window ' || true; }; more() { [ "$(there)" -gt "$1" ]; }
+glass() { "$try" run python3 "$MINATO_HERE/checks/patch.py" "$1" e091c78d 0 com.mitchellh.ghostty </dev/null >"$TRY_DIR/$1.log" & }
+heard() { [ "$(grep -c heard "$TRY_DIR/second.log")" = "$1" ]; }
+# quiet: every window is where it belongs. The last pixels take long at this speed.
+quiet() { ask windows | grep 'hidden false' | sed 's/drawn.*Physical>/|/; s/[.]0\b//g; s/[^0-9.|]*\([0-9.]*\)[^0-9.|]*/\1 /g' | awk -F'|' '{ split($1, a, " "); split($2, b, " "); for (n = 1; n <= 4; n++) if (a[n + 1] != b[n]) exit 1 }'; }
+none() { ask stats >/dev/null; sleep 0.5; ask stats | grep -q '^stats: frames 0 '; } # windows that were closing are gone too
+settled() { rest; until_ quiet; until_ none; }
+tabs() { o key logo+space; settled; o key logo+space; } # from two tiles to tabs; run again, back to two tiles
+film() { local n; for n in $(seq 20); do o shot "$TRY_DIR/$1-$n.png"; sleep 0.13; done; settled; }
+# slowly NAME ORDER...: gives the order and takes twenty screenshots while it happens
+slowly() { local name=$1; shift; o "$@"; film "$name"; }
+seen() { local n; for n in $(seq 20); do magick "$TRY_DIR/$1-$n.png" -format "%[hex:p{$2}]\n" info: | cut -c1-6 | tr A-Z a-z; done; }
+# shades: how many colours a pixel had. off NAME X,Y COLOUR: how far the furthest was from COLOUR, of 255
+shades() { seen "$@" | sort -u | wc -l; }
+off() { seen "$1" "$2" | python3 -c 'import sys; a = bytes.fromhex(sys.argv[1]); print(max(abs(x - y) for l in sys.stdin for x, y in zip(a, bytes.fromhex(l.strip()))))' "$3"; }
+# between: in how many the bar was partly there, a grey as blue as the bar's. No shadow is that dark.
+between() { seen "$@" | python3 -c 'import sys; v = [bytes.fromhex(l.strip()) for l in sys.stdin]; print(sum(0x16 < r < 0xd8 and abs(r - g) < 3 and 0 <= b - r < 12 for r, g, b in v))'; }
+some() { [ "$1" -ge "$2" ] && echo yes || echo "only $1"; }
+glass first; until_ more 0; glass second; second=$!; until_ more 1; settled
+
+tabs; settled; look; cp "$TRY_DIR/now.png" "$TRY_DIR/tabs.png"; was=$(at 640,400)
+slowly tab key logo+j; far=$(off tab 640,400 "$was")
+is "a tab comes over the other, and the wall is never seen between them (off by $far)" "$([ "$far" -le 4 ] && echo yes)" yes
+slowly tabback key logo+j; far=$(off tabback 640,400 "$was"); is "nor on the way back (off by $far)" "$([ "$far" -le 4 ] && echo yes)" yes
+bar=$(ask windows | grep 'hidden false' | head -1 | sed 's/.*Logical> { x: \([0-9]*\), y: \([0-9]*\),.*/\1 \2/' | awk '{ print $1 + 60 "," $2 - 12 }')
+look; is "the tabs have a bar" "$(at "$bar")" 11111b
+slowly bar key logo+space; is "which fades away" "$(some "$(between bar "$bar")" 3)" yes
+o key logo+space; settled; slowly barback key logo+space; is "and fades in again" "$(some "$(between barback "$bar")" 3)" yes
+o key logo+space; settled
+
+# From the whole screen to half of it: there is content right up to the edge.
+o key logo+f; settled; slowly small key logo+f
+is "a window of glass that gets smaller is full up to its edge" "$(for n in $(seq 20); do magick "$TRY_DIR/small-$n.png" -crop 1280x1+0+400 +repage txt:-; done | python3 "$MINATO_HERE/checks/edge.py")" "20 pictures, none with a stripe"
+
+# M-S-f makes a tile as large as the screen, and only one whose program asked for it has the
+# screen to itself.
+kill -USR1 "$second"; until_ heard 1; slowly full key logo+shift+f; look
+is "with the screen to itself nothing is behind it" "$(at 640,400) $(at 1,1) $(at 1278,718)" "91c78d 91c78d 91c78d"
+is "and that comes bit by bit" "$(some "$(shades full 900,400)" 5)" yes
+slowly back key logo+shift+f; kill -USR2 "$second"; until_ heard 2; settled; look; is "and goes as it came" "$(some "$(shades back 900,400)" 5) $(at 900,400)" "yes $was"
+
+# A floating window closes over a tile: its border and its shadow are there in part for a while.
+settled; o key logo+shift+t; settled
+read -r x y w h < <(ask windows | grep 'focused true' | sed 's/ drawn.*//' | cut -d' ' -f3- | grep -oE -- '-?[0-9]+' | xargs)
+slowly close key logo+c
+# The windows are green, also in a shadow: only the border is blue. For each screenshot: the bluest
+# pixel along the left edge, blue in percent of green. A whole border is over 120.
+blue() { local n; for n in $(seq 20); do magick "$TRY_DIR/close-$n.png" -crop "80x1+$((x - 4))+$((y + h / 2))" +repage -depth 8 rgb:- | python3 -c 'import sys; p = sys.stdin.buffer.read(); print(max(100 * p[i + 2] // max(1, p[i + 1]) for i in range(0, len(p), 3)))'; done; }
+is "a window that closes takes its border along bit by bit" "$(some "$(blue | awk '$1 > 78 && $1 < 120' | wc -l)" 4)" yes
+is "and its shadow" "$(some "$(shades close $((x + w / 2)),$((y + h + 8)))" 5)" yes
+clean

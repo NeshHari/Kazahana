@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# shell.sh with a stand-in for Quickshell, so no screen is needed: an island that
+# keeps crashing at its start brings up the plain bar, "Try again" cuts the
+# wait short, and the plain bar goes once the island stays up.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+t=$(mktemp -d)
+mkdir -p "$t/bin" "$t/home/.config/quickshell/fallback" "$t/xdg"; chmod 700 "$t/xdg"
+: >"$t/home/.config/quickshell/fallback/shell.qml"
+cat >"$t/bin/qs" <<'QS'
+#!/usr/bin/env bash
+if [ "$1" = -p ]; then echo $$ >"$STUB/plain"; exec sleep 600; fi
+echo x >>"$STUB/starts"
+[ -e "$STUB/good" ] && exec sleep 600
+exit 1
+QS
+printf '#!/bin/sh\nexit 0\n' >"$t/bin/wlr-randr"
+chmod +x "$t/bin/qs" "$t/bin/wlr-randr"
+HOME=$t/home XDG_RUNTIME_DIR=$t/xdg XDG_STATE_HOME=$t/state STUB=$t PATH="$t/bin:$PATH" \
+  "$repo/scripts/scripts/shell.sh" & keeper=$!
+trap 'kill $keeper 2>/dev/null; wait $keeper 2>/dev/null; pkill -f "sleep 600" -P $(cat $t/plain 2>/dev/null || echo 1) 2>/dev/null; rm -rf "$t"' EXIT
+bad=0; ok() { echo "ok: $1"; }; no() { echo "FAILED: $1"; bad=1; }
+alive() { [ -s "$t/plain" ] && kill -0 "$(cat "$t/plain")" 2>/dev/null; }
+starts() { wc -l <"$t/starts" 2>/dev/null || echo 0; }
+
+for _ in $(seq 100); do alive && break; sleep 0.1; done
+alive && ok "an island that keeps crashing brings up the plain bar after $(starts) tries" || no "no plain bar after $(starts) tries"
+# After the third quick crash the wait is 4 seconds; Try again cuts it short.
+n=$(starts); sleep 0.5; echo now >"$t/xdg/island/retry"
+for _ in $(seq 15); do [ "$(starts)" -gt "$n" ] && break; sleep 0.1; done
+[ "$(starts)" -gt "$n" ] && ok "Try again starts the island at once" || no "Try again did nothing"
+touch "$t/good"; echo now >"$t/xdg/island/retry"
+for _ in $(seq 160); do alive || break; sleep 0.1; done
+alive && no "the plain bar stayed after the island came back" || ok "the plain bar goes once the island stays up"
+# bash's SECONDS follows the wall clock: when that is set back by hours, a short
+# wait takes hours.
+grep -l '[$(]SECONDS' "$repo"/scripts/scripts/*.sh && no "a script measures time by the wall clock" || ok "no wait depends on the clock being right"
+exit $bad

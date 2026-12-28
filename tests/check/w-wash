@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Another theme is one movement from the press to the end: a drop of its accent wells up where it was asked for,
+# goes on as long as the change takes, and opens into a ring with the new theme behind it (Curtain.qml, Wash.qml).
+#
+#   tests/check/w-wash                   all of it, about two minutes
+#   WAYS=t,back,enter,click,far tests/check/w-wash   only films of these, as numbered pictures in $out/WAY and
+#                                        with their times in $out/WAY.txt (SIZE=2560x1440@2, SPEED=0.1, LONG=12,
+#                                        SCREEN=HEADLESS-2 for the second one)
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"; . "$here/pointer.sh"
+size=${SIZE:-1280x720}; screen=$(tr x " " <<<"${size%@*}")
+# Watari waits for the shells to hear of the new theme. With this one it takes over a second, as on a busy
+# machine: whatever stands still until the change is done, stands still that long.
+mkdir -p "${CHECK_OUT:=$(mktemp -d)}/slow-fish"; export CHECK_OUT
+printf '#!/bin/sh\n[ "$1" != -c ] || sleep 1.2\n' >"$CHECK_OUT/slow-fish/fish"; chmod +x "$CHECK_OUT/slow-fish/fish"
+[ -n "${WAYS:-}" ] || export DESK_PATH=$CHECK_OUT/slow-fish${DESK_PATH:+:$DESK_PATH}
+export DESK_ENV="WATARI_SLOW=8 ${DESK_ENV:-}" WATARI_SLOW=8
+worn() { cat "$dir/home/.local/state/xw/theme" 2>/dev/null || echo dark; }
+up_() { [ "$(ask covered)" != 0 ]; }
+# Three changes asked for in one breath take over ten seconds on a busy machine, one after the other.
+down_() { for _ in $(seq 300); do up_ || return 0; sleep 0.1; done; fail "the picture of the old theme stays: $(ask covered)"; }
+over() { for _ in $(seq 100); do [ "$(worn)" != "$1" ] || break; sleep 0.1; done; [ "$(worn)" = "$1" ] || fail "the theme is $(worn), and not $1"; down_; rest; }
+control() { [ "$(ask panel)" = control ] || ask open control; shown control; "$desk" keyed control; rest; }
+film() { "$desk" run python3 "$here/w-wash.py" film "$out/$1" "${LONG:-4}" "$2" >"$out/$1.txt"; }
+see() { python3 "$here/w-wash.py" "$@"; }
+# One change, from the press. The cards of the themes lie in one place at this size, a card's middle for each.
+way() {
+  case $1 in
+  t | back) control; ask speed "${SPEED:-1}"; film "$1" "d 20\ns 20\nu 20" ;;
+  enter) control; key -k Right; rest; ask speed "${SPEED:-1}"; film "$1" "d 28\ns 20\nu 28" ;;
+  click) control; go "${CLICK:-683}" 138; rest; ask speed "${SPEED:-1}"; film "$1" "b 272 1\ns 30\nb 272 0" ;;
+  far) ask close; opened ""; rest; ask speed "${SPEED:-1}"; ( sleep 0.3; "$desk" run watari theme light ) & film "$1" ""; wait $! ;;
+  esac
+  ask speed 1; down_; rest
+}
+
+if [ -n "${WAYS:-}" ]; then
+  begin "$size"; _quiet; made
+  for w in ${WAYS//,/ }; do way "$w"; "$desk" run watari timeline | tail -1; done
+  clean; exit 0
+fi
+
+begin "$size"; _quiet; made; "$desk" say living; rest
+# Where themes are chosen the curtain's window is there before the click: to make one holds up every movement for
+# a moment on some graphics cards. It is empty then, and goes with the panel. Each window has a thread that draws it.
+windows() { cat /proc/"$(cat "$dir/run/island/pid")"/task/*/comm 2>/dev/null | grep -c QSGRender; }
+drawn() { for _ in $(seq 60); do [ "$(windows)" != "$1" ] || return 0; sleep 0.1; done; fail "$2: $(windows) windows, and not $1"; }
+some=$(windows); control; drawn $((some + 1)) "the curtain is not ready with the control centre open"
+[ "$(ask covered)" = 0 ] || fail "the curtain covers the screen before a theme was asked for"
+ask close; opened ""; drawn "$some" "the curtain's window stays after the control centre"
+ok "the curtain is ready before the click, and gone with the control centre"
+# The dark theme and its light pair, by T; then the one beside it by arrow and Enter, one by a click, and one
+# that is asked for elsewhere, with the island closed.
+for w in t:light back:dark enter:ukiyo click:dark far:light; do
+  way "${w%:*}"; over "${w#*:}"
+  see flows "$out/${w%:*}" || fail "asked for by '${w%:*}' the new theme is not one movement"
+done
+ok "from the press to the end the picture never stands still, however long the change takes"
+
+# What the ring leaves behind is done: the highlight is there, and nothing in the control centre moves any more.
+for w in t back enter click; do see lies "$out/$w" 320 40 970 480 || fail "asked for by '$w' the control centre still changes behind the ring"; done
+ok "behind the ring the control centre is as it stays"
+# So that the check for Less motion below is known to see a drop.
+! see plain "$out/back" 664 120 694 156 || fail "the drop does not lie on the card that was chosen"
+
+# Another one while the picture is taken, while the first is changed to, and while it opens.
+control
+for after in 0.1 0.8 1.7 1.9 2.1; do
+  now=$([ "$(worn)" = light ] && echo dark || echo light)
+  key t; sleep "$after"; key t; sleep 0.2; key t; over "$now"
+done
+ok "one that is asked for while another is on its way comes after all, and nothing stays"
+
+# Nobody changes the theme: the drop draws back, and the screen is as before.
+of() { "$desk" run grim -t ppm "$out/$1.ppm"; }
+of before; "$desk" say wells "$([ "$(worn)" = dark ] && echo light || echo dark)"; sleep 0.6; of wells
+! see same "$out/before.ppm" "$out/wells.ppm" 600 2 680 50 || fail "no drop wells up"
+back_() { of after; see same "$out/before.ppm" "$out/after.ppm" 600 2 680 50; }
+for _ in $(seq 100); do ! back_ || break; sleep 0.5; done; back_ || fail "the drop stays, though no theme came"
+[ "$(ask covered)" = 0 ] || fail "a curtain is up for a theme that never came"
+ok "without a new theme the drop draws back"
+
+# Less motion: no drop and no ring, only the change. Looked at within the card, beside its tick, where the drop would lie.
+theme light; down_; control; key r; rest; way back; over dark
+see plain "$out/back" 664 120 694 156 || fail "under Less motion a drop is drawn"
+ok "under Less motion there is only the change"
+# Watari says in a notice what it could not change.
+[ -z "$(ask notices)" ] || fail "there are notices: $(ask notices)"
+clean

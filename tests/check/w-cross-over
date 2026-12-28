@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Of two floating windows the same one is on top after each crossing, whichever was opened or used last.
+#
+# Read from a picture, where they overlap: a desktop only says which window had the keyboard last.
+#   CROSSING=guest    with Hyprland instead of niri, in a virtual machine
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+crossing_ready
+(cd "$repo/watari" && cargo build -q --release --example stand)
+other=niri
+if [ "$crossing" = guest ]; then other=hyprland; cp -L "${CARGO_TARGET_DIR:-$repo/watari/target}/release/examples/stand" "$w/bin/"; fi
+export SIZE=${SIZE:-1280x800}
+crossing_begin $other
+id() { desk_says "next(w['id'] for w in wins if w['title'] == '$1')"; }
+stand() {
+  case $now in
+    niri) inside env NIRI_SOCKET="$(ls -t "$rt"/niri.*.sock | head -1)" stand "$@" ;;
+    *) in_guest "me 'HYPRLAND_INSTANCE_SIGNATURE=\$(ls -t $rt/hypr | head -1) stand $*'" ;;
+  esac
+}
+# In the middle of where the two overlap.
+top() { shot "$out/top.png"; magick "$out/top.png" -depth 8 -format '%[hex:u.p{600,400}]' info: | cut -c1-6 | tr A-F a-f; }
+_top() { [ "$(top)" = "$1" ]; }
+pane tile 303050; pane under 3a8a5a; pane over 8a3a5a
+breath() { if [ "$crossing" = guest ]; then sleep 5; else sleep 1.2; fi; }
+# As by hand: it has the keyboard, and is made to float. niri counts one as used after 0.75 s.
+place() { stand focus "$(id "$1")"; breath; stand float "$(id "$1")"; stand size "$(id "$1")" 400 300; stand at "$(id "$1")" "$2" "$3"; }
+# The window opened last goes below, because it is made to float first.
+place over 350 200; place under 450 300; breath; stand focus "$(id tile)"; breath
+until_ 10 _top 3a8a5a || fail "on $other #$(top) is on top, and not the window that floated last"
+ok "on $other the window that floated last is on top"
+for d in xmonad $other xmonad $other; do
+  go_only "$d"; lifted; until_ 6 _top 3a8a5a || { cp "$out/top.png" "$out/wrong-$d.png"; fail "on $d #$(top) is on top now"; }
+  ok "the same one is on top on $d"
+done
+stand focus "$(id over)"; breath
+# Hyprland raises a window only when it is clicked.
+[ "$crossing" != guest ] || in_guest "me 'HYPRLAND_INSTANCE_SIGNATURE=\$(ls -t $rt/hypr | head -1) hyprctl eval $(printf '%q' "hl.dispatch(hl.dsp.window.alter_zorder({ mode = \"top\", window = \"address:$(id over)\" }))")'"
+stand focus "$(id tile)"; breath
+until_ 10 _top 8a3a5a || fail "on $other #$(top) is on top, and not the one that was just used"
+go_only xmonad; lifted; go_only $other; lifted
+until_ 6 _top 8a3a5a || fail "on $other #$(top) is on top now, and not the one that was used before"
+ok "after the other window was used, that one stays on top"

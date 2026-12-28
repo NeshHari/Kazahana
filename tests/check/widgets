@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# The network monitor counts traffic between two local sockets; the checklist,
+# stopwatch and countdown work by keys, in both themes and with the island closed.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+d=$here/desk
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+trap '"$d" stop' EXIT
+"$d" start 1600x1000 >"$out/widgets.log" 2>&1 || { tail "$out/widgets.log"; exit 1; }
+key() { "$d" key "$@"; }
+ipc() { "$d" run qs ipc -c island call island "$1"; }
+state=$dir/home/.local/state/island.json
+trap 'echo "line $LINENO: $BASH_COMMAND (panel \"$(ipc panel)\", countdown \"$(ipc countdown)\")"' ERR
+key -M logo -M shift -k i -m shift -m logo
+sleep 1.3
+[[ $(ipc panel) == monitor ]]
+worker=$(pgrep -P "$(cat "$dir/run/island/pid")" -f '^([^ ]*/)?watari monitor' |head -1)
+[[ -n $worker ]]
+for _ in {1..30}; do
+  [[ $(ipc network) == lo ]] && break
+  key -k Right; sleep 0.1
+done
+[[ $(ipc network) == lo ]]
+# Only loopback traffic, so nothing leaves the machine.
+"$d" run python3 - <<'PY'
+import subprocess,time,json,socket
+p=subprocess.Popen(["watari","monitor"],stdin=-1,stdout=-1,text=True)
+def sample():
+    print("tick",file=p.stdin,flush=True)
+    return next(x for x in json.loads(p.stdout.readline())['links'] if x['name']=='lo')
+first=sample()
+with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
+    s.bind(("127.0.0.1",0))
+    for i in range(360):
+        s.sendto(b'x'*8000,s.getsockname())
+        s.recv(8192)
+        time.sleep(0.006 + (i // 60 % 3) * 0.014)
+last=sample()
+assert last['rx']-first['rx']>=1280000 and last['up']>0 and last['down']>0, last
+p.stdin.close()
+assert p.wait(timeout=2)==0
+PY
+key -k space
+for theme in dark light; do
+  echo "$theme" >"$dir/home/.local/state/xw/theme"
+  "$d" say theme "$theme"; sleep 0.8
+  "$d" shot "$out/monitor-$theme.png"
+  [[ $(ipc network) == lo ]]
+done
+key -k Escape
+sleep 1
+[[ ! -e /proc/$worker ]]
+echo "ok: real loopback traffic measured, monitor process exits with panel"
+key -M logo -M shift -k u -m shift -m logo
+sleep 0.65
+[[ $(ipc panel) == clock ]]
+key -k 3 -k space
+sleep 1.7
+key -k space -k 1
+for theme in light dark; do
+  echo "$theme" >"$dir/home/.local/state/xw/theme"
+  "$d" say theme "$theme"; sleep 0.8
+  "$d" shot "$out/day-$theme.png"
+done
+python3 - "$state" <<'PY'
+import json,sys
+s=json.load(open(sys.argv[1]))
+assert s["watch"]["elapsed"]>1500 and not s["watch"]["start"],s
+PY
+key -k n
+sleep 0.2; key 2s; key -k Return; sleep 0.35
+[[ $(ipc countdown) == 00:0* ]]
+key -k Escape; sleep 3
+[[ -z $(ipc panel) && $(ipc countdown) == "Time’s up" ]]
+if grep -Ei 'binding loop|TypeError|ReferenceError|was dropped' "$dir/island.log"; then exit 1; fi
+echo "ok: stopwatch, countdown while closed"

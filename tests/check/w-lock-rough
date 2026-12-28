@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The lock asked for twice, with 20 wrong passwords, a very long one, another screen size, no island, and over the launcher.
+ONLY=rough exec "$(dirname "$0")/w-lock"

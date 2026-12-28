@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# No window is seen closing on the way to another desktop: the island shows Watari's picture of the windows
+# over everything until it is told to lift it, and reports when that picture is on the screen. On the new
+# desktop each window's picture moves to where the window is now.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+PATH="$here/.tools/bin:$PATH"
+mkdir -p "$out"
+trap '"$desk" stop' EXIT
+"$desk" start 1600x1000 >"$out/curtain.log" 2>&1 || { tail -20 "$out/curtain.log"; exit 1; }
+mean() { magick "$1" -crop 200x200+700+400 +repage -format '%[fx:mean]' info:; }
+QT_QUICK_BACKEND=software WINDOW_COLOUR="#f9e2af" WINDOW_TITLE=one "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+sleep 2
+mkdir -p "$dir/run/watari"
+"$desk" run grim -t ppm "$dir/run/watari/last.ppm"
+# Only this desktop's windows: other checks may run at the same time.
+for p in $(pgrep -f -- "$here/window[.]qml"); do
+  if tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null | grep -qxF "XDG_RUNTIME_DIR=${DESK_DIR:-/tmp/xmonad-wayland-desk}/run"; then kill "$p" 2>/dev/null || true; fi
+done
+# The wallpaper is blurred behind a window. Wait until it is sharp again, however busy the machine is.
+rest() { sleep 1; for _ in $(seq 100); do [ "$("$desk" run qs ipc -c island call island moving)" != 0 ] || break; sleep 0.1; done; }
+rest
+"$desk" shot "$out/before.png"
+# In Watari's place: the island connects once nothing on it moves, is told of the picture, and answers "there"
+# when the picture is on the screen. The real Watari closes nothing before that answer.
+cat >"$out/word.py" <<'P'
+import socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(); s.settimeout(5); began = time.time()
+def since(what): print(what, "after", round((time.time() - began) * 1000), "ms", flush=True)
+print("listening", flush=True); c = s.accept()[0]; c.settimeout(5); since("stands still")
+c.sendall(b"picture 1600 1000\n"); assert c.recv(6) == b"there\n"; since("curtain")
+P
+rm -f "$dir/run/watari/curtain.sock"; python3 "$out/word.py" "$dir/run/watari/curtain.sock" >"$out/word" 2>&1 & word=$!
+for _ in $(seq 40); do grep -q listening "$out/word" && break; sleep 0.05; done
+"$desk" say curtain
+wait $word || { echo "FAILED: the island did not say that the curtain is there"; tail -3 "$out/word"; exit 1; }
+tail -2 "$out/word"
+"$desk" shot "$out/held.png"
+"$desk" say curtain off; rest
+"$desk" shot "$out/lifted.png"
+b=$(mean "$out/before.png") h=$(mean "$out/held.png") l=$(mean "$out/lifted.png")
+awk -v b="$b" -v h="$h" 'BEGIN {exit !(h > b + 0.4)}' || { echo "FAILED: the curtain did not show the closed window ($b, $h)"; exit 1; }
+awk -v b="$b" -v l="$l" 'BEGIN {exit !(l < b + 0.02 && l > b - 0.02)}' || { echo "FAILED: the curtain did not lift ($b, $l)"; exit 1; }
+echo "ok: the closed window stays in sight under the curtain, and it lifts"
+
+# Arriving. The picture has a red window on the left. The real window is blue, fills the screen and comes some
+# time after the island. It counts as in its place only once Watari says so.
+"$desk" stop
+magick -size 1600x1000 xc:"#202020" -fill red -draw "rectangle 100,200 499,599" -depth 8 "ppm:$out/last.ppm"
+echo '{"screens":[{"x":0,"y":0,"w":1600,"h":1000}],"windows":[{"app":"org.quickshell","title":"one","x":100,"y":200,"w":400,"h":400}],"size":[1600,1000]}' >"$out/last.json"
+echo 1 >"$out/arriving"
+# There the timer ran before the clock, and something else after it.
+echo "{\"beside\":{\"first\":\"session\",\"second\":\"timer\"},\"timers\":[{\"id\":1,\"name\":\"tea\",\"hue\":\"peach\",\"total\":3000000,\"left\":3000000,\"end\":$((($(date +%s) + 3000) * 1000))}]}" >"$out/seed.json"
+DESK_STATE=$out/seed.json DESK_ENV="ISLAND_TRIAL=1 WATARI_LAST=$out/last.ppm" "$desk" start 1600x1000 >"$out/curtain2.log" 2>&1 || { tail -20 "$out/curtain2.log"; exit 1; }
+# What hangs from the island, all the while: the name of the desktop, once.
+hangs() { "$desk" run qs ipc -c island call activities state 2>/dev/null | grep -oE '"hangs":"[a-z]*"'; }
+(while :; do hangs || true; sleep 0.1; done) >"$out/hangs" & hanging=$!; trap 'kill $hanging 2>/dev/null || true; "$desk" stop' EXIT
+at() { magick "$1" -crop 20x20+"$2"+"$3" +repage -resize 1x1! -format '%[fx:int(255*r)] %[fx:int(255*g)] %[fx:int(255*b)]\n' info:; }
+"$desk" shot "$out/arrive-0.png"
+QT_QUICK_BACKEND=software WINDOW_COLOUR="#0000ff" WINDOW_TITLE=one "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+for _ in $(seq 60); do grep -q '"title":"one"' "$dir/run/xmonad/_DESK" && break; sleep 0.05; done
+sleep 0.5; "$desk" shot "$out/arrive-placing.png"; echo >"$out/arriving"
+for i in $(seq 1 24); do "$desk" shot "$out/arrive-$i.png"; done
+c=1; for _ in $(seq 30); do c=$("$desk" run qs ipc -c island call island covered); [ "$c" = 0 ] && break; sleep 0.2; done
+"$desk" shot "$out/arrived.png"
+echo "   the window's place: $(at "$out/arrive-0.png" 300 400), the desktop: $(at "$out/arrive-0.png" 1300 800); after: $(at "$out/arrived.png" 300 400)"
+read -r red _ blue < <(at "$out/arrive-0.png" 300 400); [ "$red" -gt 200 ] && [ "$blue" -lt 80 ] || { echo "FAILED: the window's picture did not wait for the window"; exit 1; }
+read -r red _ blue < <(at "$out/arrive-placing.png" 300 400); [ "$red" -gt 200 ] && [ "$blue" -lt 80 ] || { echo "FAILED: the picture went before the window was in its place"; exit 1; }
+read -r red _ blue < <(at "$out/arrived.png" 300 400); [ "$blue" -gt 200 ] && [ "$red" -lt 80 ] || { echo "FAILED: the window's picture did not give way to it"; exit 1; }
+[ "$c" = 0 ] || { echo "FAILED: the curtain is still there"; exit 1; }
+echo "ok: on the new desktop a window's picture waits for the window, moves to its place, and gives way to it"
+for _ in $(seq 60); do [ "$(hangs)" != '"hangs":""' ] || break; sleep 0.1; done
+grep -q desk "$out/hangs" || { echo "FAILED: the island did not say which desktop this is"; exit 1; }
+# Another theme opens the same curtain, but one is on this desktop already. Looked at from the start: it is over soon.
+: >"$out/hangs"; "$desk" run watari theme light >/dev/null & c=; for _ in $(seq 40); do [ "$("$desk" run qs ipc -c island call island covered)" = 0 ] || c=seen; sleep 0.1; done
+"$desk" run watari timeline | tail -1
+[ "$c" = seen ] || { echo "FAILED: the new theme came without its curtain, so nothing was checked"; exit 1; }
+! grep -q desk "$out/hangs" || { echo "FAILED: with another theme the island says again which desktop this is"; exit 1; }
+echo "ok: the island says once which desktop one has come to, not again with the next theme"
+
+# What was beside the clock is on the side it had, also when the other one comes later.
+beside() { "$desk" run qs ipc -c island call activities state | grep -oE '"(first|second)":"[a-z]*"' | tr -d '"\n'; }
+for want in "first:second:timer" "first:sessionsecond:timer"; do
+  for _ in $(seq 40); do now=$(beside | tr -d ' '); [ "$now" != "$want" ] || break; sleep 0.1; done
+  [ "$now" = "$want" ] || { echo "FAILED: beside the clock is $now, and not $want"; exit 1; }
+  "$desk" run qs ipc -c island call activities set '{"session":{"on":true,"pause":false,"left":900,"total":1500}}'
+done
+echo "ok: the timer and what runs beside it keep their sides of the clock"
+
+# Terminals come at once. The picture stays whole until they are in their places, and nothing has to glide. Slowed
+# down, so that the wait does not end before the window is there.
+kill $hanging 2>/dev/null || true; "$desk" stop
+sed 's/org.quickshell/com.mitchellh.ghostty/' "$out/last.json" >"$out/last.new"; mv "$out/last.new" "$out/last.json"
+echo 1 >"$out/arriving"; mkdir -p "$out/term"; { echo "//@ pragma AppId com.mitchellh.ghostty"; cat "$here/window.qml"; } >"$out/term/shell.qml"
+DESK_ENV="ISLAND_TRIAL=1 WATARI_SLOW=20 WATARI_LAST=$out/last.ppm" "$desk" start 1600x1000 >"$out/curtain3.log" 2>&1 || { tail -20 "$out/curtain3.log"; exit 1; }
+QT_QUICK_BACKEND=software WINDOW_COLOUR="#0000ff" WINDOW_TITLE=one "$desk" run setsid qs -p "$out/term" >/dev/null 2>&1 &
+for _ in $(seq 60); do grep -q '"title":"one"' "$dir/run/xmonad/_DESK" && break; sleep 0.05; done
+sleep 1.5; "$desk" shot "$out/whole.png"; echo >"$out/arriving"
+read -r red green blue < <(at "$out/whole.png" 1300 800); [ "$red $green $blue" = "32 32 32" ] || { echo "FAILED: the picture opened before the terminal was in its place ($red $green $blue)"; exit 1; }
+c=1; for _ in $(seq 30); do c=$("$desk" run qs ipc -c island call island covered); [ "$c" = 0 ] && break; sleep 0.2; done
+[ "$c" = 0 ] || { echo "FAILED: the picture stays although the terminal is in its place"; exit 1; }
+echo "ok: the picture stays whole until the terminals are in their places"
+
+# A move that is refused, as no session of Watari runs here: the switcher waits for no picture then, and closes.
+panel() { "$desk" run qs ipc -c island call island panel; }
+"$desk" say desktops; "$desk" keyed desktops; "$desk" key 2; sleep 0.3; "$desk" key -k Return
+for _ in $(seq 60); do [ -n "$(panel)" ] || break; sleep 0.1; done
+[ -z "$(panel)" ] || { echo "FAILED: the switcher stays open after a move that was refused"; exit 1; }
+echo "ok: the switcher closes after a move that was refused"

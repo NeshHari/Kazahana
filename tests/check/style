@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Whether our Rust is laid out as rustfmt.toml says, and whether clippy has nothing to say about it. Other people's
+# code in minato/vendor is left alone.
+#
+#   tests/check/style              both
+#   tests/check/style layout       only the layout, in a second and without building anything
+#   tests/check/style clippy PART...   only clippy, on these: minato, minato/hardware, suikin, watari, utakata
+#   tests/check/style mend         lays the files out
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd); cd "$here/../.."
+[ ! -d "$here/.tools/bin" ] || PATH="$here/.tools/bin:$PATH"
+if [ -e .git ]; then files() { git ls-files -z '*.rs' ':!minato/vendor'; }
+else files() { find . -name '*.rs' -not -path '*/vendor/*' -not -path '*/target/*' -print0; }; fi
+command -v rustfmt >/dev/null || { echo "rustfmt is not installed"; exit 1; }
+
+layout() { files | xargs -0 rustfmt --edition 2024 --check -l || { echo "laid out in another way than rustfmt.toml says: tests/check/style mend"; return 1; }; }
+clippy() {
+  local d bad=0
+  [ $# -gt 0 ] || set -- minato minato/hardware suikin watari utakata
+  for d; do
+    (cd "$d" && cargo clippy --quiet --locked --all-targets $([ -d vendor ] || echo --workspace) -- -D warnings) || { echo "clippy: $d"; bad=1; }
+  done
+  return $bad
+}
+case ${1-} in
+mend) files | xargs -0 rustfmt --edition 2024 ;;
+layout) layout ;;
+clippy) shift; clippy "$@" ;;
+"") a=0; layout || a=1; clippy || a=1; exit $a ;;
+*) sed -n '2,9p' "$0" >&2; exit 2 ;;
+esac

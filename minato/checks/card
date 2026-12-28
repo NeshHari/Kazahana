@@ -1,0 +1,36 @@
+# The faults of a graphics card. None may end Minato, leave a screen dead or open a lock. These are the
+# ones that can be tried without a card; card-screen has the rest.
+. "$MINATO_HERE/checks/common"
+"$try" start 1920x1080
+fault() { echo "$*" >"$TRY_DIR/run/minato-faults"; }
+alive() { kill -0 "$(cat "$TRY_DIR/pid")" 2>/dev/null && ask echo here | grep -c '^here$'; }
+"$try" window one '#89b4fa'; "$try" window two '#a6e3a1'; sleep 1.5
+seen() { sleep "${1:-0.8}"; look; echo "$(at 480,540) $(at 1440,540)"; }
+all="89b4fa a6e3a1"
+is "two windows are there" "$(seen)" "$all"
+
+fault frame 3; is "three frames that cannot be drawn" "$(seen)" "$all"
+fault memory 3; is "no memory for three" "$(seen)" "$all"
+fault gpu; is "the graphics context is lost" "$(seen 1.2)" "$all"
+is "and there is a new one" "$("$try" log | grep -c 'are there again')" 1
+fault gpu 2; is "lost, and two tries to get a new one fail" "$(seen 2.5)" "$all"
+o pointer 700 500; fault gpu; o key logo+shift+j; is "lost in the middle of a movement" "$(seen 1.5)" "a6e3a1 89b4fa"
+o key logo+shift+j; is "movements go on" "$(seen 1.2)" "$all"
+
+# the lock: what is behind it must never show
+cat >"$TRY_DIR/lock.qml" <<'Q'
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+ShellRoot { WlSessionLock { locked: true; WlSessionLockSurface { color: "#cba6f7" } } }
+Q
+"$try" run qs -p "$TRY_DIR/lock.qml" --no-color >"$TRY_DIR/lock.log" 2>&1 & lock=$!
+locked() { "$try" log | grep -q '^minato: locked'; }; until_ locked
+is "the lock is up" "$(seen)" "cba6f7 cba6f7"
+fault gpu; film
+is "the context is lost behind a lock, and nothing of the desktop is seen" "$(film_at 480,540 | grep -cE '89b4fa|a6e3a1')" 0
+is "the lock is there again" "$(seen)" "cba6f7 cba6f7"
+kill -9 $lock; sleep 0.5; fault gpu; is "without its program the screen stays black" "$(seen 1.2)" "000000 000000"
+
+is "Minato is alive" "$(alive)" 1
+is "and did not panic" "$("$try" log | grep -c panicked)" 0

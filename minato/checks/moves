@@ -1,0 +1,81 @@
+# How windows move, in slow motion and with some turned round halfway, judged step by step by
+# tests/check/windows.py, as in w-windows for the whole desktop. The other half is in moves-more.
+. "$MINATO_HERE/checks/common"
+speed=0.4 size=1280x800; out=$TRY_DIR/moves; rm -rf "$out"; mkdir -p "$out"
+desk=$TRY_DIR/run/xmonad/_DESK
+export MINATO_TRACE=1 MINATO_SPEED=$speed
+"$try" start $size
+steps() { grep -c '^fx ' "$TRY_DIR/minato.log" || true; }
+scene() { rest; echo "$1 $(python3 -c 'import time; print(time.monotonic_ns() // 1000)')" >>"$out/scenes"; }
+nap() { sleep "$(awk -v s="$1" -v k=$speed 'BEGIN {print s / k}')"; }
+desktop() { cp "$desk" "$out/$1.json"; }
+"$try" window one '#89b4fa'; "$try" window two '#a6e3a1'
+scene open; "$try" window three '#f9e2af'; rest; desktop tall
+if [ -z "${MORE:-}" ]; then
+scene focus; o key logo+j
+scene swap; o key logo+shift+j
+scene swapturn; o key logo+shift+k; nap 0.1; o key logo+shift+j; nap 0.08; o key logo+shift+k
+scene resize; o key logo+shift+l; nap 0.05; o key logo+shift+l
+scene resizeback; o key logo+shift+h; nap 0.05; o key logo+shift+h
+scene maximise; o key logo+f
+scene maximiseturn; o key logo+f; nap 0.1; o key logo+f; nap 0.12; o key logo+f
+scene minimise; o key logo+-
+scene restore; o key logo+=
+scene minimiseturn; o key logo+-; nap 0.12; o key logo+=
+o key logo+space; scene tabs; o key logo+space
+scene tab; o key logo+j
+scene tall; o key logo+space
+scene workspace; o key logo+2
+scene workspaceturn; o key logo+1; nap 0.1; o key logo+2; nap 0.1; o key logo+1
+scene close; o key logo+c; until_ are 2
+scene closeturn; "$try" window four '#cba6f7'; o key logo+c; until_ are 2
+else
+scene full; o key logo+shift+f
+scene unfull; o key logo+shift+f
+scene fullturn; o key logo+shift+f; nap 0.12; o key logo+shift+f
+scene float; o key logo+shift+t
+scene unfloat; o key logo+shift+t
+scene floatturn; o key logo+shift+t; nap 0.12; o key logo+shift+t
+scene main; o key logo+shift+return
+# A floating window is dragged while it still glides to its place: it follows the pointer and
+# glides on. Then it is dragged at rest.
+# The pointer is never more than two reports ahead of what is drawn: on a busy machine a dozen of them
+# would fall into one step, which then is as large as the hand's own leap.
+carry() {
+  local k n was=0 ahead=0; o pointer 640 400; o hold logo; o press left
+  for k in $(seq 50); do
+    sleep 0.012; o pointer $((640 + $1 * k)) 400; ahead=$((ahead + 1))
+    for _ in $(seq 100); do
+      n=$(steps); if [ "$n" != "$was" ]; then was=$n ahead=0; fi
+      [ $ahead -ge 2 ] || break; sleep 0.01
+    done
+  done
+  o release left; o let logo
+}
+scene grip; o key logo+shift+t; nap 0.08; carry 2
+rest; desktop before-hand
+scene hand; carry -4; rest; sleep 1; desktop after-hand
+scene untake; o key logo+shift+t
+scene send; o key logo+shift+2
+scene follow; o key logo+2
+scene back; o key logo+1
+# The scratchpad: hidden, called, sent away again, turned round.
+group() { o key logo+ctrl+s; o key "$1"; }
+scene pad; group s
+scene padcomes; group space
+scene padgoes; group space
+scene padturn; group space; nap 0.12; group space
+fi
+scene end; sleep 1
+a=$(steps); sleep 2; is "at rest nothing is drawn" "$(steps)" "$a"
+cp "$TRY_DIR/minato.log" "$out/trace.log"
+python3 "$MINATO_HERE/../tests/check/windows.py" "$out" $size | sed 's/^FAILED: /NOT ok: /' || true
+# What windows.py does not check: the border and the shadow of a window that closes go with its content.
+if [ -z "${MORE:-}" ]; then
+  goes() { awk -v from="$(sed -n 's/^close //p' "$out/scenes")" -v n="$1" '/^fx / && $2 >= from { for (i = 4; i <= NF; i++) if ($i ~ /^closed:/) { split($i, a, ","); print a[n] } }' "$out/trace.log"; }
+  # in more than four steps, down to less than half
+  fades() { goes "$1" | sort -u | awk '{ if (!n++ || $1 < low) low = $1; if ($1 > high) high = $1 } END { print (n > 4 && high > 0 && low < high / 2) ? "bit by bit" : n + 0 " steps, " high " to " low }'; }
+  is "close: its shadow goes with it" "$(fades 6)" "bit by bit"
+  is "close: and so does its border" "$(fades 7)" "bit by bit"
+fi
+clean

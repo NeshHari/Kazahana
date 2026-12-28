@@ -1,0 +1,243 @@
+#!/usr/bin/env bash
+# demo-radios: Wi-Fi networks and Bluetooth devices for a virtual machine that has
+# neither. Only the radios are simulated: NetworkManager, wpa_supplicant and BlueZ are
+# the ordinary ones, and so is whatever shows them. README.md beside this says more.
+#
+#   demo-radios get       fetch what it needs (once)
+#   demo-radios up        start it all, until "down" or the next boot
+#   demo-radios up always  the same, and again after each boot, until "down"
+#   demo-radios down      stop it and remove everything it left
+#   demo-radios status    show what is running
+set -euo pipefail
+shopt -s nullglob
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+unit=demo-radios.service
+run=/run/demo-radios
+space=demo-radios                        # the network namespace of the access points
+adapter=D2:13:5A:00:00:00                # of the Bluetooth adapter
+lib=$here/lib
+kept=(/var/lib/bluetooth /var/lib/systemd/rfkill)   # folders that BlueZ and systemd make
+# Newer than the last release, 0.0.236, with which BlueZ cannot pair.
+bumble=https://github.com/google/bumble
+bumble_at=50203659326eff7da5c6d8dfcb538adf22fa1e63
+packages=(hostapd dnsmasq git iw bluez bluez-utils python-cryptography python-pyee)
+
+die() { echo "demo-radios: $*" >&2; exit 1; }
+root() { [[ $EUID = 0 ]] || exec sudo -- "$here/demo-radios" "$@"; }
+virtual() { systemd-detect-virt --vm --quiet || die "this is not a virtual machine, so use its real radios"; }
+trim() { local t=$1; t=${t#"${t%%[![:space:]]*}"}; printf %s "${t%"${t##*[![:space:]]}"}"; }
+# Calls "$1 number name protection password channel strength addresses" for each network.
+networks() {
+	local n=0 f
+	while IFS='|' read -ra f; do
+		[[ ${#f[@]} = 6 && ${f[0]} != \#* ]] || continue
+		n=$((n + 1))
+		"$1" $n "$(trim "${f[0]}")" "$(trim "${f[1]}")" "$(trim "${f[2]}")" "$(trim "${f[3]}")" "$(trim "${f[4]}")" "$(trim "${f[5]}")"
+	done <"$here/networks.conf"
+}
+wait_for() { local n; for n in {1..80}; do "$@" >/dev/null 2>&1 && return; sleep .1; done; return 1; }
+cable() { ip -4 route show default | head -1; }
+loaded() { [[ -d /sys/module/$1 ]]; }
+
+# --- up, as root, inside the systemd unit: what is started here belongs to it and ends with it.
+access_point() {
+	local n=$1 name=$2 kind=$3 word=$4 channel=$5 strength=$6 net=$7 phy=${phys[$1]} at power=20
+	at=$(basename /sys/class/ieee80211/$phy/device/net/*)
+	# The others receive it at this value plus its transmit power. The value may not be below -100.
+	((strength > -80)) || power=5
+	printf '%u' $((strength - power)) >/sys/kernel/debug/ieee80211/$phy/hwsim/rx_rssi
+	iw phy $phy set netns name $space
+	ip -n $space link set "$at" name ap$n
+	ip netns exec $space iw dev ap$n set txpower fixed ${power}00
+	ip -n $space address add "$net.1/24" dev ap$n
+	{
+		printf '%s\n' interface=ap$n driver=nl80211 "ssid=$name" hw_mode=g "channel=$channel" ieee80211n=1 wmm_enabled=1 ctrl_interface=$run/hostapd
+		case $kind in
+		open) ;;
+		wpa2) printf '%s\n' wpa=2 wpa_key_mgmt=WPA-PSK rsn_pairwise=CCMP "wpa_passphrase=$word" ;;
+		wpa3) printf '%s\n' wpa=2 wpa_key_mgmt=SAE rsn_pairwise=CCMP ieee80211w=2 "sae_password=$word" ;;
+		*) die "networks.conf: \"$kind\" is not open, wpa2 or wpa3" ;;
+		esac
+	} >$run/ap$n.conf
+	# An address and nothing more: no router (3) and no DNS (6).
+	given+=(--interface=ap$n --dhcp-range="$net.20,$net.200,1h")
+}
+# Switching Wi-Fi off on the desktop switches off every radio of the machine, so the access
+# points too. When it is switched on again, this restarts them.
+wake() {
+	local line n
+	rfkill event | while read -r line; do
+		[[ $line = *"type 1 op 2 soft 0 hard 0"* ]] || continue
+		while read -rt .5 line; do :; done   # each radio sends its own event
+		# hostapd says "ENABLED" even now, so it is not asked.
+		for ((n = 1; n <= count; n++)); do hostapd_cli -p $run/hostapd -i ap$n disable; hostapd_cli -p $run/hostapd -i ap$n enable; done
+	done
+}
+start() {
+	local phys given=() before count=0
+	virtual
+	mkdir -p $run/before; chmod 700 $run
+	before=$(cable)
+	for m in cfg80211 mac80211 mac80211_hwsim bluetooth rfcomm bnep hidp uhid hci_vhci; do ! loaded $m || touch $run/before/$m; done
+	for s in wpa_supplicant bluetooth; do ! systemctl -q is-active $s || touch $run/before/$s.service; done
+	ls /var/lib/systemd/rfkill >$run/before/rfkill 2>/dev/null || true
+	for d in "${kept[@]}"; do [[ ! -d $d ]] || touch "$run/before/$(basename $d).dir"; done
+	nmcli radio wifi >$run/before/wifi
+
+	# Only the first radio is this machine's own. The high metric keeps the cable as the default route.
+	mkdir -p /run/NetworkManager/conf.d
+	cat >/run/NetworkManager/conf.d/90-demo-radios.conf <<-'E'
+		[device-demo-radios]
+		match-device=driver:mac80211_hwsim,except:interface-name:wlan0
+		managed=0
+		[connection-demo-radios]
+		match-device=driver:mac80211_hwsim
+		ipv4.route-metric=20000
+		ipv6.route-metric=20000
+	E
+	nmcli general reload conf
+	tally() { count=$1; }; networks tally
+	modprobe mac80211_hwsim radios=$((count + 1))
+	wait_for test -e /sys/class/net/wlan$count
+	mapfile -t phys < <(basename -a /sys/class/ieee80211/* | sort -V)
+	ip netns add $space
+	ip -n $space link set lo up
+	networks access_point
+	ip netns exec $space hostapd $run/ap*.conf >$run/hostapd.log 2>&1 &
+	ip netns exec $space dnsmasq --keep-in-foreground --conf-file=/dev/null --port=0 --no-resolv --no-hosts --bind-dynamic \
+		--dhcp-authoritative --dhcp-option=3 --dhcp-option=6 --dhcp-leasefile=$run/leases --pid-file= "${given[@]}" >$run/dnsmasq.log 2>&1 &
+
+	modprobe hci_vhci; modprobe uhid
+	PYTHONPATH=$lib PYTHONDONTWRITEBYTECODE=1 python "$here/devices.py" $adapter >$run/devices.log 2>&1 &
+	wait_for grep -q ^ready $run/devices.log || die "the Bluetooth devices did not start: $run/devices.log"
+	wait_for test -d /sys/class/bluetooth/hci0 || die "no Bluetooth adapter came up"
+	systemctl start bluetooth
+	heard() { wait_for ip netns exec $space hostapd_cli -p $run/hostapd -i ap$1 ping || die "the network \"$2\" did not start: $run/hostapd.log"; }
+	networks heard
+	wake >$run/wake.log 2>&1 &
+	# At boot the cable may not have been up before.
+	[[ $(cable) = "$before" || ! $before && $(cable) != *wlan* ]] || die "the default route has changed, so everything is stopped again"
+}
+
+# --- down, as root, after everything started above has ended.
+ours() { [[ $2 != "$ssid" ]] || mine=1; }
+sweep() {
+	local uuid kind ssid mine
+	nmcli -t -f UUID,TYPE connection show | while IFS=: read -r uuid kind; do
+		[[ $kind = 802-11-wireless ]] || continue
+		ssid=$(nmcli -e no -g 802-11-wireless.ssid connection show "$uuid"); mine=
+		networks ours
+		[[ ! $mine ]] || { nmcli connection delete "$uuid" >/dev/null; sed -i "/^$uuid=/d" /var/lib/NetworkManager/timestamps /var/lib/NetworkManager/seen-bssids 2>/dev/null || true; }
+	done
+	rm -rf "/var/lib/bluetooth/$adapter"
+}
+gone() { ! compgen -G "$1" >/dev/null; }
+stop() {
+	set +e
+	wait_for gone '/sys/class/bluetooth/hci*'; sleep .5
+	[[ -d $run ]] || { sweep; return; }
+	[[ $(<$run/before/wifi) = enabled ]] && nmcli radio wifi on
+	sweep
+	ip netns delete $space
+	modprobe -r mac80211_hwsim
+	rm -f /run/NetworkManager/conf.d/90-demo-radios.conf; nmcli general reload conf
+	# It saves the state of the radios some seconds after their last event.
+	timeout 5 systemctl stop systemd-rfkill.service
+	for f in /var/lib/systemd/rfkill/*; do grep -qxF "$(basename "$f")" $run/before/rfkill || rm -f "$f"; done
+	[[ $(systemctl is-system-running) != stopping ]] || tidy
+}
+tidy() { local d; for d in "${kept[@]}"; do [[ -e $run/before/$(basename $d).dir ]] || rmdir $d 2>/dev/null || true; done; }
+# After the unit has ended: systemd stops BlueZ only then, and BlueZ holds the modules.
+finish() {
+	[[ -d $run ]] || return 0
+	local s m n left
+	for s in wpa_supplicant bluetooth; do [[ -e $run/before/$s.service ]] || systemctl stop $s; done
+	for n in {1..20}; do
+		left=
+		for m in mac80211 cfg80211 hci_vhci hidp uhid bnep rfcomm bluetooth; do [[ -e $run/before/$m ]] || ! loaded $m || modprobe -r $m 2>/dev/null || left=1; done
+		[[ $left ]] || break; sleep .2
+	done
+	tidy
+	rm -rf $run
+}
+
+# --- The commands.
+get() {
+	sudo pacman -S --needed --noconfirm "${packages[@]}"
+	new=$(mktemp -d); trap 'rm -rf "$new"' EXIT
+	git init -q "$new"
+	git -C "$new" fetch -q --depth 1 "$bumble" $bumble_at   # git verifies the download against this commit's hash
+	git -C "$new" checkout -q $bumble_at
+	rm -rf "$lib"; mkdir "$lib"; cp -r "$new/bumble" "$new/LICENSE" "$lib"
+	echo "Everything is here. Start it with \"demo-radios up\"."
+}
+up() {
+	virtual
+	if systemctl -q is-active $unit; then echo "It is running already."; status; return; fi
+	for c in hostapd hostapd_cli dnsmasq iw; do type -P $c >/dev/null || die "$c is missing: run \"demo-radios get\" first"; done
+	[[ -d $lib/bumble && -e /usr/lib/systemd/system/bluetooth.service ]] || die "run \"demo-radios get\" first"
+	gone '/sys/class/ieee80211/*' || die "this machine has Wi-Fi of its own"
+	gone '/sys/class/bluetooth/hci*' || die "this machine has Bluetooth of its own"
+	root up "$@"
+	local at=/run/systemd/system/$unit
+	[[ ${1-} != always ]] || at=/etc/systemd/system/$unit
+	sweep
+	# A unit in /run is gone after the next boot. Stopping it, also by shutting
+	# down, removes what NetworkManager and BlueZ have saved meanwhile.
+	cat >$at <<-E
+		[Unit]
+		Description=Simulated Wi-Fi networks and Bluetooth devices
+		ConditionVirtualization=vm
+		After=NetworkManager.service bluetooth.service wpa_supplicant.service dbus.service
+		Before=getty@tty1.service greetd.service
+		[Service]
+		Type=oneshot
+		RemainAfterExit=yes
+		ExecStart="$here/demo-radios" start
+		ExecStopPost="$here/demo-radios" stop
+		TimeoutStopSec=30
+		[Install]
+		WantedBy=multi-user.target
+	E
+	systemctl daemon-reload
+	[[ ${1-} != always ]] || systemctl -q enable $unit
+	systemctl start $unit || { journalctl -u $unit -n 15 --no-pager -o cat; finish; away; systemctl reset-failed $unit 2>/dev/null || true; exit 1; }
+	acquaint
+	status
+}
+# The island looks for BlueZ only when it starts. If it was running before BlueZ, it is restarted.
+acquaint() {
+	local who=${SUDO_USER-}
+	[[ $who ]] && type -P qs >/dev/null || return 0
+	island() { runuser -u "$who" -- env XDG_RUNTIME_DIR="/run/user/$(id -u "$who")" qs ipc --any-display -c island call "$@" 2>/dev/null; }
+	knows() { [[ $(island radio state) != *'"blueThere":false'* ]]; }
+	island radio state >/dev/null || return 0
+	wait_for knows || { echo "Restarting the island, so that it sees the Bluetooth adapter."; island island again >/dev/null || true; }
+}
+away() {
+	[[ ! -e /etc/systemd/system/$unit ]] || systemctl -q disable $unit
+	rm -f /run/systemd/system/$unit /etc/systemd/system/$unit; systemctl daemon-reload
+}
+down() {
+	root down
+	if systemctl -q is-active $unit; then systemctl stop $unit; else sweep; fi
+	finish
+	away
+	echo "Stopped. Only the programs that \"get\" fetched are left."
+}
+status() {
+	if ! systemctl -q is-active $unit; then echo "Not running."; return; fi
+	[[ ! -e /etc/systemd/system/$unit ]] || echo "It starts again after each boot."
+	echo "Running. The passwords are in $here/networks.conf."
+	say() { printf '  Wi-Fi      %-18s %-5s %s dBm\n' "$2" "$3" "$6"; }; networks say
+	sed -n 's/^    ("\([^"]*\)", "D2:.*/  Bluetooth  \1/p' "$here/devices.py"
+	pgrep -x hostapd >/dev/null || echo "  The access points have stopped: \"down\" and \"up\" again."
+	pgrep -f "$here/devices.py" >/dev/null || echo "  The Bluetooth devices have stopped: \"down\" and \"up\" again."
+	echo "  Default route: $(cable)"
+}
+
+case ${1-} in
+get | up | down | status) "$@" ;;
+start | stop) [[ $EUID = 0 ]] || die "$1 is for its systemd unit"; "$1" ;;
+*) sed -n '2,/^set /{s/^# \{0,1\}//p;}' "$0" ;;
+esac

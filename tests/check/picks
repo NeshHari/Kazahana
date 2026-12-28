@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# The chosen accent and wallpaper take effect: the theme's own Mauve, an accent by
+# name, the next one with Super+Ctrl+A; a wallpaper from the picker, also from
+# another theme's folder, after the list was reloaded, and by any path that leads
+# to it. Of several choices in quick succession the last one wins.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk
+out=${CHECK_OUT:-$(mktemp -d)}
+mkdir -p "$out"
+trap '"$desk" stop' EXIT
+# What Watari says to the island about a colour, which would be a notice on the screen.
+real=${CARGO_TARGET_DIR:-$here/../../watari/target}/release/watari
+mkdir -p "$out/bin"; : >"$out/said"; : >"$out/asked"
+printf '#!/bin/sh\ncase "$1 $2 $3" in "theme accent #"*) echo "$*" >>"%s"; exec "%s" "$@" 2>>"%s" ;; esac\nexec "%s" "$@"\n' \
+  "$out/asked" "$real" "$out/said" "$real" >"$out/bin/watari"
+chmod +x "$out/bin/watari"; export DESK_PATH="$out/bin${DESK_PATH:+:$DESK_PATH}"
+"$desk" start 1600x1000 >"$out/picks.log" 2>&1 || { tail -20 "$out/picks.log"; exit 1; }
+ask() { "$desk" run qs ipc -c island call island "$@"; }
+fail() { echo "FAILED: $*"; exit 1; }
+
+a=$(ask accent); [ "$a" = "theme #cba6f7" ] || fail "the accent is not Mauve to begin with: $a"
+"$desk" say accent next; sleep 0.5
+a=$(ask accent); [ "${a%% *}" = red ] || fail "Super+Ctrl+A did not go on from Mauve to Red: $a"
+"$desk" say accent sky; sleep 0.5
+a=$(ask accent); [ "$a" = "sky #89dceb" ] || fail "the accent Sky was not taken: $a"
+"$desk" say accent theme; sleep 0.5
+a=$(ask accent); [ "$a" = "theme #cba6f7" ] || fail "back to the theme's own, it is not Mauve: $a"
+echo "ok: the accent is the theme's Mauve, goes on with Super+Ctrl+A and takes any by name"
+
+# A theme with fewer accents: by what it calls them, by our names, and the choice is kept for the next theme.
+set_() { "$desk" run watari theme "$@" 2>&1; }
+is() { for _ in $(seq 40); do a=$(ask accent); [ "$a" = "$1" ] && return; sleep 0.1; done; fail "$2: the accent is $a, not $1"; }
+of() { python3 -c 'import json,sys; t=json.load(open(sys.argv[1])); print(t["colours"][t["wears"][sys.argv[2]]])' "$here/../../quickshell/.config/quickshell/island/themes/$1.json" "$2"; }
+for t in rose-pine rose-pine-light gruvbox gruvbox-light; do
+  set_ $t >/dev/null
+  case $t in rose*) by="Rose=pink gold=yellow Foam=teal" no=aqua ;; *) by="orange=peach Aqua=teal purple=mauve" no=rose ;; esac
+  for one in $by; do set_ accent "${one%=*}"; is "${one#*=} $(of $t "${one#*=}")" "$t, ${one%=*}"; done
+  set_ accent sapphire; is "sapphire $(of $t blue)" "$t, sapphire"
+  ! said=$(set_ accent $no) || fail "$t took the accent $no"
+  [[ $said == *"has no accent \"$no\". Choose "*"next, theme or wallpaper" ]] || fail "$t, $no: it says $said"
+done
+set_ dark >/dev/null; is "sapphire #74c7ec" "back in dark"; set_ accent theme
+echo "ok: a theme with few accents takes them by its own names and ours, and says which it has"
+
+# An accent chosen while the theme changes: the island asks for a colour of the old theme, and Watari has its turn
+# once the new one is there. Here the lock that a change of theme holds is held until then.
+xw=$("$desk" run sh -c 'echo $HOME')/.local/state/xw; sleep 1; : >"$out/asked"
+exec 8>"$xw/lock"; flock 8
+"$desk" say accent blue
+for _ in $(seq 40); do grep -q '#89b4fa' "$out/asked" && break; sleep 0.1; done
+grep -q '#89b4fa dark$' "$out/asked" || fail "the island did not ask for Catppuccin's blue: $(cat "$out/asked")"
+echo gruvbox-light >"$xw/theme"; exec 8>&-
+is "blue $(of gruvbox-light blue)" "blue, while the theme changes"
+for _ in $(seq 40); do [ "$(sed 's/ .*//' "$xw/accent" | paste -sd ' ')" = "blue gruvbox-light" ] && break; sleep 0.1; done
+[ "$(sed 's/ .*//' "$xw/accent" | paste -sd ' ')" = "blue gruvbox-light" ] || fail "the programs have $(cat "$xw/accent")"
+sleep 1; [ ! -s "$out/said" ] || fail "an accent and a theme at once: $(cat "$out/said")"
+! set_ accent '#89b4fa' || fail "Gruvbox took a colour of Catppuccin's from the user"
+grep -q 'has no accent "#89b4fa"' "$out/said" || fail "nothing is said of a wrong colour"
+set_ dark >/dev/null; is "blue #89b4fa" "back in dark"; set_ accent theme
+echo "ok: an accent chosen while the theme changes is the one of that name in the new theme"
+
+"$desk" say wallpapers; sleep 2.5
+mapfile -t all < <(ask wallpapers)
+now=$(ask wallpaper)
+at=-1; for i in "${!all[@]}"; do [ "${all[$i]}" = "$now" ] && at=$i; done
+[ "$at" -ge 0 ] || fail "the wallpaper on the wall is not among the pictures: $now"
+# The number of steps to the first picture of the next theme's folder.
+folder=${now%/*}; steps=0
+for ((i = at + 1; i < ${#all[@]}; i++)); do steps=$((steps + 1)); [ "${all[$i]%/*}" != "$folder" ] && break; done
+want=${all[$((at + steps))]}
+for ((i = 0; i < steps; i++)); do "$desk" key -k Right; sleep 0.25; done
+"$desk" key -k Return; sleep 2
+got=$(ask wallpaper)
+[ "$got" = "$want" ] || fail "chose ${want#*wallpapers/}, got ${got#*wallpapers/}"
+grep -q "^$want\$" "$("$desk" run sh -c 'echo $HOME')/.cache/wallpaper/current" || fail "the choice was not kept for next time"
+echo "ok: the wallpaper chosen in the picker is the one on the wall (${want#*wallpapers/}, $steps along)"
+
+# ~/wallpapers is a link, here as on a real system. A wallpaper given by the link's
+# target, or saved that way by an older Watari, still has to match the lists.
+home=$("$desk" run sh -c 'echo $HOME'); real=$(readlink -f "$home/wallpapers"); file=$home/.cache/wallpaper/current
+[ "$real" != "$home/wallpapers" ] || fail "~/wallpapers is not a link here"
+on() { "$desk" run "$@" >/dev/null 2>&1; }
+up() { local n; for ((n = 0; n < 60; n++)); do [ "$(ask wallpaper)" = "$home/wallpapers/$1.png" ] && [ "$(cat "$file")" = "$home/wallpapers/$1.png" ] && return; sleep 0.1; done
+  fail "$2: not $1, but $(ask wallpaper) on the wall and $(cat "$file") in the file"; }
+stays() { up "$1" "$2"; sleep 1; up "$1" "$2, a second later"; }
+on watari wallpaper "$real/light/nagisa.png"; stays light/nagisa "named by where the link leads"
+"$desk" say wallpapers; sleep 1.5; "$desk" key -k Return; stays light/nagisa "Enter in the picker, which opens on it"
+echo "$real/dark/nagisa.png" >"$file"; sleep 0.5
+[ "$(ask wallpaper)" = "$home/wallpapers/dark/nagisa.png" ] || fail "a file from before gave $(ask wallpaper)"
+on watari theme ukiyo; on watari wallpaper "$real/ukiyo/susuki.png"; on watari theme ukiyo-light; stays ukiyo-light/susuki "Susuki by day"
+echo "ok: a wallpaper matches the lists, whichever path it was given by"
+
+theme() { [ "$("$desk" run watari theme)" = "$1" ] || fail "$2: the theme is $("$desk" run watari theme), not $1"; }
+# Runs the commands 0.1 s apart, before the previous one has taken effect.
+quick() { local p=() c; for c in "$@"; do on sh -c "$c" & p+=($!); sleep 0.1; done; wait "${p[@]}"; }
+quick "watari theme dark" "watari theme light" "watari theme ukiyo"; theme ukiyo "three themes quickly"; stays ukiyo/yoake "three themes quickly"
+quick "watari theme toggle" "watari theme toggle" "watari theme toggle"; theme ukiyo-light "toggled three times"
+quick "watari theme toggle" "watari theme toggle"; theme ukiyo-light "toggled there and back"; stays ukiyo-light/yoake "toggled there and back"
+quick "watari theme dark" "watari wallpaper $home/wallpapers/light/nagisa.png"; theme dark "a theme, then a wallpaper"; stays light/nagisa "a theme, then a wallpaper"
+quick "watari wallpaper $home/wallpapers/ukiyo/susuki.png" "watari theme ukiyo-light"; stays ukiyo-light/susuki "a wallpaper, then a theme"
+on watari wallpaper "$home/wallpapers/ukiyo-light/yoake.png"; quick "watari wallpaper next" "watari wallpaper next" "watari wallpaper next"
+on watari wallpaper previous; on watari wallpaper previous; on watari wallpaper previous; stays ukiyo-light/yoake "three further and three back"
+"$desk" say wallpapers; sleep 1.5; "$desk" key -k Home; sleep 0.3; "$desk" key -k space -k Escape; stays ukiyo-light/yoake "Space and Escape at once"
+"$desk" say wallpapers; sleep 1.5; "$desk" key -k Home -k space -k Return; stays dark/garyu "Space and Enter at once"
+echo "ok: of several quick choices of theme and wallpaper the last one wins"

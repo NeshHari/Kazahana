@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# Calendar, timers, alarms, stopwatch and world clock, all by keys.
+#
+# Events are written in plain words, changed and deleted, and looked up with Watari;
+# calendars that appear meanwhile are noticed; a timer and an alarm ring with the
+# widget closed, and are answered on the notification and by key.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}/time
+PATH="$here/.tools/bin:$PATH"
+rm -rf "$out"; mkdir -p "$out/bin"
+trap '"$desk" stop; "$here/sound-server" stop "$out/sound"' EXIT
+fail() { echo "FAILED: $*"; "$desk" shot "$out/failed.png"; clock state; echo; tail -5 "$dir/island.log"; exit 1; }
+# A real PipeWire with a pretended speaker.
+"$here/sound-server" start "$out/sound" one || exit 1
+export PIPEWIRE_RUNTIME_DIR=$out/sound
+# Whether the bell has a stream there. The little sounds of the island are off, as theirs has the same name.
+rings() { pw-cli ls Node | grep -q 'node.name = "suikin"'; }
+# notify-send is the real one, from PATH or from the Nix store.
+if ! command -v notify-send >/dev/null; then
+  for n in /nix/store/*-libnotify-*/bin/notify-send; do [ ! -x "$n" ] || ln -sf "$n" "$out/bin/notify-send"; done
+  [ -e "$out/bin/notify-send" ] || { echo "FAILED: notify-send (libnotify) is not installed"; exit 1; }
+fi
+cat >"$out/state.py" <<'PY'
+import json, time
+now = int(time.time() * 1000)
+# The format from when there was only one timer, and an alarm that comes due during this check:
+# not before the widget is closed again, on a busy machine too.
+print(json.dumps({"sounds": "off", "timer": {"total": 1500, "left": 1112, "end": 0}, "watch": {"start": 0, "elapsed": 5000}, "tasks": [{"name": "Stays", "done": False}],
+  "alarms": [{"id": 5, "name": "Gym", "minutes": 390, "days": [0, 1, 2, 3, 4, 5, 6], "on": True, "due": now + 100000, "snooze": 0}]}))
+PY
+DESK_PATH=$out/bin DESK_STATE=$out/state.py DESK_ENV="TZ=Europe/Berlin PIPEWIRE_RUNTIME_DIR=$out/sound" "$desk" start 1600x1000 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+export TZ=Europe/Berlin
+share=$dir/home/.local/share own=$dir/home/.local/share/xw/agenda.ics
+. "$here/alive.sh"
+ipc() { timeout 10 "$desk" run qs ipc -c island call "$@"; }
+clock() { ipc clock "$@"; }
+key() { "$desk" key "$@"; sleep 0.12; }
+# is "what" EXPRESSION COMMAND...: repeats the command until the python expression is true of its JSON, s.
+is() { # name, expression, command...
+  local name=$1 e=$2; shift 2
+  for _ in $(seq 60); do "$@" 2>/dev/null | python3 -c "import json,sys; s=json.load(sys.stdin); sys.exit(0 if ($e) else 1)" 2>/dev/null && return; sleep 0.1; done
+  echo "got: $("$@" | cut -c1-700)"; fail "this does not hold: $name"
+}
+at() { date -d "$1" +%F; }
+# Waits until the highlight (Honey.qml) rests under the chosen thing: a Python expression with s, the widget's state.
+lies() { is "the highlight rests where $1" "(lambda s: s['still'] and ($1))(s['says'])" ipc island stream; }
+events() { "$desk" run env TZ=Europe/Berlin watari agenda "$(at "$1")" "$(at "$1 + 1 day")"; }
+named() { echo "[e for e in s['events'] if e['title']=='$1']"; }
+
+is "the timer in the old format is there" "s['timers'][0]['left']==1112 and not s['timers'][0]['on']" clock state
+is "it is ready" "s['ready'] and not s['today']" ipc agenda state
+
+# --- Calendars that appear while the island runs.
+"$desk" run python3 "$here/calendars.py" "$share"
+is "new calendars are noticed" "'Dinner with Ana' in s['today'] and 'Winter solstice' in s['today']" ipc agenda state
+soon=$(date -d '+9 min' +%Y%m%dT%H%M00)
+printf 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:soon\r\nSUMMARY:Leave for the train\r\nDTSTART;TZID=Europe/Berlin:%s\r\nDURATION:PT20M\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n' "$soon" >"$share/calendars/home/family/soon.ics"
+if [ "$(date -d '+9 min' +%F)" = "$(date +%F)" ]; then is "what begins soon is next" "s['next']=='Leave for the train'" ipc agenda state; fi
+for _ in $(seq 50); do [[ $(ipc island notices) == *Calendar:1* ]] && break; sleep 0.1; done
+[[ $(ipc island notices) == *Calendar:1* ]] || fail "no reminder ten minutes before"
+rm "$share/calendars/home/family/soon.ics"
+is "a deleted calendar entry is gone" "'Leave for the train' not in s['today']" ipc agenda state
+"$desk" say dismiss
+echo "ok: entries come and go with the calendar files, and a reminder comes ten minutes before"
+
+# --- Writing, changing and deleting.
+"$desk" say calendar; sleep 1.2
+lies "s['light']==str(s['day'])"; key -k Right -k Right -k Down; lies "s['light']==str(s['day']) and s['day']==s['today']+9"
+key -k Next; lies "s['light']==str(s['day'])"; key -k t; lies "s['light']==str(s['day'])==str(s['today'])"
+key -k n; key "Dinner with Tom tomorrow 19:30 for 2h at Luigi's"; key -k Return
+is "an event in plain words" "$(named 'Dinner with Tom')[0]['place']==\"Luigi's\" and $(named 'Dinner with Tom')[0]['end']-$(named 'Dinner with Tom')[0]['start']==7200000" events tomorrow
+[ "$(stat -c %a "$own")" = 600 ] || fail "our calendar can be read by others"
+sleep 0.4
+# Its day is chosen now, and has other events, so go down to the last.
+key -k Return -k Down -k Down -k Down -k Down; key -k e; sleep 0.3
+key -M ctrl -k a -m ctrl; key "Supper with Tom tomorrow 20:00-21:00"; key -k Return
+is "it is changed" "not $(named 'Dinner with Tom') and $(named 'Supper with Tom')[0]['place']=='' and $(named 'Supper with Tom')[0]['end']-$(named 'Supper with Tom')[0]['start']==3600000" events tomorrow
+sleep 0.4
+key -k Return -k Down -k Down -k Down -k Down; key -k Delete; sleep 0.3
+is "one press does not delete" "$(named 'Supper with Tom')" events tomorrow
+key -k Delete
+is "the second does" "not $(named 'Supper with Tom')" events tomorrow
+sleep 0.3; key -k t
+# One of a series, some 60 days ahead, where we have no other events.
+key -k Next -k Next; key -k n; key "Choir every day 5:00 until 5:30"; key -k Return; sleep 0.5
+first=$("$desk" run env TZ=Europe/Berlin watari agenda "$(at today)" "$(at 'today + 90 days')" | python3 -c "import json,sys,datetime as d; print(d.datetime.fromtimestamp(min(e['start'] for e in json.load(sys.stdin)['events'] if e['title']=='Choir')/1000).date())")
+[ "$first" \> "$(at 'today + 55 days')" ] || fail "Page Down does not go to another month: $first"
+key -k Right; key -k Return; key -k Delete; sleep 0.3; key -k 1
+is "one of a series goes" "not $(named Choir)" events "$first + 1 day"
+is "the island knows it too" "not [e for e in s if e['title']=='Choir']" ipc agenda on "$(at "$first + 1 day")"
+key -k u; is "U brings it back into its series" "$(named Choir)" events "$first + 1 day"; sleep 0.5
+key -k Return; key -k Delete; sleep 0.3; key -k 1; is "and it goes again" "not $(named Choir)" events "$first + 1 day"
+is "the one before stays" "$(named Choir)" events "$first"
+is "the one after stays" "$(named Choir)" events "$first + 2 days"
+# If the day still has other events, the first Left only goes back to the month; then one more to the day before.
+[ "$(ipc agenda on "$(at "$first + 1 day")")" = "[]" ] || key -k Left
+key -k Left; key -k Return; key -k e; sleep 0.2; key -k 2; sleep 0.3; key -M ctrl -k a -m ctrl
+key "Choir $first 5:30-6:30 every day"; key -k Return
+is "all of a series change" "$(named Choir)[0]['end']-$(named Choir)[0]['start']==3600000" events "$first + 5 days"
+is "and the deleted one stays deleted" "not $(named Choir)" events "$first + 1 day"
+key -k n; key "   "; key -k Return; key -k Escape; sleep 0.2
+[[ $(ipc island panel) == calendar ]] || fail "Escape in the field closes the widget"
+key -k Escape; sleep 0.5; closed || fail "Escape does not close it"
+[ "$(grep -c BEGIN:VEVENT "$own")" = "$(grep -c END:VEVENT "$own")" ] && ! ls -A "$(dirname "$own")" | grep -q new || fail "something is left over in our calendar"
+echo "ok: events are written in plain words, changed and deleted at the second press, one of a series or all of it"
+
+# --- The calendars change between the two presses: only the chosen event may go.
+d=$(at 'today + 33 days'); "$desk" say calendar; sleep 1.2
+for e in "Keep this $d 10:00-10:30" "Let this go $d 11:00-11:30" "Comes after $d 12:00-12:30"; do key -k n; key "$e"; key -k Return; sleep 0.6; done
+is "three are written" "$(named 'Keep this') and $(named 'Let this go') and $(named 'Comes after')" events "$d"
+chosen() { is "$1 is chosen" "s['says']['event']=='$1'" ipc island stream; }
+# to EVENT: goes to it by keys, whatever else the day has.
+to() {
+  local now=
+  for _ in $(seq 9); do key -k Up; done
+  for _ in $(seq 9); do
+    sleep 0.2; now=$(ipc island stream | python3 -c "import json,sys; print(json.load(sys.stdin)['says']['event'])")
+    [ "$now" != "$1" ] || return 0
+    key -k Down
+  done
+  fail "the keys do not get to $1, but to $now"
+}
+key -k Return; to "Let this go"; key -k Delete
+is "Delete asks" "s['says']['armed']" ipc island stream
+printf 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:early\r\nSUMMARY:Comes early\r\nDTSTART;TZID=Europe/Berlin:%sT080000\r\nDURATION:PT20M\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n' "${d//-/}" >"$share/calendars/home/family/early.ics"
+is "an event that comes meanwhile is noticed" "[e for e in s if e['title']=='Comes early']" ipc agenda on "$d"
+chosen "Let this go"; key -k Delete; sleep 0.6
+# If that took too long, the first press has expired and this one asked again.
+[ "$(events "$d" | python3 -c "import json,sys; s=json.load(sys.stdin); print(len($(named 'Let this go')))")" = 0 ] || key -k Delete
+is "the chosen event goes" "not $(named 'Let this go')" events "$d"
+is "and nothing else" "$(named 'Keep this') and $(named 'Comes after')" events "$d"
+# Another program deletes the chosen event: the next one is chosen then, and must not go at the second press.
+chosen "Comes after"; to "Keep this"; key -k Delete
+is "Delete asks" "s['says']['armed']" ipc island stream
+read -r uid of < <(events "$d" | python3 -c "import json,sys; s=json.load(sys.stdin); e=$(named 'Keep this')[0]; print(e['uid'], e['key'])")
+"$desk" run env TZ=Europe/Berlin watari agenda remove "$uid" "$of" all >/dev/null
+chosen "Comes after"; key -k Delete; sleep 0.6
+is "the one after it is not deleted by the second press" "$(named 'Comes after')" events "$d"
+# A held key must not count as two presses.
+key -k Escape; sleep 0.2; printf 'd 111\ns 1600\nu 111\n' >"$dir/kin"; sleep 2
+is "a held Delete only asks" "$(named 'Comes after')" events "$d"
+rm "$share/calendars/home/family/early.ics"; key -k Escape; key -k Escape; key -k Escape; sleep 0.5
+[[ -z $(ipc island panel) ]] || "$desk" say calendar; sleep 0.5
+echo "ok: if the calendars change between the two presses, only the chosen event goes"
+
+# --- The alarm rings by itself, with the widget closed.
+for _ in $(seq 1100); do clock state | grep -q '"kind":"alarm"' && break; sleep 0.1; done
+is "the alarm rings with the widget closed" "s['ringing'][0]['name']=='Gym' and s['alarms'][0]['on']" clock state
+[[ $(ipc island notices) == *Clock:1* ]] || { sleep 1; [[ $(ipc island notices) == *Clock:1* ]]; } || fail "an alarm without a notification"
+for _ in $(seq 30); do rings && break; sleep 0.1; done; rings || fail "an alarm without a sound"
+"$desk" say clock; sleep 1; "$desk" shot "$out/rings.png"
+key -k s
+is "S snoozes" "not s['ringing'] and s['alarms'][0]['snooze']>0" clock state
+sleep 0.5; [[ $(ipc island notices) != *Clock* ]] || fail "the notification stays after the answer"
+! rings || { sleep 1; ! rings; } || fail "it still rings after S"
+key -k 2; key -k n; key "7:30 weekdays swim"; key -k Return
+is "an alarm in plain words" "[a for a in s['alarms'] if a['name']=='Swim' and a['days']==[0,1,2,3,4] and a['minutes']==450 and a['on']]" clock state
+lies "s['light']==str(s['row']) and s['tab']=='Alarms'"
+key -k space; is "Space turns it off" "[a for a in s['alarms'] if a['name']=='Swim' and not a['on']]" clock state
+key -k Delete; key -k Delete; is "deleted at the second press" "len(s['alarms'])==1" clock state
+echo "ok: an alarm rings with the widget closed and is snoozed, and others are set and deleted"
+
+# --- Several timers.
+key -k 1; key -k n; key "12m tea"; key -k Return
+key -k Return
+is "several timers at once" "[r['name'] for r in s['running']]==['Tea',''] and len(s['timers'])==3" clock state
+lies "s['light']==str(s['row']) and s['tab']=='Timers'"
+key -k Up; lies "s['light']==str(s['row'])"; key -k Down; lies "s['light']==str(s['row'])"
+key -k plus; key -k space
+is "a minute more, and paused" "s['timers'][2]['left']>900 and not s['timers'][2]['on']" clock state
+key -k Delete; is "a paused timer goes at one press" "len(s['timers'])==2" clock state
+key -k n; key "2s egg"; key -k Return; key -k Escape
+for _ in $(seq 40); do [ "$(ipc island countdown)" = "Time’s up" ] && break; sleep 0.1; done
+is "a timer rings with the widget closed" "s['ringing'][0]['name']=='Egg'" clock state
+sleep 0.8; "$desk" say dismiss
+is "dismissing the notification stops it" "not s['ringing'] and [t['name'] for t in s['timers']]==['','Tea']" clock state
+[[ $(ipc island countdown) == 1[012]:* ]] || fail "the bar does not show the timer that ends first: $(ipc island countdown)"
+echo "ok: several timers run by name, and dismissing the notification stops the ringing one"
+
+# --- The stopwatch and the world clock.
+"$desk" say clock; sleep 0.8; key -k 3; key -k space; sleep 0.7; key -k l; sleep 0.5; key -k l; key -k space
+is "laps" "len(s['laps'])==2 and s['laps'][1]>s['laps'][0]>5000 and s['elapsed']>=s['laps'][1]" clock state
+key -k r; is "one press does not reset it" "s['elapsed']>0" clock state; key -k r; is "the second does" "s['elapsed']==0 and not s['laps']" clock state
+key -k 4; key -k n; sleep 0.6; key kyot; sleep 0.3; key -k Return; key -k n; key "united sta"; sleep 0.2; key -k Down -k Return
+is "cities by name and by country" "s['cities'][0]=='Kyoto' and len(s['cities'])==2" clock state
+lies "s['light']==str(s['row']) and s['tab']=='World'"
+key -k Delete; key -k Delete; is "a city is removed" "s['cities']==['Kyoto']" clock state
+"$desk" shot "$out/world.png"; key -k Escape
+python3 - "$dir/home/.local/state/island.json" <<'PY'
+import json, sys, time
+time.sleep(0.5)
+assert json.load(open(sys.argv[1]))["tasks"] == [{"name": "Stays", "done": False}]
+PY
+. "$here/own-pids.sh"; [ -n "$(own_pids "$dir/run" 'watari agenda watch')" ] || fail "watari does not watch the calendars"
+if grep -Ei 'binding loop|TypeError|ReferenceError|failed to load|was dropped|Unable to assign' "$dir/island.log"; then echo "FAILED: errors in island.log"; exit 1; fi
+echo "ok: laps, a reset at the second press, and cities; no error in the log"

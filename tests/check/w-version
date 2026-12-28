@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# The version in the settings: what Watari knows of it, both switches, and Update and Back in a terminal that stays open.
+#
+#   LOOK=dark,light SIZE=1920x1080 w-version     only takes pictures, in these themes
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+rm -rf "$out"; mkdir -p "$out"
+bin=$(mktemp -d); trap 'rm -rf "$bin"' EXIT
+# In place of `watari update`: nobody is asked for a version, and nothing is installed. The rest is the real one.
+cat >"$bin/watari" <<W
+#!/bin/sh
+[ "\$1" = update ] || { PATH=\${PATH#$bin:}; exec watari "\$@"; }
+shift
+case "\$*" in json) cat "$bin/it" ;; *) echo "\$*" >>"$bin/asked"; [ ! -e "$bin/next" ] || mv "$bin/next" "$bin/it" ;; esac
+W
+printf '#!/bin/sh\nfor a; do printf "%%s\\n" "$a"; done >"%s/terminal"\n' "$bin" >"$bin/ghostty"
+chmod +x "$bin"/*
+is_() { printf '{"version":"0.1.0","follow":"%s","daily":%s,"new":%s,"ready":%s,"back":%s,"stayed":null}\n' "$@"; }
+is_ steady false '"0.2.0"' null '"0.0.9"' >"$bin/it"
+export DESK_PATH=$bin; begin "${SIZE:-1600x1000}"; trap '"$desk" stop; rm -rf "$bin"' EXIT
+
+ipc() { timeout 10 "$desk" run qs ipc -c island call "$@"; }
+_is() { ipc settings state | python3 -c 'import json,sys; s=json.load(sys.stdin); v=s["version"]; sys.exit(0 if eval(sys.argv[1]) else 1)' "$1" 2>/dev/null; }
+is() { wait_ _is "$1" || fail "this does not hold: $1. It is $(ipc settings state)"; }
+to() { for _ in $(seq 15); do _is "s['part' if s['list'] else 'at']=='$1'" && return; key -k Down; sleep 0.08; done; fail "Down does not get to $1: $(ipc settings state)"; }
+# A panel that is opened again before it has gone is still the same one.
+into() { rest; sleep 0.6; ask open settings; opened settings; "$desk" keyed settings; is "v"; to version; key -k Return; is "s['list']=='version' and s['part']"; }
+asked() { wait_ grep -qx "$1" "$bin/asked" || fail "Watari was not asked: $1"; }
+
+if [ -n "${LOOK:-}" ]; then
+  for t in ${LOOK//,/ }; do
+    theme "$t"; rest; sleep 0.6; ask open settings; opened settings; "$desk" keyed settings; is "v"; to version; shot line; key -k Return; is "s['list']=='version'"; to steady; shot page; ask close; opened ""
+  done
+  clean; exit
+fi
+
+into; is "s['part']=='update'"; shot page
+is_ newest false '"0.2.0"' null '"0.0.9"' >"$bin/next"; to steady; key -k space; asked newest; is "v['follow']=='newest'"
+is_ steady false '"0.2.0"' null '"0.0.9"' >"$bin/next"; key -k Right; asked steady; is "v['follow']=='steady'"
+is_ steady true '"0.2.0"' null '"0.0.9"' >"$bin/next"; to daily; key -k space; asked "daily on"; is "v['daily']"
+is_ steady false '"0.2.0"' null '"0.0.9"' >"$bin/next"; key -k space; asked "daily off"; is "not v['daily']"
+ok "both switches ask Watari, by Space and by the arrows"
+
+to update; key -k Return; opened ""; wait_ grep -q "Press Enter to close" "$bin/terminal" || fail "no terminal"
+grep -qx back "$bin/terminal" && fail "Update goes back"; rm "$bin/terminal"
+into; to back; key -k Return; opened ""; wait_ grep -qx back "$bin/terminal" || fail "no terminal that goes back"
+ok "Update and Back open a terminal that stays open"
+
+is_ steady false null null null >"$bin/it"; : >"$bin/asked"; into; is "s['part']=='look'"; shot none
+key -k Up; is "s['part']=='daily'"; key -k Down; is "s['part']=='look'"; sleep 1; [ ! -s "$bin/asked" ] || fail "it asked by itself: $(cat "$bin/asked")"
+is_ steady false '"0.2.0"' null null >"$bin/next"; key -k Return; asked look; is "v['new']=='0.2.0' and s['part']=='update'"
+key -k Escape; is "s['list']=='' and s['at']=='version'"; key -k Escape; opened ""
+ok "nothing new and nothing before: only Look is there, which asks once it is pressed, and Escape goes back and out"
+clean

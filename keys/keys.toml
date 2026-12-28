@@ -1,0 +1,1307 @@
+# Every key of the desktop, once, for xmonad, niri and Hyprland alike.
+#
+# `keys/build` writes the bindings of all three from this file, and the list of keys
+# the island shows (M-S-/). Change a key here, then run `python3 keys/build`;
+# `tests/check/run keys` fails while a written file differs from this one.
+#
+# keys      as in xmonad: M is Super, S Shift, C Ctrl, M1 Alt. H is Hyper, which is Caps Lock held: all four.
+#           {n} stands for the workspaces 1 to 5.
+# group     the heading in the list
+# does      its line in the list: a verb first, or the name of what it opens
+# xmonad    a Haskell expression of type X (), in Custom.MyKeyList
+# niri      the inside of a niri bind: actions and their arguments
+# hyprland  a Lua expression: a dispatcher or a function, see hypr/keys.lua
+# island    for all three: a command to the island, such as "today" or "volume +1"
+# run       for all three: a shell command. xmonad, niri or hyprland beside it wins there
+# part      what it belongs to in parts.toml, if that can be left out and the key says no island = "…" that
+#           goes with it: then the list on the screen leaves it out too
+# repeat    true if it repeats while held (niri and Hyprland; niri also repeats focus and move)
+# locked    true if it also works on the lock screen
+# near      a note under the line: which desktops cannot do this, or what they do instead
+#
+# A desktop without an entry has nothing for that key, and its list leaves the key out.
+
+# ---------------------------------------------------------------- Programs
+
+[[key]]
+keys = "M-<Return>"
+group = "Programs"
+does = "Terminal"
+xmonad = 'spawn "~/scripts/terminal.sh"'
+niri = 'spawn "sh" "-c" "exec ~/scripts/terminal.sh";'
+hyprland = 'run("~/scripts/terminal.sh")'
+
+[[key]]
+keys = "M-b"
+group = "Programs"
+does = "Browser"
+run = "watari browser"
+
+[[key]]
+keys = "M-t"
+group = "Programs"
+does = "Quick commands: a small terminal that comes and goes"
+xmonad = 'pad "quick commands"'
+niri = 'spawn "watari" "scratch" "quick.commands";'
+near = "niri: again closes it, with what runs in it."
+hyprland = 'run("watari scratch quick.commands")'
+
+[[key]]
+keys = "M-C-n"
+group = "Programs"
+does = "Utakata: a scratchpad for notes and sums; again hides it"
+part = "utakata"
+xmonad = 'pad "utakata"'
+niri = 'spawn "utakata";'
+hyprland = 'run("utakata")'
+
+[[key]]
+keys = "M-C-S-n"
+group = "Programs"
+does = "Put the selected text in a new Utakata note"
+part = "utakata"
+xmonad = 'spawn "utakata new --selected"'
+niri = 'spawn "utakata" "new" "--selected";'
+hyprland = 'run("utakata new --selected")'
+
+[[key]]
+keys = "<Print>"
+group = "Programs"
+does = "Screenshot: choose a window or part of the screen, draw on it, copy or save it"
+island = "shot"
+
+[[key]]
+keys = "S-<Print>"
+group = "Programs"
+does = "Screenshot of every screen"
+xmonad = 'spawn "~/scripts/screenshot.sh full"'
+niri = 'spawn-sh "~/scripts/screenshot.sh full";'
+hyprland = 'run("~/scripts/screenshot.sh full")'
+
+[[key]]
+keys = "C-<Print>"
+group = "Programs"
+does = "Screenshot of a window or part of the screen, saved at once"
+island = "shot save"
+
+[[key]]
+keys = "C-S-<Print>"
+group = "Programs"
+does = "Screenshot of the same part as last time, saved at once"
+island = "shot last"
+
+[[key]]
+keys = "M-<Print>"
+group = "Programs"
+does = "Record the screen, or a window or part of it; again to stop"
+island = "record"
+
+# ---------------------------------------------------------------- Hyper: Caps Lock held
+#
+# One hand for what the desktop has already, each with the letter it has elsewhere.
+# watari/src/hyper.rs makes the key.
+
+[[key]]
+keys = "H-b"
+group = "Hyper"
+does = "Go to the browser, or start it; again for its next window, or back"
+xmonad = 'goTo "browser"'
+niri = 'spawn "watari" "go" "browser";'
+hyprland = 'run("watari go browser")'
+
+[[key]]
+keys = "H-e"
+group = "Hyper"
+does = "Go to the editor, or start it"
+xmonad = 'goTo "editor"'
+niri = 'spawn "watari" "go" "editor";'
+hyprland = 'run("watari go editor")'
+
+[[key]]
+keys = "H-f"
+group = "Hyper"
+does = "Go to the files, or open them"
+xmonad = 'goTo "files"'
+niri = 'spawn "watari" "go" "files";'
+hyprland = 'run("watari go files")'
+
+[[key]]
+keys = "H-t"
+group = "Hyper"
+does = "Go to the terminal, or start one"
+xmonad = 'goTo "terminal"'
+niri = 'spawn "watari" "go" "terminal";'
+hyprland = 'run("watari go terminal")'
+
+[[key]]
+keys = "H-n"
+group = "Hyper"
+does = "Notes: Utakata; again hides it"
+part = "utakata"
+xmonad = 'pad "utakata"'
+niri = 'spawn "utakata";'
+hyprland = 'run("utakata")'
+
+[[key]]
+keys = "H-a"
+group = "Hyper"
+does = "Calendar"
+island = "calendar"
+
+[[key]]
+keys = "H-d"
+group = "Hyper"
+does = "To-dos"
+island = "tasks"
+
+[[key]]
+keys = "H-m"
+group = "Hyper"
+does = "Music"
+island = "music"
+
+# ---------------------------------------------------------------- The island
+
+[[key]]
+keys = "M-p"
+group = "Island"
+does = "Open anything: programs, windows, files, sums, emoji, commands and panels"
+island = "launcher"
+
+[[key]]
+keys = "M-S-p"
+group = "Island"
+does = "Emoji: find one by name and copy it"
+island = "emoji"
+
+[[key]]
+keys = "M-S-b"
+group = "Island"
+does = "Move the bar between the top and left edges"
+island = "side"
+
+[[key]]
+keys = "M-M1-b"
+group = "Island"
+does = "Bar: bring out what is tucked away; again, or Escape, puts it back"
+island = "unfold"
+
+[[key]]
+keys = "M-/"
+group = "Island"
+does = "Today: your day at a glance; Tab goes on through all the widgets"
+island = "today"
+
+[[key]]
+keys = "M-S-a"
+group = "Island"
+does = "Calendar, and what is on"
+island = "calendar"
+
+[[key]]
+keys = "M-S-d"
+group = "Island"
+does = "To-dos and quick notes"
+island = "tasks"
+
+[[key]]
+keys = "M-S-m"
+group = "Island"
+does = "Music: what is playing, and its controls"
+island = "music"
+
+[[key]]
+keys = "M-C-r"
+group = "Island"
+does = "Uneri, the visualiser: what you hear as a ring of oil; again hides it"
+xmonad = 'spawn "~/scripts/uneri.sh"'
+niri = 'spawn "sh" "-c" "exec ~/scripts/uneri.sh";'
+hyprland = 'run("~/scripts/uneri.sh")'
+
+[[key]]
+keys = "M-S-s"
+group = "Island"
+does = "Sound: every program, speaker and microphone"
+island = "sound"
+
+[[key]]
+keys = "M-S-i"
+group = "Island"
+does = "System: processor, memory, network and battery"
+island = "monitor"
+
+[[key]]
+keys = "M-C-c"
+group = "Island"
+does = "Connections: Wi-Fi, Bluetooth and VPN"
+island = "links"
+
+[[key]]
+keys = "M-S-u"
+group = "Island"
+does = "Clock: timers, alarms, stopwatch and world clock"
+island = "clock"
+
+[[key]]
+keys = "M-u"
+group = "Island"
+does = "Weather: by the hour and by the day"
+island = "weather"
+
+[[key]]
+keys = "M-C-v"
+group = "Island"
+does = "Sums, units and currencies"
+island = "convert"
+
+[[key]]
+keys = "M-v"
+group = "Island"
+does = "Files: find them by initials, folder or type"
+island = "files"
+
+[[key]]
+keys = "M-y"
+group = "Island"
+does = "Clipboard: what you copied"
+island = "clipboard"
+
+[[key]]
+keys = "M1-<Tab>"
+group = "Island"
+does = "Windows: pick one"
+island = "windows"
+
+[[key]]
+keys = "M-o"
+group = "Island"
+does = "Overview: all workspaces; drag a window to another"
+island = "overview"
+
+[[key]]
+keys = "M-S-o"
+group = "Island"
+does = "The desktop's own overview"
+niri = 'toggle-overview;'
+near = "niri only. xmonad and Hyprland have none of their own, so the island's opens there."
+xmonad = 'island "overview"'
+hyprland = 'ui("overview")'
+
+[[key]]
+keys = "M-i"
+group = "Island"
+does = "Control centre: switches, light, sound, theme, accent and power"
+island = "control"
+
+[[key]]
+keys = "M-C-z"
+group = "Island"
+does = "Keep awake: the screen stays on and does not lock; again to stop"
+island = "awake"
+
+[[key]]
+keys = "M-S-/"
+group = "Island"
+does = "This list of keys"
+island = "keys"
+
+[[key]]
+keys = "M-S-w"
+group = "Island"
+does = "Wallpapers"
+island = "wallpapers"
+
+[[key]]
+keys = "M-M1-,"
+group = "Island"
+does = "Settings: size, theme, fonts, sounds, currency and more"
+island = "settings"
+
+[[key]]
+keys = "M-C-w"
+group = "Island"
+does = "Change to the next wallpaper"
+xmonad = 'spawn "watari wallpaper next"'
+niri = 'spawn "watari" "wallpaper" "next";'
+hyprland = 'run("watari wallpaper next")'
+
+[[key]]
+keys = "M-C-S-w"
+group = "Island"
+does = "Turn living wallpapers on or off"
+part = "living-wallpapers"
+island = "living"
+
+[[key]]
+keys = "M-C-t"
+group = "Island"
+does = "Switch between dark and light"
+xmonad = 'spawn "watari theme toggle"'
+niri = 'spawn "watari" "theme" "toggle";'
+hyprland = 'run("watari theme toggle")'
+
+[[key]]
+keys = "M-C-S-t"
+group = "Island"
+does = "Turn the fluid while typing on or off"
+island = "water"
+
+[[key]]
+keys = "M-C-S-s"
+group = "Island"
+does = "Change the sounds of the buttons: dew, drop, cream or off"
+island = "sounds"
+
+[[key]]
+keys = "M-C-S-p"
+group = "Island"
+does = "Change the pointer: round arrow, drop, feather or glass"
+run = "watari pointer next"
+
+[[key]]
+keys = "M-C-a"
+group = "Island"
+does = "Change to the next accent colour"
+island = "accent next"
+
+[[key]]
+keys = "M-n"
+group = "Island"
+does = "Put the notice away"
+island = "dismiss"
+
+[[key]]
+keys = "M-S-n"
+group = "Island"
+does = "Notices: every notice, by program"
+island = "notifications"
+
+[[key]]
+keys = "M-C-<Space>"
+group = "Island"
+does = "Show or hide the bar"
+xmonad = 'island "hide" >> sendMessage ToggleStruts'
+niri = 'spawn "watari" "ui" "hide";'
+hyprland = 'ui("hide")'
+
+[[key]]
+keys = "M-<Escape>"
+group = "Island"
+does = "Lock, sleep, log out, restart or shut down"
+island = "power"
+
+[[key]]
+keys = "M-S-q"
+group = "Island"
+does = "Log out, after asking"
+island = "quit"
+
+# ---------------------------------------------------------------- Windows
+
+[[key]]
+keys = "M-c"
+group = "Windows"
+does = "Close the window"
+xmonad = 'kill'
+niri = 'close-window;'
+hyprland = 'd.window.close()'
+
+[[key]]
+keys = "M-S-c"
+group = "Windows"
+does = "Close every window on this workspace"
+xmonad = 'killAll'
+niri = 'spawn "watari" "close" "workspace";'
+hyprland = 'close_workspace'
+
+[[key]]
+keys = "M-h"
+group = "Windows"
+does = "Focus the window on the left"
+xmonad = 'focusSide L focusUp'
+niri = 'focus-column-left;'
+hyprland = 'd.focus({ direction = "left" })'
+
+[[key]]
+keys = "M-l"
+group = "Windows"
+does = "Focus the window on the right"
+xmonad = 'focusSide R focusDown'
+niri = 'focus-column-right;'
+hyprland = 'd.focus({ direction = "right" })'
+
+[[key]]
+keys = "M-j"
+group = "Windows"
+does = "Focus the next window"
+xmonad = 'focusDown'
+niri = 'focus-window-down-or-column-right;'
+hyprland = 'd.window.cycle_next({ next = true })'
+near = "niri: stops at the last one."
+
+[[key]]
+keys = "M-k"
+group = "Windows"
+does = "Focus the previous window"
+xmonad = 'focusUp'
+niri = 'focus-window-up-or-column-left;'
+hyprland = 'd.window.cycle_next({ next = false })'
+near = "niri: stops at the first one."
+
+[[key]]
+keys = "M-<Tab>"
+group = "Windows"
+does = "Focus the next window"
+xmonad = 'nextShown'
+niri = 'focus-window-down-or-column-right;'
+hyprland = 'd.window.cycle_next({ next = true })'
+near = "niri: stops at the last one."
+
+[[key]]
+keys = "M-S-<Tab>"
+group = "Windows"
+does = "Focus the previous window"
+xmonad = 'shownBefore'
+niri = 'focus-window-up-or-column-left;'
+hyprland = 'd.window.cycle_next({ next = false })'
+near = "niri: stops at the first one."
+
+[[key]]
+keys = "M-;"
+group = "Windows"
+does = "Focus the window you used last, on any workspace; again to go back"
+xmonad = 'lastWindow'
+niri = 'focus-window-previous;'
+hyprland = 'last_focus'
+
+[[key]]
+keys = "M-'"
+group = "Windows"
+does = "Focus the window that asks for attention"
+xmonad = 'urgentWindow'
+niri = 'spawn "watari" "urgent";'
+hyprland = 'urgent_focus'
+
+[[key]]
+keys = "M--"
+group = "Windows"
+does = "Put the window away; it stays open, and the others take its room"
+xmonad = 'withFocused minimizeWindow'
+near = "xmonad only."
+
+[[key]]
+keys = "M-="
+group = "Windows"
+does = "Bring back the window you put away last"
+xmonad = 'withLastMinimized maximizeWindowAndFocus'
+near = "xmonad only."
+
+[[key]]
+keys = "M-m"
+group = "Windows"
+does = "Focus the main window"
+xmonad = 'focusMaster'
+niri = 'focus-column-first;'
+hyprland = 'main_focus'
+near = "niri: the first column. Hyprland: in BSP and Tabs, the first window."
+
+[[key]]
+keys = "M-S-<Return>"
+group = "Windows"
+does = "Make this the main window"
+xmonad = 'promote'
+niri = 'move-column-to-first;'
+hyprland = 'main_swap'
+near = "xmonad: again to give the place back. niri: moves the column to the front. Hyprland: in BSP and Tabs, swaps with the first window."
+
+[[key]]
+keys = "M-S-j"
+group = "Windows"
+does = "Swap with the next window"
+xmonad = 'swapDown'
+niri = 'move-column-right;'
+hyprland = 'swap_by(1)'
+near = "niri: moves the whole column."
+
+[[key]]
+keys = "M-S-k"
+group = "Windows"
+does = "Swap with the previous window"
+xmonad = 'swapUp'
+niri = 'move-column-left;'
+hyprland = 'swap_by(-1)'
+near = "niri: moves the whole column."
+
+[[key]]
+keys = "M-S-h"
+group = "Windows"
+does = "Make the window narrower"
+xmonad = 'sendMessage Shrink'
+niri = 'set-column-width "-5%";'
+hyprland = 'd.window.resize({ x = -40, y = 0, relative = true })'
+repeat = true
+
+[[key]]
+keys = "M-S-l"
+group = "Windows"
+does = "Make the window wider"
+xmonad = 'sendMessage Expand'
+niri = 'set-column-width "+5%";'
+hyprland = 'd.window.resize({ x = 40, y = 0, relative = true })'
+repeat = true
+
+[[key]]
+keys = "M-a"
+group = "Windows"
+does = "Make the window shorter"
+xmonad = 'sendMessage MirrorShrink'
+niri = 'set-window-height "-5%";'
+hyprland = 'd.window.resize({ x = 0, y = -40, relative = true })'
+repeat = true
+
+[[key]]
+keys = "M-z"
+group = "Windows"
+does = "Make the window taller"
+xmonad = 'sendMessage MirrorExpand'
+niri = 'set-window-height "+5%";'
+hyprland = 'd.window.resize({ x = 0, y = 40, relative = true })'
+repeat = true
+
+[[key]]
+keys = "M-S-t"
+group = "Windows"
+does = "Float the window, or put it back in the tiles"
+xmonad = 'withFocused toggleFloat'
+niri = 'toggle-window-floating;'
+hyprland = 'd.window.float({ action = "toggle" })'
+
+[[key]]
+keys = "M-g"
+group = "Windows"
+does = "Jump to a window by its letter"
+xmonad = 'emConf >>= selectWindow >>= (`whenJust` windows . W.focusWindow)'
+near = "xmonad only."
+
+[[key]]
+keys = "M-x"
+group = "Windows"
+does = "Close a window by its letter"
+xmonad = 'emConf >>= selectWindow >>= (`whenJust` killWindow)'
+near = "xmonad only."
+
+# ---------------------------------------------------------------- Layouts
+
+[[key]]
+keys = "M-<Space>"
+group = "Layouts"
+does = "Change to the next layout: Tall, BSP, Tabs"
+xmonad = 'nextLayout'
+niri = 'toggle-column-tabbed-display;'
+hyprland = 'layout_next'
+near = "niri has columns, not layouts: the column turns into tabs and back."
+
+[[key]]
+keys = "M-S-<Space>"
+group = "Layouts"
+does = "Go back to the first layout and its original sizes"
+xmonad = 'resetLayout'
+niri = 'set-column-width "50%";'
+hyprland = 'layout_reset'
+near = "niri: the column goes back to half the screen."
+
+[[key]]
+keys = "M-f"
+group = "Layouts"
+does = "Maximise the window; again to go back"
+xmonad = 'sendMessage (Toggle MAXIMISE)'
+niri = 'maximize-column;'
+hyprland = 'd.window.fullscreen({ mode = "maximized" })'
+
+[[key]]
+keys = "M-S-f"
+group = "Layouts"
+does = "Make the window fullscreen, over the bar too; again to go back"
+xmonad = 'sendMessage (Toggle NBFULL)'
+niri = 'fullscreen-window;'
+hyprland = 'd.window.fullscreen({ mode = "fullscreen" })'
+
+[[key]]
+keys = "M-C-f"
+group = "Layouts"
+does = "Deep focus: the window alone in the middle, the rest away; again to go back"
+xmonad = 'sendMessage DeepToggle'
+run = "watari focus toggle"
+
+[[key]]
+keys = "M-C-S-f"
+group = "Layouts"
+does = "Adjust deep focus"
+island = "adjust"
+
+[[key]]
+keys = "M-C-="
+group = "Layouts"
+does = "Make deep focus bigger"
+run = "watari focus size +5"
+repeat = true
+
+[[key]]
+keys = "M-C--"
+group = "Layouts"
+does = "Make deep focus smaller"
+run = "watari focus size -5"
+repeat = true
+
+[[key]]
+keys = "M-,"
+group = "Layouts"
+does = "Add a window to the main area"
+xmonad = 'sendMessage (IncMasterN 1)'
+niri = 'consume-or-expel-window-left;'
+hyprland = 'd.layout("addmaster")'
+near = "niri: the window joins the column on its left, or leaves its own. Hyprland: in Tall only."
+
+[[key]]
+keys = "M-."
+group = "Layouts"
+does = "Take a window out of the main area"
+xmonad = 'sendMessage (IncMasterN (-1))'
+niri = 'spawn "watari" "untab";'
+hyprland = 'd.layout("removemaster")'
+near = "niri: the window leaves its column to the right. Hyprland: in Tall only."
+
+[[key]]
+keys = "M-C-b"
+group = "Layouts"
+does = "Show or hide the borders"
+xmonad = 'sendMessage (Toggle NOBORDERS)'
+near = "xmonad only."
+
+[[key]]
+keys = "M-C-S-k"
+group = "Layouts"
+does = "Widen the gap at the screen's edges"
+xmonad = 'incScreenSpacing 5'
+near = "xmonad only."
+
+[[key]]
+keys = "M-C-S-j"
+group = "Layouts"
+does = "Narrow the gap at the screen's edges"
+xmonad = 'decScreenSpacing 5'
+near = "xmonad only."
+
+[[key]]
+keys = "M-C-S-l"
+group = "Layouts"
+does = "Widen the gaps between windows"
+xmonad = 'incWindowSpacing 5'
+near = "xmonad only."
+
+[[key]]
+keys = "M-C-S-h"
+group = "Layouts"
+does = "Narrow the gaps between windows"
+xmonad = 'decWindowSpacing 5'
+near = "xmonad only."
+
+[[key]]
+keys = "M-M1-<Space>"
+group = "Layouts"
+does = "Choose a layout, each drawn with these windows"
+xmonad = 'island "layouts"'
+near = "xmonad only."
+
+[[key]]
+keys = "M-M1-="
+group = "Layouts"
+does = "Make all sizes even again"
+xmonad = 'sendMessage BSP.Equalize'
+near = "xmonad only."
+
+# ---------------------------------------------------------------- Tabs inside a layout
+
+[[key]]
+keys = "M-C-h"
+group = "Tabs"
+does = "Make tabs with the window on the left"
+xmonad = 'sendMessage (pullGroup WN.L)'
+niri = 'consume-or-expel-window-left;'
+hyprland = 'group_with("l")'
+near = "niri: moves into the column on the left, or out of its own."
+
+[[key]]
+keys = "M-C-l"
+group = "Tabs"
+does = "Make tabs with the window on the right"
+xmonad = 'sendMessage (pullGroup WN.R)'
+niri = 'consume-or-expel-window-right;'
+hyprland = 'group_with("r")'
+near = "niri: moves into the column on the right, or out of its own."
+
+[[key]]
+keys = "M-C-k"
+group = "Tabs"
+does = "Make tabs with the window above"
+xmonad = 'sendMessage (pullGroup WN.U)'
+hyprland = 'group_with("u")'
+near = "Not in niri, whose columns already stack windows."
+
+[[key]]
+keys = "M-C-j"
+group = "Tabs"
+does = "Make tabs with the window below"
+xmonad = 'sendMessage (pullGroup WN.D)'
+hyprland = 'group_with("d")'
+near = "Not in niri, whose columns already stack windows."
+
+[[key]]
+keys = "M-C-u"
+group = "Tabs"
+does = "Take the window out of its tabs"
+xmonad = 'withFocused (sendMessage . UnMerge)'
+niri = 'spawn "watari" "untab";'
+hyprland = 'ungroup'
+
+[[key]]
+keys = "M-C-."
+group = "Tabs"
+does = "Focus the next tab"
+xmonad = "onGroup W.focusDown'"
+niri = 'focus-window-down-or-top;'
+hyprland = 'd.group.next()'
+
+[[key]]
+keys = "M-C-,"
+group = "Tabs"
+does = "Focus the previous tab"
+xmonad = "onGroup W.focusUp'"
+niri = 'focus-window-up-or-bottom;'
+hyprland = 'd.group.prev()'
+
+[[key]]
+keys = "M-C-S-u"
+group = "Tabs"
+does = "Take every window on this workspace out of its tabs"
+xmonad = 'withFocused (sendMessage . UnMergeAll)'
+near = "xmonad only."
+
+[[key]]
+keys = "M-C-S-m"
+group = "Tabs"
+does = "Put every window on this workspace into tabs"
+xmonad = 'withFocused (sendMessage . MergeAll)'
+near = "xmonad only."
+
+[[key]]
+keys = "M-C-i"
+group = "Tabs"
+does = "Make tabs with the nearest window"
+xmonad = 'joinNear'
+near = "xmonad only."
+
+# ---------------------------------------------------------------- BSP
+
+[[key]]
+keys = "M-M1-<Left>"
+group = "BSP"
+does = "Move the split left"
+xmonad = 'sendMessage (ExpandTowards L)'
+near = "xmonad only. In Hyprland, Super+Shift+H and Super+Shift+L move the split in BSP."
+
+[[key]]
+keys = "M-M1-<Right>"
+group = "BSP"
+does = "Move the split right"
+xmonad = 'sendMessage (ShrinkFrom L)'
+near = "xmonad only."
+
+[[key]]
+keys = "M-M1-<Up>"
+group = "BSP"
+does = "Move the split up"
+xmonad = 'sendMessage (ExpandTowards U)'
+near = "xmonad only."
+
+[[key]]
+keys = "M-M1-<Down>"
+group = "BSP"
+does = "Move the split down"
+xmonad = 'sendMessage (ShrinkFrom U)'
+near = "xmonad only."
+
+[[key]]
+keys = "M-M1-<Return>"
+group = "BSP"
+does = "Swap the sides of the layout; in BSP, of the split"
+xmonad = 'sendMessage BSP.Swap'
+hyprland = 'd.layout("swapsplit")'
+near = "niri has no splits to swap. Hyprland: in BSP only."
+
+[[key]]
+keys = "M-M1-r"
+group = "BSP"
+does = "Turn the layout; in BSP, the split"
+xmonad = 'sendMessage Rotate'
+hyprland = 'd.layout("togglesplit")'
+near = "niri has no splits to turn. Hyprland: in BSP only."
+
+# ---------------------------------------------------------------- Workspaces and screens
+
+[[key]]
+keys = "M-{n}"
+group = "Workspaces"
+does = "Go to workspace {n}"
+xmonad = 'toWorkspace {n}'
+niri = 'focus-workspace "{name}";'
+hyprland = 'd.focus({ workspace = {n} })'
+
+[[key]]
+keys = "M-S-{n}"
+group = "Workspaces"
+does = "Send the window to workspace {n}"
+xmonad = 'takeTo {n}'
+niri = 'move-window-to-workspace "{name}" focus=false;'
+hyprland = 'd.window.move({ workspace = {n}, follow = false })'
+
+[[key]]
+keys = "M-6"
+group = "Workspaces"
+does = "Go to workspace 6"
+xmonad = 'toWorkspace 6'
+niri = 'focus-workspace 6;'
+hyprland = 'd.focus({ workspace = 6 })'
+near = "xmonad: the ones you named, after the first five."
+
+[[key]]
+keys = "M-7"
+group = "Workspaces"
+does = "Go to workspace 7"
+xmonad = 'toWorkspace 7'
+niri = 'focus-workspace 7;'
+hyprland = 'd.focus({ workspace = 7 })'
+near = "xmonad: the ones you named, after the first five."
+
+[[key]]
+keys = "M-8"
+group = "Workspaces"
+does = "Go to workspace 8"
+xmonad = 'toWorkspace 8'
+niri = 'focus-workspace 8;'
+hyprland = 'd.focus({ workspace = 8 })'
+near = "xmonad: the ones you named, after the first five."
+
+[[key]]
+keys = "M-9"
+group = "Workspaces"
+does = "Go to workspace 9"
+xmonad = 'toWorkspace 9'
+niri = 'focus-workspace 9;'
+hyprland = 'd.focus({ workspace = 9 })'
+near = "xmonad: the ones you named, after the first five."
+
+[[key]]
+keys = "M-S-6"
+group = "Workspaces"
+does = "Send the window to workspace 6"
+xmonad = 'takeTo 6'
+niri = 'move-window-to-workspace 6 focus=false;'
+hyprland = 'd.window.move({ workspace = 6, follow = false })'
+
+[[key]]
+keys = "M-S-7"
+group = "Workspaces"
+does = "Send the window to workspace 7"
+xmonad = 'takeTo 7'
+niri = 'move-window-to-workspace 7 focus=false;'
+hyprland = 'd.window.move({ workspace = 7, follow = false })'
+
+[[key]]
+keys = "M-S-8"
+group = "Workspaces"
+does = "Send the window to workspace 8"
+xmonad = 'takeTo 8'
+niri = 'move-window-to-workspace 8 focus=false;'
+hyprland = 'd.window.move({ workspace = 8, follow = false })'
+
+[[key]]
+keys = "M-S-9"
+group = "Workspaces"
+does = "Send the window to workspace 9"
+xmonad = 'takeTo 9'
+niri = 'move-window-to-workspace 9 focus=false;'
+hyprland = 'd.window.move({ workspace = 9, follow = false })'
+
+[[key]]
+keys = "M-<Down>"
+group = "Workspaces"
+does = "Go to the next workspace"
+xmonad = 'nextWS'
+niri = 'focus-workspace-down;'
+hyprland = 'd.focus({ workspace = "r+1" })'
+
+[[key]]
+keys = "M-<Up>"
+group = "Workspaces"
+does = "Go to the previous workspace"
+xmonad = 'prevWS'
+niri = 'focus-workspace-up;'
+hyprland = 'd.focus({ workspace = "r-1" })'
+
+[[key]]
+keys = "M-S-<Down>"
+group = "Workspaces"
+does = "Take the window to the next workspace"
+xmonad = 'shiftToNext >> nextWS'
+niri = 'move-window-to-workspace-down;'
+hyprland = 'd.window.move({ workspace = "r+1" })'
+
+[[key]]
+keys = "M-S-<Up>"
+group = "Workspaces"
+does = "Take the window to the previous workspace"
+xmonad = 'shiftToPrev >> prevWS'
+niri = 'move-window-to-workspace-up;'
+hyprland = 'd.window.move({ workspace = "r-1" })'
+
+[[key]]
+keys = "M-S-z"
+group = "Workspaces"
+does = "Go back to the workspace you were on"
+xmonad = 'toggleWS'
+niri = 'focus-workspace-previous;'
+hyprland = 'd.focus({ workspace = "previous" })'
+
+[[key]]
+keys = "M-0"
+group = "Workspaces"
+does = "Go to the next empty workspace"
+xmonad = 'freeWorkspace'
+niri = 'spawn "watari" "free";'
+hyprland = 'run("watari free")'
+
+[[key]]
+keys = "M-S-0"
+group = "Workspaces"
+does = "Take the window to the next empty workspace"
+xmonad = 'toFreeWorkspace'
+niri = 'spawn "watari" "free" "take";'
+hyprland = 'run("watari free take")'
+
+[[key]]
+keys = "M-<Right>"
+group = "Workspaces"
+does = "Go to the next screen"
+xmonad = 'nextScreen'
+niri = 'focus-monitor-next;'
+hyprland = 'd.focus({ monitor = "+1" })'
+
+[[key]]
+keys = "M-<Left>"
+group = "Workspaces"
+does = "Go to the previous screen"
+xmonad = 'prevScreen'
+niri = 'focus-monitor-previous;'
+hyprland = 'd.focus({ monitor = "-1" })'
+
+[[key]]
+keys = "M-S-<Right>"
+group = "Workspaces"
+does = "Take the window to the next screen"
+xmonad = 'shiftNextScreen >> nextScreen'
+niri = 'move-window-to-monitor-next;'
+hyprland = 'd.window.move({ monitor = "+1" })'
+
+[[key]]
+keys = "M-S-<Left>"
+group = "Workspaces"
+does = "Take the window to the previous screen"
+xmonad = 'shiftPrevScreen >> prevScreen'
+niri = 'move-window-to-monitor-previous;'
+hyprland = 'd.window.move({ monitor = "-1" })'
+
+[[key]]
+keys = "M-w"
+group = "Workspaces"
+does = "Go to screen 1"
+xmonad = 'viewScreen def 0'
+near = "xmonad only."
+
+[[key]]
+keys = "M-e"
+group = "Workspaces"
+does = "Go to screen 2"
+xmonad = 'viewScreen def 1'
+near = "xmonad only."
+
+[[key]]
+keys = "M-r"
+group = "Workspaces"
+does = "Go to screen 3"
+xmonad = 'viewScreen def 2'
+near = "xmonad only."
+
+[[key]]
+keys = "M-S-e"
+group = "Workspaces"
+does = "Send the window to screen 2"
+xmonad = 'sendToScreen def 1'
+near = "xmonad only."
+
+[[key]]
+keys = "M-S-r"
+group = "Workspaces"
+does = "Send the window to screen 3"
+xmonad = 'sendToScreen def 2'
+near = "xmonad only."
+
+# ---------------------------------------------------------------- Desktops
+
+[[key]]
+keys = "M-d"
+group = "Desktops"
+does = "Desktops: xmonad, niri and Hyprland"
+island = "desktops"
+
+[[key]]
+keys = "M-C-1"
+group = "Desktops"
+does = "Move to xmonad, with the windows"
+part = "xmonad"
+xmonad = 'spawn "watari to xmonad"'
+niri = 'spawn "watari" "to" "xmonad";'
+hyprland = 'run("watari to xmonad")'
+
+[[key]]
+keys = "M-C-2"
+group = "Desktops"
+does = "Move to niri, with the windows"
+part = "niri"
+xmonad = 'spawn "watari to niri"'
+niri = 'spawn "watari" "to" "niri";'
+hyprland = 'run("watari to niri")'
+
+[[key]]
+keys = "M-C-3"
+group = "Desktops"
+does = "Move to Hyprland, with the windows"
+part = "hyprland"
+xmonad = 'spawn "watari to hyprland"'
+niri = 'spawn "watari" "to" "hyprland";'
+hyprland = 'run("watari to hyprland")'
+
+[[key]]
+keys = "M-`"
+group = "Desktops"
+does = "Show niri live over this desktop; again hides it"
+part = "niri"
+xmonad = 'spawn "watari show niri"'
+niri = 'spawn "sh" "-c" "exec watari show ${WATARI_LIVE:-xmonad}";'
+hyprland = 'run("watari show ${WATARI_LIVE:-niri}")'
+near = "On niri it shows xmonad. Inside a live desktop, it goes back to the one around it."
+
+[[key]]
+keys = "M-q"
+group = "Desktops"
+does = "Restart the window manager with its new settings"
+xmonad = 'spawn "xmonad --recompile && xmonad --restart"'
+niri = 'spawn "watari" "reload";'
+hyprland = 'd.reload_config()'
+near = "niri: reads its settings again by itself; this says whether they were fine."
+
+# ---------------------------------------------------------------- Sound and light
+
+[[key]]
+keys = "<XF86AudioLowerVolume>"
+group = "Sound and light"
+does = "Turn the volume down"
+island = "volume -1"
+repeat = true
+locked = true
+
+[[key]]
+keys = "<XF86AudioRaiseVolume>"
+group = "Sound and light"
+does = "Turn the volume up"
+island = "volume +1"
+repeat = true
+locked = true
+
+[[key]]
+keys = "<XF86AudioMute>"
+group = "Sound and light"
+does = "Turn the sound off or on"
+island = "mute"
+locked = true
+
+[[key]]
+keys = "<XF86AudioPlay>"
+group = "Sound and light"
+does = "Play or pause"
+island = "play"
+locked = true
+
+[[key]]
+keys = "<XF86AudioNext>"
+group = "Sound and light"
+does = "Go to the next song"
+island = "next"
+locked = true
+
+[[key]]
+keys = "<XF86AudioPrev>"
+group = "Sound and light"
+does = "Go to the previous song"
+island = "previous"
+locked = true
+
+[[key]]
+keys = "<XF86MonBrightnessUp>"
+group = "Sound and light"
+does = "Make the screen brighter"
+island = "brightness +5"
+repeat = true
+locked = true
+
+[[key]]
+keys = "<XF86MonBrightnessDown>"
+group = "Sound and light"
+does = "Make the screen darker"
+island = "brightness -5"
+repeat = true
+locked = true
+
+# ---------------------------------------------------------------- xmonad only
+
+[[key]]
+keys = "M-M1-m"
+group = "xmonad"
+does = "Read a manual page"
+xmonad = 'manual'
+near = "xmonad only."
+
+[[key]]
+keys = "M-M1-x"
+group = "xmonad"
+does = "Run any xmonad command by name"
+xmonad = 'commandMenu'
+near = "xmonad only."
+
+[[key]]
+keys = "M-s"
+group = "xmonad"
+does = "Search the web: then a Arch wiki, g Google, h Hoogle, i IMDb, p AUR, s Stack Overflow, w Wikipedia, y YouTube"
+xmonad = 'searchGroup'
+near = "xmonad only. Elsewhere the launcher (Super+P) searches the web."
+
+# ----------------------------------------------- Moves: calling, placing, naming
+# After M-C-s, M-C-g, M-C-o and M-C-m the island shows what may follow.
+
+[[key]]
+keys = "M-C-s"
+group = "Moves"
+does = "Show or hide a scratchpad: then t terminal, n notes (Utakata), f files, m system, c sums, p music; s makes this window one, Space shows or hides it"
+xmonad = 'padGroup'
+near = "xmonad only. The terminal is Super+T everywhere."
+
+[[key]]
+keys = "M-C-g"
+group = "Moves"
+does = "Go to a program, or start it: then b browser, e editor, t terminal, f files; again for its next window"
+xmonad = 'goGroup'
+near = "xmonad only."
+
+[[key]]
+keys = "M-C-p"
+group = "Moves"
+does = "Go to a workspace or project by name, or make one; Shift+Enter takes the window along"
+xmonad = 'placeMenu'
+near = "xmonad only."
+
+[[key]]
+keys = "M-C-o"
+group = "Moves"
+does = "Change this workspace: then n name it, f choose its folder, k keep it with its programs, x forget that, 1 to 9 swap places"
+xmonad = 'placeGroup'
+near = "xmonad only."
+
+[[key]]
+keys = "M-C-m"
+group = "Moves"
+does = "Move and size the window: h j k l move it, with Shift size it, arrows go to the next edge, c to the middle; Escape ends it"
+xmonad = 'movingMode'
+near = "xmonad only."
+
+[[key]]
+keys = "M-C-<Left>"
+group = "Moves"
+does = "Put the window on the left half of the screen; again for two thirds, then a third, or a second arrow for a quarter"
+xmonad = 'snap L'
+near = "xmonad only."
+
+[[key]]
+keys = "M-C-<Right>"
+group = "Moves"
+does = "Put the window on the right half of the screen; again for two thirds, then a third, or a second arrow for a quarter"
+xmonad = 'snap R'
+near = "xmonad only."
+
+[[key]]
+keys = "M-C-<Up>"
+group = "Moves"
+does = "Put the window on the upper half of the screen; again for two thirds, then a third, or a second arrow for a quarter"
+xmonad = 'snap U'
+near = "xmonad only."
+
+[[key]]
+keys = "M-C-<Down>"
+group = "Moves"
+does = "Put the window on the lower half of the screen; again for two thirds, then a third, or a second arrow for a quarter"
+xmonad = 'snap D'
+near = "xmonad only."
+
+[[key]]
+keys = "M-C-<Return>"
+group = "Moves"
+does = "Move the window to the middle"
+xmonad = 'centre'
+niri = 'center-window;'
+hyprland = 'd.window.center()'
+
+[[key]]
+keys = "M-S-v"
+group = "Moves"
+does = "Show the window on every workspace, or only here"
+xmonad = 'withFocused everywhere'
+hyprland = 'd.window.pin()'
+near = "Not in niri. Hyprland: only a window that floats."
+
+[[key]]
+keys = "M-S-x"
+group = "Moves"
+does = "Choose what to do with the window from a list"
+xmonad = 'windowMenu'
+near = "xmonad only."
+
+[[key]]
+keys = "M-S-;"
+group = "Moves"
+does = "Move the focus between tiled and floating windows"
+xmonad = 'overOrUnder'
+niri = 'switch-focus-between-floating-and-tiling;'
+near = "Not in Hyprland, where Super+J goes through both."
+
+[[key]]
+keys = "M-S-."
+group = "Moves"
+does = "Move every window but the main one on by one place"
+xmonad = 'turnOthers'
+near = "xmonad only."
+
+[[key]]
+keys = "M-S-,"
+group = "Moves"
+does = "Move every window but the main one back by one place"
+xmonad = 'turnOthersBack'
+near = "xmonad only."

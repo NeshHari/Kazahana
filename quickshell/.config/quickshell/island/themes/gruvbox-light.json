@@ -1,0 +1,264 @@
+{
+ "note": "Written by themes/build from themes/gruvbox-light.toml. Change that, not this.",
+ "name": "gruvbox-light",
+ "title": "Gruvbox Material, by day",
+ "light": true,
+ "opacity": 0.88,
+ "colours": {
+  "rosewater": "#654735",
+  "flamingo": "#b94c08",
+  "pink": "#bf6a84",
+  "mauve": "#935d7f",
+  "red": "#bf4343",
+  "maroon": "#a84a50",
+  "peach": "#b94c08",
+  "yellow": "#9e5f04",
+  "green": "#62751f",
+  "teal": "#437958",
+  "sky": "#4f9391",
+  "sapphire": "#3a6e8c",
+  "blue": "#45707a",
+  "lavender": "#696a8f",
+  "text": "#4f3829",
+  "subtext1": "#654735",
+  "subtext0": "#6f5a48",
+  "overlay2": "#7c6f64",
+  "overlay1": "#928374",
+  "overlay0": "#a89984",
+  "surface2": "#cdbb9a",
+  "surface1": "#ddccab",
+  "surface0": "#e5d5ad",
+  "base": "#fbf1c7",
+  "mantle": "#f4e8be",
+  "crust": "#f2e5bc"
+ },
+ "roles": {
+  "ground": "#fbf1c7",
+  "terminal": "#f9f5d7",
+  "raised": "#f4e8be",
+  "surface": "#f9f5d7",
+  "hover": "#e5d5ad",
+  "line": "#ddccab",
+  "text": "#4f3829",
+  "soft": "#654735",
+  "faint": "#928374",
+  "focus": "#b94c08",
+  "unfocus": "#e5d5ad",
+  "tab": "#9e5f04",
+  "tab_rest": "#ddccab",
+  "urgent": "#bf4343",
+  "error": "#bf4343",
+  "warning": "#9e5f04",
+  "success": "#62751f"
+ },
+ "accent": "#b94c08",
+ "accents": [
+  "#935d7f",
+  "#bf4343",
+  "#b94c08",
+  "#9e5f04",
+  "#62751f",
+  "#437958",
+  "#45707a"
+ ],
+ "accentNames": [
+  "mauve",
+  "red",
+  "peach",
+  "yellow",
+  "green",
+  "teal",
+  "blue"
+ ],
+ "accentLabels": [
+  "Purple",
+  "Red",
+  "Orange",
+  "Yellow",
+  "Green",
+  "Aqua",
+  "Blue"
+ ],
+ "wears": {
+  "pink": "mauve",
+  "mauve": "mauve",
+  "red": "red",
+  "maroon": "red",
+  "peach": "peach",
+  "yellow": "yellow",
+  "green": "green",
+  "teal": "teal",
+  "sky": "blue",
+  "sapphire": "blue",
+  "blue": "blue",
+  "lavender": "blue"
+ },
+ "companions": [
+  "#ad4d5b",
+  "#b94c08",
+  "#a95706",
+  "#b94c08",
+  "#427756",
+  "#45707a",
+  "#427756"
+ ],
+ "companionMarks": [
+  "#95424e",
+  "#9b4007",
+  "#8e4905",
+  "#9b4007",
+  "#39664a",
+  "#3d636b",
+  "#39664a"
+ ],
+ "inTerminal": {
+  "rosewater": "#674633",
+  "flamingo": "#b94c08",
+  "pink": "#a7556f",
+  "mauve": "#935d7f",
+  "red": "#bf4343",
+  "maroon": "#a84a50",
+  "peach": "#b94c08",
+  "yellow": "#9e5f04",
+  "green": "#62751f",
+  "teal": "#437958",
+  "sky": "#357a78",
+  "sapphire": "#3a6e8c",
+  "blue": "#45707a",
+  "lavender": "#696a8f",
+  "faint": "#928374"
+ },
+ "shadow": {
+  "radius": 24,
+  "x": 0,
+  "y": 8,
+  "colour": "#4f3829",
+  "opacity": 0.28
+ },
+ "label": "Gruvbox light",
+ "pair": "gruvbox",
+ "wallpaper": "susuki.png",
+ "walls": "gruvbox-light",
+ "fonts": {
+  "name": "mochi",
+  "label": "Mochi",
+  "text": "Nunito",
+  "display": "Bagel Fat One",
+  "weight": 400,
+  "about": "Dough rolled by hand: puffy headings over a calm round text",
+  "text_weight": 500,
+  "spacing": 0.015,
+  "grow": 1.06,
+  "figures": "Nunito",
+  "figure_weight": 850,
+  "clock": "Bagel Fat One",
+  "clock_weight": 400,
+  "features": {}
+ },
+ "fontSets": [
+  {
+   "name": "mochi",
+   "label": "Mochi",
+   "text": "Nunito",
+   "display": "Bagel Fat One",
+   "weight": 400,
+   "about": "Dough rolled by hand: puffy headings over a calm round text",
+   "text_weight": 500,
+   "spacing": 0.015,
+   "grow": 1.06,
+   "figures": "Nunito",
+   "figure_weight": 850,
+   "clock": "Bagel Fat One",
+   "clock_weight": 400,
+   "features": {}
+  },
+  {
+   "name": "pebble",
+   "label": "Pebble",
+   "text": "Google Sans Flex",
+   "display": "Google Sans Flex",
+   "weight": 740,
+   "about": "One soft face for everything, heavy in headings and round at every end",
+   "text_axes": {
+    "ROND": 100
+   },
+   "text_weight": 430,
+   "axes": {
+    "ROND": 100,
+    "wdth": 104
+   },
+   "clock_axes": {
+    "ROND": 100,
+    "wdth": 92
+   },
+   "clock_weight": 900,
+   "features": {},
+   "figures": "Google Sans Flex",
+   "figure_axes": {
+    "ROND": 100,
+    "wdth": 104
+   },
+   "figure_weight": 740,
+   "clock": "Google Sans Flex"
+  },
+  {
+   "name": "crayon",
+   "label": "Crayon",
+   "text": "Recursive",
+   "display": "Recursive",
+   "weight": 800,
+   "about": "Written with a marker by somebody who codes",
+   "text_axes": {
+    "CASL": 1,
+    "MONO": 0
+   },
+   "text_weight": 400,
+   "text_spacing": -0.25,
+   "axes": {
+    "CASL": 1,
+    "MONO": 0
+   },
+   "clock_axes": {
+    "CASL": 1,
+    "MONO": 0
+   },
+   "clock_weight": 1000,
+   "features": {},
+   "figures": "Recursive",
+   "figure_axes": {
+    "CASL": 1,
+    "MONO": 0
+   },
+   "figure_weight": 800,
+   "clock": "Recursive"
+  },
+  {
+   "name": "fraunces",
+   "label": "Fraunces",
+   "text": "Inter",
+   "display": "Fraunces",
+   "weight": 500,
+   "about": "A soft, old-style serif over plain Inter",
+   "axes": {
+    "SOFT": 100,
+    "WONK": 0
+   },
+   "features": {
+    "cv05": 1,
+    "cv08": 1
+   },
+   "figures": "Fraunces",
+   "figure_axes": {
+    "SOFT": 100,
+    "WONK": 0
+   },
+   "figure_weight": 500,
+   "clock": "Fraunces",
+   "clock_axes": {
+    "SOFT": 100,
+    "WONK": 0
+   },
+   "clock_weight": 500
+  }
+ ]
+}

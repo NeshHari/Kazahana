@@ -1,0 +1,28 @@
+# Screenshots and films of the screen by other programs: whole, in part, with and without the pointer.
+. "$MINATO_HERE/checks/common"
+"$try" start 1280x720@1.25,720x1280
+"$try" window one '#89b4fa'; rest
+o pointer 1400 300; o key logo+e; rest; "$try" window two '#a6e3a1'; "$try" window three '#f38ba8'; rest
+o pointer 700 300; o key logo+w; rest
+same() { compare -metric AE "$1" "$2" null: 2>&1 | cut -d' ' -f1; }
+taken() { run grim "$@" "$TRY_DIR/grim.png"; }
+for s in HEADLESS-1 HEADLESS-2; do look $s; cp "$TRY_DIR/now.png" "$TRY_DIR/$s.png"; done
+taken -c -o HEADLESS-1; is "with the pointer it is what is seen" "$(same "$TRY_DIR/grim.png" "$TRY_DIR/HEADLESS-1.png")" 0
+taken -o HEADLESS-1; is "without it the pointer is missing, and nothing else" "$(same "$TRY_DIR/grim.png" "$TRY_DIR/HEADLESS-1.png" | awk '{ print ($1 > 50 && $1 < 2000) ? "a little" : $1 }')" "a little"
+taken -o HEADLESS-2; is "the other screen too" "$(same "$TRY_DIR/grim.png" "$TRY_DIR/HEADLESS-2.png")" 0
+taken -s 1 -g '1124,100 300x200'; is "a part of it, cut where it was asked for" "$(magick identify -format %wx%h "$TRY_DIR/grim.png") $(magick "$TRY_DIR/grim.png" -crop 200x200+100+0 +repage "$TRY_DIR/a.png"; magick "$TRY_DIR/HEADLESS-2.png" -crop 200x200+200+100 +repage "$TRY_DIR/b.png"; same "$TRY_DIR/a.png" "$TRY_DIR/b.png")" "300x200 0"
+run wlr-randr --output HEADLESS-2 --transform 90; rest; look HEADLESS-2; cp "$TRY_DIR/now.png" "$TRY_DIR/raw.png"
+taken -o HEADLESS-2; cp "$TRY_DIR/grim.png" "$TRY_DIR/all.png"; x=$((1024 + 100))
+taken -g "$x,50 400x300"; is "and of a screen on its side" "$(magick identify -format %wx%h "$TRY_DIR/all.png") $(magick "$TRY_DIR/all.png" -crop 400x300+100+50 +repage "$TRY_DIR/a.png"; same "$TRY_DIR/a.png" "$TRY_DIR/grim.png")" "1280x720 0"
+
+rm -f "$TRY_DIR/film.mkv"
+"$try" run wf-recorder -o HEADLESS-1 -c ffv1 -f "$TRY_DIR/film.mkv" >"$TRY_DIR/film.log" 2>&1 & until_ [ -s "$TRY_DIR/film.mkv" ]; rest; ask stats >/dev/null; sleep 2
+is "a film of a still screen costs nothing" "$(ask stats | head -1 | grep -oE 'frames [0-9]+' | awk '{ print ($2 <= 3) ? "still" : $0 }')" still
+# The desktop does not wait for a film, so on a busy machine without a graphics card frames are
+# left out: enough has to happen for many all the same.
+for _ in 1 2 3 4 5 6; do o key logo+2; rest; o key logo+1; rest; done
+pkill -INT -P $$ wf-recorder || pkill -INT -f "$TRY_DIR/film.mkv"; sleep 1.5
+is "a film of a moving one moves" "$(ffprobe -v error -count_frames -select_streams v -show_entries stream=width,nb_read_frames -of csv=p=0 "$TRY_DIR/film.mkv" | awk -F, '{ print $1, ($2 > 20) ? "many frames" : $2 }')" "1280 many frames"
+"$try" run wf-recorder -o HEADLESS-2 -c ffv1 -f "$TRY_DIR/two.mkv" >/dev/null 2>&1 & sleep 1; run wlopm --off HEADLESS-2; sleep 0.3
+o screens; sleep 0.3; is "a screen that goes off does not hold anyone up" "$(run grim -o HEADLESS-2 "$TRY_DIR/no.png" 2>/dev/null && echo taken || echo refused)" refused
+clean

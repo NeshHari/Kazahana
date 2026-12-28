@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Everything at once and in random order: windows that come, go and die, keys, the pointer,
+swipes, screens that are plugged, unplugged, darkened and rotated, programs that break every rule
+(checks/wild.py), locks that are opened or killed, and an xmonad that is killed. Then: is Minato
+alive, does it still answer, and can the last lock be opened?
+
+    TRY_DIR=... minato/stress SECONDS SEED      on a Minato that minato/try started
+
+The same SEED does the same things in the same order. The last line begins with `survived` or
+`fell`: Minato ended, logged an error or did not answer."""
+import os, random, re, shutil, subprocess, sys, time
+
+here = os.path.dirname(os.path.abspath(__file__))
+seconds, seed = float(sys.argv[1]), int(sys.argv[2])
+room, dice = os.environ["TRY_DIR"], random.Random(seed)
+pid, log = int(open(f"{room}/pid").read()), f"{room}/minato.log"
+said = lambda: open(log, errors="replace").read()
+name = re.findall(r"^minato: WAYLAND_DISPLAY=(\S+)", said(), re.M)[-1]
+env = {**os.environ, "XDG_RUNTIME_DIR": f"{room}/run", "WAYLAND_DISPLAY": name, "PYTHONDONTWRITEBYTECODE": "1"}
+clients, screens, done, start = [], ["HEADLESS-1"], [], time.monotonic()
+next_screen = 2
+
+
+def order(words):
+    done.append(f"{time.monotonic() - start:.2f} {words}")
+    with open(f"{room}/run/minato", "w") as pipe:
+        pipe.write(words + "\n")
+
+
+def alive():
+    try:
+        os.kill(pid, 0)
+        return open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] != "Z"
+    except OSError:
+        return False
+
+
+def worked():
+    """The processor time Minato's main thread has had, in seconds."""
+    try:
+        used = open(f"/proc/{pid}/task/{pid}/stat").read().rsplit(")", 1)[1].split()[11:13]
+    except OSError:
+        return 0  # it is gone; alive() says so
+    return sum(map(int, used)) / os.sysconf("SC_CLK_TCK")
+
+
+def kills():
+    return int(re.search(r"^oom_kill (\d+)", open("/proc/vmstat").read(), re.M)[1])
+
+
+def answers():
+    """Whether Minato answers within 15 s of its own processor time, however long a busy machine takes to
+    give it those, and within a minute in any case. One round of its loop takes half a second at most, for
+    compiling a shader without a graphics card, or longer where memory runs out."""
+    word = f"here-{dice.randrange(1 << 60)}"
+    order(f"echo {word}")
+    asked, before, last, gap, seen, killed = time.monotonic(), worked(), time.monotonic(), 0, None, kills()
+    while alive() and word not in said():
+        time.sleep(0.05)
+        now = time.monotonic()
+        last, gap = now, max(gap, now - last)
+        if now - asked > 5 and not seen:
+            seen = stuck()
+        if now - asked > 60 or worked() - before > 15:
+            break
+    if seen:
+        notes.append(f"after {asked - start:.0f} s: an answer after {time.monotonic() - asked:.1f} s, of which Minato worked {worked() - before:.1f} s and this test stood still for {gap:.1f} s at most; the kernel ended {kills() - killed} programs for want of memory\n{seen}")
+    return word in said()
+
+
+def stuck():
+    """What Minato is doing right now, and how loaded the machine is."""
+    def read(f):
+        try:
+            return open(f).read().strip()
+        except OSError as e:
+            return str(e)
+
+    now = [f"{f} {read(f'/proc/{pid}/{f}')[:60]}" for f in ("wchan", "syscall")] + re.findall(r"State:.*", read(f"/proc/{pid}/status"))
+    # with elfutils also the backtrace
+    where = shutil.which("eu-stack") and subprocess.run(["eu-stack", "-1", "-p", str(pid)], capture_output=True, text=True).stdout
+    return f"  {', '.join(now)}; load {read('/proc/loadavg')}\n{where or ''}"
+
+
+def python(what, *args):
+    clients.append(subprocess.Popen(["python3", f"{here}/checks/{what}", *args], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+    done.append(f"{time.monotonic() - start:.2f} {what} {args}")
+
+
+def client():
+    if sum(c.poll() is None for c in clients) > 8:
+        return
+    args = [str(dice.randint(1, 12)), str(dice.uniform(0.3, 4)), str(dice.randint(1, 4))]
+    python("light.py", *args)
+
+
+def kill():
+    for c in clients[:]:
+        if c.poll() is not None:
+            clients.remove(c)
+    if clients:
+        dice.choice(clients).kill()
+
+
+def plug():
+    global next_screen
+    if len(screens) < 4:
+        order(f"plug {dice.choice(['800x600', '1280x720@1.25', '1920x1080', '1080x1920@2'])}")
+        screens.append(f"HEADLESS-{next_screen}")
+        next_screen += 1
+
+
+def pull():
+    if screens:
+        order(f"unplug {screens.pop(dice.randrange(len(screens)))}")
+
+
+def wild():
+    """At most two at once. A lock they leave behind is taken over and opened by the next `lock`."""
+    if sum(c.args[1].endswith("wild.py") for c in clients) < 2:
+        python("wild.py", "client", str(dice.randrange(1 << 30)), str(dice.choice([300, 3000, 20000])), "3")
+
+
+def lock():
+    if time.monotonic() - locks[-1] > 6:
+        locks.append(time.monotonic())
+        python("wild.py", "heal", f"{dice.uniform(0, 3):.1f}")
+
+
+def shoot_xmonad():
+    done.append(f"{time.monotonic() - start:.2f} xmonad is shot")
+    # with its children: the next one starts its own, and leftover terminals would fill the machine
+    for old in subprocess.run(["pgrep", "-f", f"^{room}/xmonad-"], capture_output=True, text=True).stdout.split():
+        its = subprocess.run(["pgrep", "-P", old], capture_output=True, text=True).stdout.split()
+        subprocess.run(["kill", "-KILL", old, *its], stderr=subprocess.DEVNULL)
+
+
+def arrange():
+    s = dice.choice(screens or ["HEADLESS-1"])
+    what = dice.choice([["wlopm", "--off", s], ["wlopm", "--on", "*"], ["wlopm", "--on", "*"], ["wlr-randr", "--output", s, "--scale", dice.choice(["1", "1.5", "2"])],
+                        ["wlr-randr", "--output", s, "--transform", dice.choice(["normal", "90", "flipped-180"])]])
+    done.append(f"{time.monotonic() - start:.2f} {what}")
+    clients.append(subprocess.Popen(what, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+
+
+def memory():
+    return int(re.search(r"VmRSS:\s+(\d+)", open(f"/proc/{pid}/status").read())[1]), len(os.listdir(f"/proc/{pid}/fd"))
+
+
+locks, notes = [0], []
+keys = [f"logo+{k}" for k in "123456789jkhlfmt-= "] + [f"logo+shift+{k}" for k in "123jkhltc"] + ["logo+space", "logo+tab", "logo+comma", "escape", "a"]
+acts = [
+    (6, client), (3, kill), (1, plug), (1, pull), (30, lambda: order(f"key {dice.choice(keys).strip()}")),
+    (20, lambda: order(f"pointer {dice.randint(-500, 5000)} {dice.randint(-500, 3000)}")),
+    (8, lambda: order(f"{dice.choice(['press', 'release'])} {dice.choice(['left', 'right', 'middle'])}")),
+    (4, lambda: order(f"{dice.choice(['hold', 'let'])} logo")), (3, lambda: order("swipe down")), (12, lambda: order(f"swipe {dice.randint(-30, 30)} {dice.randint(-60, 60)}")),
+    (3, lambda: order("swipe up")), (2, lambda: order(f"flick 0 {dice.choice([-1, 1]) * dice.randint(5, 40)} {dice.randint(1, 12)}")),
+    (0.6, wild), (0.5, lock), (0.1, shoot_xmonad), (0.6, arrange),
+]
+why, checked, noted, sizes = None, time.monotonic(), 0, []
+while time.monotonic() - start < seconds and not why:
+    dice.choices([a for _, a in acts], [n for n, _ in acts])[0]()
+    time.sleep(dice.choice([0, 0, 0.002, 0.01, 0.05]))
+    if not alive():
+        why = "it ended"
+    elif time.monotonic() - checked > 3:
+        checked = time.monotonic()
+        why = None if answers() else "it did not answer" if alive() else "it ended"
+        if not why and time.monotonic() - noted > 60:
+            noted = time.monotonic()
+            sizes.append("after %d s: %d KB, %d files, %d screens" % (noted - start, *memory(), len(screens)))
+if why == "it ended" and "minato: ends:" not in said():
+    why += " without a word: killed from outside, as the kernel does when memory runs out"
+for c in clients:
+    c.kill()
+    c.wait()
+if not why:
+    end = subprocess.run(["python3", f"{here}/checks/wild.py", "heal"], env=env, capture_output=True, text=True)
+    why = "the lock could not be opened: " + end.stderr.strip()[-200:] if end.returncode else None
+print(*sizes[:: max(1, len(sizes) // 12)], *sizes[-1:], *notes, sep="\n")
+trouble = re.findall(r"^.*(?:panicked|AddressSanitizer|this frame failed|not taken).*$", said(), re.M)
+why = why or (trouble[0] if trouble else None)
+open(f"{room}/stress-{seed}.orders", "w").write("\n".join(done))
+print(f"{'fell' if why else 'survived'} {time.monotonic() - start:.0f} s, seed {seed}, {len(done)} orders{': ' + why if why else ''}")
+sys.exit(bool(why))

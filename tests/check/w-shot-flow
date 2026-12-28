@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# A screenshot from the key to the shelf: the lit part of the screen glides and never jumps, each step can be turned round halfway, the picture arrives on the shelf, and nothing moves at rest.
+#   FILM=1 w-shot-flow     also keeps a sheet of stills of each movement, $out/film-*.png
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+# While $dir/small is there, the picture of the screen does not have the size of the screen.
+stand=$(mktemp -d); printf '#!/bin/sh\n[ -e "%s/small" ] || exec "%s" "$@"\nfor to; do :; done\n{ printf "P6 8 8 255\\n"; head -c 192 /dev/zero; } >"$to"\n' "$dir" "$(command -v grim)" >"$stand/grim"; chmod +x "$stand/grim"
+DESK_PATH=$stand DESK_SECOND=1500x900@1.5 begin 1600x1000
+state() { "$desk" run qs ipc -c island call shots state 2>/dev/null || true; }
+holds() { python3 -c 'import json,sys; s=json.loads(sys.argv[1] or "{}"); sys.exit(not eval(sys.argv[2]))' "$(state)" "$1" 2>/dev/null; }
+is() { wait_ holds "$1" || fail "this does not hold: $1. It is $(state)"; }
+vin() { printf '%s\n' "$*" >"$dir/kin"; sleep "${W:-0.05}"; }
+pictures() { ls "$dir/home/Pictures" 2>/dev/null | wc -l; }
+saved() { [ "$(pictures)" = "$1" ]; }
+nothing_left() { [ -z "$(ls "$dir"/run/shot-* 2>/dev/null)" ]; }
+# Asks for the place of the lit part again and again while it moves: from one answer to the next it must not go far.
+runs() { # the message if it does
+  local n; for n in $(seq 14); do state; echo; done >"$out/way"
+  python3 - "$out/way" <<'P' || fail "$1"
+import json, sys
+at = [json.loads(l)["choose"]["light"] for l in open(sys.argv[1]) if l.strip()]
+far = max((max(abs(a - b) for a, b in zip(p, q)) for p, q in zip(at, at[1:])), default=0)
+whole = max(max(p[i] for p in at) - min(p[i] for p in at) for i in range(4))
+print(f"   {len(at)} answers, {whole:.0f} pixels in all, the largest step {far:.0f}")
+sys.exit(0 if len(at) > 8 and whole > 60 and far < 0.6 * whole else 1)
+P
+}
+# less True|False: turns Less motion on or off. With it on, the widget is in the middle before it has the keyboard, so this waits for that.
+less() { ask open control; shown control; "$desk" keyed control || fail "the control centre does not get the keyboard"; key r; says "s['calm']==$1"; key -k Escape; opened ""; }
+film() { [ -n "${FILM:-}" ] || return 0; local n; for n in $(seq -w 0 "${2:-15}"); do "$desk" run grim -o "${O:-HEADLESS-1}" -s 0.4 -t ppm "$out/f-$n.ppm"; done; magick montage "$out"/f-*.ppm -tile 4x -geometry +4+4 "$out/film-$1.png"; rm -f "$out"/f-*.ppm; }
+
+for c in "#89b4fa one" "#f9e2af two"; do QT_QUICK_BACKEND=software WINDOW_COLOUR=${c% *} WINDOW_TITLE=${c#* } "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 & done
+two() { [ "$(grep -o '"title":"\(one\|two\)"' "$dir/run/xmonad/_DESK" | sort -u | wc -l)" = 2 ]; }
+wait_ two || fail "the two windows did not come"
+# Creating the widgets in advance counts as moving, and would spoil the checks for rest below.
+made; rest
+
+t=$(date +%s%3N); "$desk" say shot; is "s['choosing']"; echo "   it is open $(($(date +%s%3N) - t)) ms after the key"
+is "s['choose']['found']>0"; rest
+ask speed 0.08; key -k Tab; runs "the lit part does not glide to the next window"; film tab
+key -k Tab; key -M shift -k Tab -m shift; runs "turned round, the lit part jumps"; ask speed 1; rest
+is "all(abs(a-b)<1 for a,b in zip(s['choose']['light'],s['part']))"
+ok "the lit part glides from window to window, also turned round, and ends on the chosen part"
+
+ask speed 0.15; key -k Return; film take 9; key -k c; is "s['choosing'] and s['plate']"; key -k Escape; is "not s['choosing']"; key -k Escape; is "s['choosing']"
+key -k Escape; is "s['sinks']"; film sink 9; "$desk" say shot; is "s['choosing'] and not s['sinks']"; ask speed 1; rest
+ok "a screenshot is taken, cropped, chosen anew, closed, and opened again before it was gone"
+
+# By the pointer: a side snaps to the edge of a window that is near.
+read -r x y w h < <(state | python3 -c 'import json,sys; print(*[round(v) for v in json.load(sys.stdin)["part"]])')
+W=0.12 vin "m $((x + w - 200)) $((y + h / 2)) 2600 1000"; vin "m $((x + w - 1)) $((y + h / 2)) 2600 1000"; is "s['choose']['grip']==[1,0]"
+vin "b 272 1"; vin "m $((x + w - 90)) $((y + h / 2)) 2600 1000"; is "s['choose']['loupe']"; is "abs(s['part'][2]-($w-89))<3"
+vin "m $((x + w + 3)) $((y + h / 2)) 2600 1000"; is "s['choose']['edges'][0] is not None and abs(s['part'][2]-$w)<=2"
+film handle 3; vin "b 272 0"; is "s['choosing'] and not s['choose']['loupe']"
+ok "a handle follows the pointer and snaps to an edge that is near"
+
+frames() { timeout 10 "$desk" run qs ipc -c island call activities frames; }
+rest; sleep 0.5; [ "$(ask moving)" = 0 ] || fail "something moves at rest: $(ask movers)"
+key -k Return; rest; [ -z "${FILM:-}" ] || ask speed 0.1; key -M ctrl -k s -m ctrl; film save 15; ask speed 1; is "s=={}"; wait_ saved 1 || fail "it was not saved"; wait_ nothing_left || fail "a picture was left behind"
+on_shelf() { "$desk" run qs ipc -c island call shelf state | python3 -c 'import json,sys; sys.exit(not any(i["kind"]=="shot" for i in json.load(sys.stdin)["items"]))'; }
+wait_ on_shelf || fail "it is not on the shelf"
+told() { ask notices | grep -q Screenshot; }; wait_ told || fail "there is no notice of it"
+ok "it is saved, goes into the island and onto the shelf, and a notice says so"
+"$desk" say "shot last"; wait_ saved 2 || fail "the last part was not taken again"; is "s=={}"
+[ "$(cd "$dir/home/Pictures" && magick identify -format '%wx%h\n' ./*.png | sort -u | wc -l)" = 1 ] || fail "the second picture is not as large as the first"
+ok "\"shot last\" takes the same part again"
+
+# The other screen, at scale 1.5.
+key -M logo -k Right -m logo; sleep 0.5; O=HEADLESS-2; "$desk" say shot; is "s['choosing']"; film dense 7; key -k Return; is "not s['choosing']"
+key -M ctrl -k s -m ctrl; is "s=={}"; wait_ saved 3 || fail "nothing was saved on the dense screen"
+ok "it works the same on a screen at scale 1.5"
+
+# Less motion: every step is there at once, and so is the end.
+less True
+"$desk" say shot; is "s['choosing']"; key -k Tab; [ "$(ask moving)" = 0 ] || fail "something moves with Less motion: $(ask movers)"
+is "all(abs(a-b)<1 for a,b in zip(s['choose']['light'],s['part']))"; key -k Escape; is "s=={}"
+ok "with Less motion every step is there at once"
+# Many in a row: a window that closes while its picture is still in use would crash the island.
+for n in 4 5 6 7 8 9 10 11; do "$desk" say "shot last"; wait_ saved $n || fail "number $n was not saved"; is "s=={}"; [ $n != 7 ] || less False; done
+wait_ nothing_left || fail "a picture was left behind"
+# A picture that never gets ready: Escape gives the keyboard back all the same.
+touch "$dir/small"; "$desk" say shot; taken() { ! nothing_left; }; wait_ taken || fail "there is no picture"; sleep 0.5
+key -k Escape; wait_ nothing_left || fail "Escape does not close a picture that is not ready"; rm "$dir/small"
+"$desk" say shot; is "s['choosing']"; key -k Escape; is "s=={}"
+ok "Escape closes it also while the picture is not ready"
+# The screen it is on goes away.
+grep -q '"focus":1,' "$dir/run/xmonad/_DESK" || fail "the second screen is not the one in use"
+"$desk" say shot; is "s['choosing']"; echo "unplug HEADLESS-2" >"$dir/run/minato"; wait_ nothing_left || fail "it stays open on a screen that is gone"
+"$desk" say shot; is "s['choosing']"; key -k Escape; is "s=={}"
+ok "if its screen goes away it closes, and the next one opens on the other"
+! grep -q "has crashed" "$dir/island.log" || fail "the island crashed and was started again"
+ok "eight more in a row, and the island did not crash"
+clean

@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# The desktop comes first at the processors: beside a compile that uses all of them the island moves and a crossing goes on, and at rest programs have everything
+#
+# It needs systemd and sudo, for a login of its own: a scope as every login has one, and beside it the user's own
+# systemd. Watari itself does everything without root. All of it runs on four processors, as on an average laptop,
+# and comes before other checks there; the screen around it (the outer desktop) has others, as a graphics card would.
+# Each number is taken twice, in turns, beside a compile started from the launcher: once while Watari cannot ask
+# systemd for anything, so that the desktop and every program share the login's scope as they did before, and once as it is.
+#   ROUNDS=3    how often         JOBS=8    how many compilers at once
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+if ! sudo -n true 2>/dev/null || [ ! -d /run/systemd/system ]; then echo "skipped: w-first needs systemd, and sudo without a password"; exit 0; fi
+screen=() rounds=${ROUNDS:-3} jobs=${JOBS:-8} cpus=0-3 slice=wfirst$$.slice
+export ISLAND_PACE=1 ISLAND_YUTORI=0 SIZE=${SIZE:-960x600}
+crossing_ready
+# ---- the login
+systemd=/run/current-system/systemd/lib/systemd/systemd; [ -x $systemd ] || systemd=/usr/lib/systemd/systemd
+groups=/sys/fs/cgroup/$slice login=session-first$$.scope user=wfirst$$-user.service
+eval "$(declare -f crossing_end | sed '1s/crossing_end/leave/')"
+crossing_end() { [ -z "${load:-}" ] || kill -- "-$load" 2>/dev/null || true; chmod -R u+rwx "$rt/systemd" 2>/dev/null || true; leave || true; sudo systemd-run --quiet --collect --on-active=2 -- /bin/sh -c "PATH=$PATH; systemctl stop $slice; systemctl revert $slice" || true; }
+trap crossing_end EXIT
+manager() { sudo busctl --quiet call org.freedesktop.systemd1 /org/freedesktop/systemd1 org.freedesktop.systemd1.Manager "$@"; }
+sudo systemd-run --quiet --uid="$(id -u)" --gid="$(id -g)" --unit="$user" --slice="$slice" -p Delegate=yes -p CPUAffinity=$cpus -p MemoryMax=8G \
+  --setenv=XDG_RUNTIME_DIR="$rt" --setenv=HOME="$h" --setenv=DBUS_SESSION_BUS_ADDRESS="unix:path=$rt/bus" $systemd --user --unit=basic.target
+until_ 10 env XDG_RUNTIME_DIR="$rt" systemctl --user start dbus.service 2>/dev/null || fail "the user's own systemd did not start"
+manager StartTransientUnit 'ssa(sv)a(sa(sv))' "$login" fail 3 PIDs au 1 $$ Slice s "$slice" MemoryMax t $((12 << 30)) 0
+sudo systemctl set-property --runtime "$slice" CPUWeight=10000
+until_ 5 grep -q "$login" /proc/self/cgroup || fail "no login"
+taskset -cp $cpus $$ >/dev/null
+# ---- the compile: gcc on a file of its own, again and again
+mkdir -p "$h/.local/share/applications" "$out/work"
+python3 -c 'print("#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>"); [print(f"int f{i}(int*a,int n){{int s={i};for(int k=0;k<n;k++){{a[k]=a[k]*{i}+s;s^=a[k]>>{i%7+1};for(int j=k;j<n;j+=3)a[j]+=s*j;}}return s;}}") for i in range(400)]' >"$out/work/big.c"
+printf '#!/usr/bin/env bash\n# compile JOBS SECONDS\necho $$ >"%s"; sleep 0.5; end=$((SECONDS + ${2:-600}))\nfor _ in $(seq "$1"); do while [ $SECONDS -lt $end ]; do gcc -O2 -c "%s" -o /dev/null; done & done; wait\n' "$out/work/pid" "$out/work/big.c" >"$h/.local/bin/compile"
+chmod +x "$h/.local/bin/compile"
+entry() { printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\n' "$1" "$2" >"$h/.local/share/applications/$1.desktop"; }
+entry zcompile "setsid compile $jobs"; entry zyellow "pane yellow 8a7a3a"; entry zblue "pane blue 3a5a8a"; entry zterminal "ghostty --title=busy -e compile $jobs 60"
+# An update is a program of the desktop by its name, and compiles for minutes.
+cp "$(readlink -f "$BASH")" "$out/work/watari"; cp "$h/.local/bin/compile" "$out/work/update"
+entry zupdate "setsid ./watari update $jobs"; echo "Path=$out/work" >>"$h/.local/share/applications/zupdate.desktop"
+entry zmany "sh -c \"for i in 1 2 3 4 5 6 7 8; do setsid sleep 77 & done\""
+printf '#!/bin/sh\n[ ! -e "%s" ] || exit 1\n[ ! -e "%s" ] || sleep 2\nexec "%s" "$@"\n' "$out/work/off" "$out/work/slow" "$(command -v busctl)" >"$h/.local/bin/busctl"; chmod +x "$h/.local/bin/busctl"
+crossing_begin xmonad
+for p in $(grep -lzsxF "XDG_RUNTIME_DIR=$_dir/run" /proc/[0-9]*/environ | cut -d/ -f3); do taskset -acp 4-7 "$p" >/dev/null 2>&1 || true; screen+=("$p"); done
+manager StartTransientUnit 'ssa(sv)a(sa(sv))' "wfirst$$-screen.scope" fail 3 PIDs au ${#screen[@]} "${screen[@]}" Slice s "$slice" CPUWeight t 100 0
+# What this check itself does all the time is not the laptop's.
+taskset -cp 4-7 $$ >/dev/null
+desk() { local d; d=$(ls -td "$groups/$user"/watari-desktop-*.scope | head -1); echo "${d##*/}"; }
+lies() { sed -n 's/^0:://p' "/proc/$1/cgroup" 2>/dev/null; }
+apart() { case $(lies "$1") in "/$slice/$user/app.slice/watari-app-"*) ;; *) return 1 ;; esac; }
+island() { inside timeout 20 qs ipc -c island call "$@"; }
+spent() { awk '/^usage_usec/ {print $2}' "$groups/$1/cpu.stat"; }
+# ---- who starts it
+launcher() { island island open launcher >/dev/null; sleep 1.2; inside wtype "$1"; sleep 1.2; inside wtype -k Return; }
+compiles() { # from what
+  load=; rm -f "$out/work/pid"; launcher "$1"
+  until_ 8 test -s "$out/work/pid" || fail "the launcher did not start $1 on $now"; load=$(cat "$out/work/pid")
+  [ -e "$out/work/off" ] || until_ 15 apart "$load" || fail "$1 lies on $now in $(lies "$load")"
+  # All of it, not only its first process.
+  [ -e "$out/work/off" ] || until_ 15 all_apart || fail "of $1 there is still in the desktop's place on $now: $(behind | tr -d '\n')"
+}
+behind() { local p g; for p in $(pgrep -g "$(ps -o pgid= -p "$load" | tr -d ' ')"); do g=$(lies "$p") || continue; case $g in ""|"/$slice/$user/app.slice/"*) ;; *) echo "$(cat "/proc/$p/comm" 2>/dev/null) " ;; esac; done; }
+all_apart() { [ -z "$(behind)" ]; }
+enough() { [ -z "$load" ] || kill -- "-$load" 2>/dev/null || true; load=; until_ 5 sh -c '! pgrep -x cc1 -u "$(id -u)" --cgroup "$1" >/dev/null 2>&1' sh "/$slice" || true; sleep 1; }
+# ---- what is measured
+cat >"$out/work/moves.py" <<'P'
+import json, subprocess, sys, time
+def ipc(*a): return subprocess.run(["qs", "ipc", "-c", "island", "call", *a], capture_output=True, text=True, timeout=40).stdout.strip()
+first, gaps = [], []
+for n in ("today", "control", "calendar", "music", "launcher", "clock"):
+    ipc("pace", "press", n); time.sleep(1.3); d = json.loads(ipc("pace", "end")); t = d["asked"][0][0]; f = [x for x in d["frames"] if x[0] >= t]
+    moved = [i for i in range(1, len(f)) if f[i][1:] != f[i - 1][1:]]
+    gaps += [f[i][0] - f[i - 1][0] for i in moved if i - 1 in moved]; first.append(f[0][0] - t if f else 1300)
+    ipc("island", "close"); time.sleep(0.9)
+print(json.dumps({"who": sys.argv[1], "first": first, "gaps": gaps}))
+P
+moves() { inside python3 "$out/work/moves.py" "$1" >>"$out/numbers"; }
+# From the wish to the first picture of the island on the next desktop, and until every window is back.
+way() {
+  local to=niri; [ "$now" = xmonad ] || to=xmonad; go_only "$to"; lifted
+  until_ 20 sh -c 'tail -1 "$1" | grep -q " to $2:"' sh "$h/.local/state/watari/timeline" "$to"
+  timeline | python3 -c 'import json, re, sys; t = sys.stdin.read(); print(json.dumps({"who": sys.argv[1], "to": sys.argv[2], "drawn": int(re.search(r"island drawn (\d+)", t)[1]), "seen": int(re.search(r"seen (\d+)", t)[1])}))' "$1" "$to" >>"$out/numbers"
+}
+note() { echo "   $*"; }
+for n in 1 2; do launcher "$([ $n = 1 ] && echo zyellow || echo zblue)"; until_ 10 _more $((n - 1)) || fail "the launcher opened no window"; done
+desk_says "w['pid'] for w in wins" >"$out/work/pids"; for p in $(cat "$out/work/pids"); do until_ 15 apart "$p" || fail "a window lies in $(lies "$p")"; done
+ok "windows lie among the programs"
+for p in $(cat "$groups/$user/$(desk)/cgroup.procs"); do echo "$p $(cat "/proc/$p/comm" 2>/dev/null)"; done >"$out/desktop"
+for n in watari minato xmonad quickshell; do grep -qi "$n" "$out/desktop" || fail "$n does not lie in the desktop's place: $(cat "$out/desktop")"; done
+ok "the compositor, xmonad and the island stay in the desktop's place"
+# Eight programs, and a systemd that takes two seconds for each: meanwhile Watari still sees what is on the screen.
+_whole() { grep -q '"full":true' "$rt/watari/yutori"; }
+whole() { inside wtype -M logo -M shift -k f -m shift -m logo; }
+touch "$out/work/slow"; launcher zmany; until_ 5 pgrep -f "^sleep 77$" --cgroup "/$slice/$user/$(desk)" >/dev/null || fail "the launcher did not start zmany"
+sleep 1; whole; until_ 4 _whole || fail "a slow systemd holds up Watari: $(cat "$rt/watari/yutori")"
+for p in $(pgrep -f "^sleep 77$"); do until_ 30 apart "$p" || fail "one of many lies in $(lies "$p")"; done; rm "$out/work/slow"; whole; pkill -f "^sleep 77$"
+ok "a slow systemd holds up nobody, and all of many programs are moved"
+moves calm; way calm; way calm; moves calm
+for i in $(seq "$rounds"); do
+  for who in before after; do
+    if [ $who = before ]; then touch "$out/work/off"; else rm -f "$out/work/off"; fi
+    # Only the next desktop starts in the other place.
+    way between; compiles zcompile; sleep 2; moves $who; way $who; way $who; enough
+  done
+done
+# ---- on niri too, and from a terminal
+[ "$now" = niri ] || go niri; compiles zcompile; ok "from the launcher, on xmonad and on niri"; enough
+compiles zterminal
+ok "from a terminal"
+enough; compiles zupdate
+ok "an update, although it is called watari"
+inside watari yutori >"$out/words"; grep "^First at" "$out/words" | grep -q "99 %" || fail "watari yutori says: $(cat "$out/words")"
+{ inside watari doctor || true; } >"$out/doctor" 2>&1; grep -q "who comes first at the processors: the desktop. " "$out/doctor" || fail "the doctor says: $(grep -i first "$out/doctor")"
+ok "in words, and by the doctor"
+# ---- at rest
+enough; compiles zcompile; sleep 6; a=$(spent "$user/$(desk)") b=$(spent "$user/app.slice"); sleep 5; a=$((($(spent "$user/$(desk)") - a) / 50000)) b=$((($(spent "$user/app.slice") - b) / 50000))
+note "at rest beside it: the desktop uses $a % of one processor, the programs $b % of four"
+enough; sleep 5; a=$(spent "$user/$(desk)"); sleep 10; note "at rest alone: the desktop uses $((($(spent "$user/$(desk)") - a) / 100000)) % of one processor"
+python3 - "$out/numbers" <<'P' || fail "the desktop does not come first"
+import json, statistics as st, sys
+all_ = [json.loads(l) for l in open(sys.argv[1])]
+of = lambda who, k: [x for r in all_ if r["who"] == who and k in r for x in (r[k] if isinstance(r[k], list) else [r[k]])]
+limit, rows = 1.5 * st.median(of("calm", "gaps")), {}
+for who in ("calm", "before", "after"):
+    g, f, d, s = sorted(of(who, "gaps")), sorted(of(who, "first")), of(who, "drawn"), of(who, "seen")
+    rows[who] = (sum(x > limit for x in g) / len(g), st.median(d))
+    print(f"   {who:7} to the first frame {st.median(f):4.0f} ms, at worst {f[-1]:4.0f}   between frames {st.median(g):3.0f} ms, one of twenty {g[len(g) * 19 // 20]:4.0f}, at worst {g[-1]:4.0f}   late (over {limit:.0f}) {100 * rows[who][0]:3.0f} % of {len(g):<4}   crossing: first picture {st.median(d):5.0f} ms ({min(d)} to {max(d)}), seen {st.median(s):5.0f}")
+b, a = rows["before"], rows["after"]
+sys.exit(0 if a[0] < b[0] and a[1] < b[1] else 1)
+P
+ok "beside a compile fewer frames are late, and a crossing shows its first picture sooner"

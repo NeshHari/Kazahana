@@ -1,0 +1,239 @@
+#!/usr/bin/env bash
+# The song in the bar: a real sound moves the surface of its liquid, its edge is the place in the song, a seek flows, the next song comes in anew, and at a pause nothing is drawn and nobody listens.
+#
+#   w-music [sound rest panels side volume table]     the parts; without one all but the table
+#   THEMES=dark,light LARGE=2 w-music table     the liquid in every accent, a picture for each theme
+#   SIZE=3840x2160@2 w-music look       pictures at that size, in every theme; PANELS=1 with Today and the player
+#   w-music hues                        eight covers, loud, pale, dark and grey, in the bar, Uneri and the player: a picture of each in each theme; COVERS=red,teal,grey for those three, the most at once
+#   TUNE=song.wav w-music film        $out/film.mkv: it plays, a seek, a pause, on again, the next song
+#   w-music volume                      as lively at 5 % as at 60 %, and the desktop's own drops do not move Uneri
+#   w-music cost                        processor time and pictures a second, playing and paused; OLD=1 for an island without it
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+parts=("$@"); [ $# -gt 0 ] || parts=(sound rest panels side volume)
+pw=$dir-sound; mkdir -p "$pw"
+"$here/sound-server" start "$pw" bare || fail "pipewire, wireplumber and pw-play are needed (tests/check/tools.nix)"
+sound() { env PIPEWIRE_RUNTIME_DIR="$pw" XDG_RUNTIME_DIR="$pw" "$@"; }
+sound timeout 20 pw-cli create-node adapter '{ factory.name=support.null-audio-sink node.name=speakers node.description="Speakers" media.class=Audio/Sink object.linger=true monitor.channel-volumes=true audio.position=[FL FR] }' >/dev/null
+echo '{"living": false}' >"$pw/seed.json"
+export DESK_ENV="ISLAND_TRIAL=1 PIPEWIRE_RUNTIME_DIR=$pw ${MORE:-}" DESK_STATE=$pw/seed.json
+begin "${SIZE:-1600x1000}"
+trap 'hush; silence; pkill -f "w-music-stream.py $pw" || true; "$desk" stop; "$here/sound-server" stop "$pw"' EXIT
+
+# A tune of four notes a second over a drum, loud and soft in turn.
+python3 - "$out/tune.wav" <<'PY'
+import math, struct, sys, wave
+rate, out = 16000, bytearray(); notes = [220, 277.2, 329.6, 440, 370, 329.6, 277.2, 246.9]
+for i in range(rate * 120):
+    t = i / rate; n = t * 4; k = t * 2 % 1; f = notes[int(n) % 8]; e = math.exp(-4 * (n % 1)) * (0.35 + 0.65 * math.sin(t * 0.8) ** 2)
+    v = 0.4 * e * (math.sin(2 * math.pi * f * t) + 0.4 * math.sin(6 * math.pi * f * t)) + 0.5 * math.exp(-9 * k) * math.sin(2 * math.pi * 55 * k)
+    out += struct.pack("<h", int(24000 * max(-1, min(1, v))))
+with wave.open(sys.argv[1], "wb") as f: f.setnchannels(1); f.setsampwidth(2); f.setframerate(rate); f.writeframes(bytes(out))
+PY
+for i in 1 2; do p=(x ukiyo-light/susuki dark/nagisa); magick "$repo/wallpapers/wallpapers/${p[i]}.png" -resize 200x200^ -gravity center -extent 200x200 "$out/cover$i.png"; done
+tune=; song=
+aloud() { hush; env PIPEWIRE_RUNTIME_DIR="$pw" XDG_RUNTIME_DIR="$pw" pw-play "${1:-$out/tune.wav}" >/dev/null 2>&1 & tune=$!; }
+hush() { [ -z "$tune" ] || { kill "$tune" 2>/dev/null; wait "$tune" 2>/dev/null; } || true; tune=; }
+play() { "$desk" run env "$@" desk-python "$repo/tests/dev/live/player.py" "$out"/cover[12].png >"$out/player.log" 2>&1 & song=1; }
+silence() { [ -z "$song" ] || pkill -f "player.py $out/cover1.png" || true; song=; }
+to_song() { "$desk" run busctl --user call org.mpris.MediaPlayer2.test /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player "$@" >/dev/null; }
+place() { "$desk" run busctl --user get-property org.mpris.MediaPlayer2.test /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player Position | cut -d' ' -f2; }
+hearing() { timeout 10 "$desk" run qs ipc -c island call hearing state; }
+frames() { timeout 10 "$desk" run qs ipc -c island call activities frames; }
+# b EXPRESSION: python, with b for the liquid in the bar and h for who listens.
+b() { hearing | python3 -c 'import json,sys; h=json.load(sys.stdin); b=next((b for b in h["brims"] if b["of"] == "bar"), None); print(eval(sys.argv[1]))' "$1"; }
+is() { [ "$(b "$1" 2>/dev/null)" = True ]; }
+be() { for _ in $(seq "${2:-80}"); do is "$1" && return; sleep 0.05; done; fail "this does not hold: $1. $(hearing)"; }
+# The processes that listen on this desktop, by name.
+ears() { local p n=0; for p in $(pgrep -x "$1"); do cat "/proc/$p/environ" 2>/dev/null | tr '\0' '\n' | grep -qx "PIPEWIRE_RUNTIME_DIR=$pw" && cat "/proc/$p/cmdline" 2>/dev/null | tr '\0' ' ' | grep -q "$2" && n=$((n + 1)); done; echo $n; }
+heard() { [ "$(ears watari 'hear share') $(ears pw-record watari-hear)" = "$1 $1" ]; }
+listens() { for _ in $(seq 80); do heard "$1" && return; sleep 0.05; done; fail "$(ears watari 'hear share') processes listen, and $(ears pw-record watari-hear) of pw-record, not $1"; }
+# rests: two seconds without one more picture of the bar, within twenty. The clock may roll to its next minute meanwhile, or
+# the island make a widget ahead; whatever goes on by itself never leaves two such seconds.
+rests() { local a b n; for n in $(seq 10); do rest; a=$(frames); sleep 2; b=$(frames); [ $((b - a)) -gt 1 ] || return 0; done; fail "$1: $((b - a)) pictures in two seconds. $(ask movers) $(timeout 10 "$desk" run qs ipc -c island call yutori state)"; }
+# How high the surface stood, so many times.
+swings() { local i; for i in $(seq 36); do b "b['now']"; done | sort -g | sed -n '1p;$p' | tr '\n' ' '; }
+# After a seek it may take a little until it is there, on a busy machine longer.
+right() {
+  local p a q n
+  for n in $(seq 30); do
+    p=$(place); a=$(b "b['at']"); q=$(place)
+    python3 -c 'import sys; p,a,q=map(float,sys.argv[1:]); sys.exit(not p/214e6-0.012<a<q/214e6+0.012)' $p $a $q && return; sleep 0.1
+  done; fail "the song is at $p to $q of 214 s, and the liquid at $a"
+}
+
+sound_() {
+  heard 0 || fail "somebody listens before there is a song"
+  aloud; sleep 0.5; heard 0 || fail "somebody listens without a song"
+  play; be "b and h['hears'] and b['full'] == 1"; listens 1; sleep 1
+  read -r low high < <(swings) || true; python3 -c "import sys; sys.exit(not $high - $low > 0.35)" || fail "the surface does not follow the tune: $low to $high"
+  ok "a song plays: one process listens, and the surface goes from $low to $high with it"
+  right; "$desk" shot "$out/plays.png"
+  # Nobody else has to wait for it.
+  rest
+  # The clock, or a widget made ahead, may need some of its own: so three such stretches at most.
+  local a c n; for n in 1 2 3; do a=$(frames); sleep 3; c=$(frames); [ $((c - a)) -gt 110 ] || break; done
+  [ $((c - a)) -ge 40 ] && [ $((c - a)) -le 110 ] || fail "$((c - a)) pictures in three seconds"
+  ok "the edge is the place in the song, drawn $(((c - a) / 3)) times a second"
+
+  hush; be "b['waves'] < 0.013 and not b['moving'] and abs(b['now']) < 0.013"; rests "in silence"
+  aloud; be "b['waves'] > 0.1"
+  ok "in silence it lies flat and is not drawn, though the song goes on"
+
+  to_song SetPosition ox /t/0 180000000
+  local at had=0 way=0; for _ in $(seq 40); do at=$(b "round(b['at'], 3)"); python3 -c "import sys; sys.exit(not ($at >= $had - 0.02))" || fail "it goes back on the way: $had, then $at"; python3 -c "import sys; sys.exit(not 0.4 < $at < 0.82)" && way=1; had=$at; done
+  [ $way = 1 ] || echo "note: this machine is too slow to see it on the way"; sleep 0.5; right
+  ok "a seek flows to its new place"
+  to_song Next; local least=1; for _ in $(seq 20); do at=$(b "round(b['full'], 3)"); least=$(python3 -c "print(min($least, $at))"); done
+  python3 -c "import sys; sys.exit(not $least < 0.9)" || fail "the next song does not come in anew: $least"
+  be "b['full'] == 1 and b['at'] < 0.06"
+  ok "the next song: it runs out, down to $least, and comes in from the start"
+}
+calm() { python3 -c 'import json,os,sys; f=sys.argv[1]; d=json.load(open(f)); d["calm"]=sys.argv[2]=="on"; open(f+".new","w").write(json.dumps(d)); os.replace(f+".new",f)' "$dir/home/.local/state/island.json" $1; }
+rest_() {
+  [ -n "$tune" ] || aloud; [ -n "$song" ] || play; be "b and b['waves'] > 0.1"
+  to_song Pause; be "b and b['waves'] < 0.013 and not b['moving']"; listens 0; rests "paused"; "$desk" shot "$out/paused.png"
+  ok "at a pause it settles, nobody listens and nothing is drawn"
+  to_song Play; be "b['waves'] > 0.1"; listens 1
+  # Uneri beside it has the same ears.
+  local file=$dir/home/.config/quickshell/island/uneri.qml t; t=$(readlink -f "$here/.tools")
+  "$desk" run env PIPEWIRE_RUNTIME_DIR="$pw" __EGL_VENDOR_LIBRARY_DIRS="$t/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$t/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe setsid qs -n -p "$file" --no-color >>"$out/uneri.log" 2>&1 &
+  for _ in $(seq 150); do timeout 5 "$desk" run qs ipc -p "$file" call uneri state 2>/dev/null | grep -q '"hears":true' && break; sleep 0.1; done
+  timeout 5 "$desk" run qs ipc -p "$file" call uneri state | grep -q '"moving":true.*"hears":true' || fail "Uneri does not hear: $(tail -3 "$out/uneri.log")"
+  listens 1; be "b['waves'] > 0.1"; to_song Pause; sleep 2; heard 1 || fail "Uneri was left without ears when the song stopped"
+  "$desk" run qs ipc -p "$file" kill 2>/dev/null || "$desk" run qs -p "$file" kill; listens 0; to_song Play; be "b['waves'] > 0.1"
+  ok "with Uneri open it is one process for both, and the last to go ends it"
+  "$desk" say system; opened monitor; listens 0; "$desk" shot "$out/panel.png"; "$desk" key -k Escape; opened ""; be "b and b['waves'] > 0.1"; listens 1
+  ok "under an open panel nobody listens"
+  calm on; be "not b['moving'] and b['waves'] == 0"; listens 0; rest; rests "with less motion"; right; "$desk" shot "$out/calm.png"
+  to_song SetPosition ox /t/0 20000000; sleep 1.2; right; calm off; be "b['waves'] > 0.1"
+  ok "with less motion it lies still at its place"
+  # As the lock says it (Idle.qml).
+  mkdir -p "$dir/run/island"; echo locked >"$dir/run/island/locked"; listens 0; rm "$dir/run/island/locked"; be "b['waves'] > 0.1"
+  ok "behind the lock nobody listens"
+  silence; for _ in $(seq 60); do is "b is None" && break; sleep 0.05; done; is "b is None" || fail "the song is over and its liquid is still there"; listens 0
+  play ENDLESS=1; be "b and b['waves'] > 0.1"; sleep 1; "$desk" shot "$out/endless.png"; ok "a song without a length has its surface alone"; silence
+}
+panels_() {
+  [ -n "$tune" ] || aloud; [ -n "$song" ] || play; local p
+  for p in today music; do
+    "$desk" say $p; opened $p; for _ in $(seq 80); do [ "$(hearing | python3 -c 'import json,sys; print(any(b["waves"] > 0.1 for b in json.load(sys.stdin)["brims"]))')" = True ] && break; sleep 0.05; done
+    listens 1; sleep 2; "$desk" shot "$out/$p.png"; "$desk" key -k Escape; opened ""
+  done; ok "in Today and in the player it is the same process"
+  # They move as soon as they are there. The panel is open well before the 1.2 s that they once waited.
+  local since took
+  for p in music sound; do
+    be "b and b['waves'] > 0.1"; rest; since=$(date +%s%3N); "$desk" say $p; opened $p; took=
+    for _ in $(seq 60); do
+      if [ $p = music ]; then hearing | python3 -c 'import json,sys; sys.exit(0 if any(b["of"] == "player" and b["waves"] > 0.05 for b in json.load(sys.stdin)["brims"]) else 1)' && took=1
+      else ask stream | python3 -c 'import json,sys; sys.exit(0 if ((json.load(sys.stdin).get("says") or {}).get("heard") or 0) > 0.2 else 1)' && took=1; fi
+      [ -z "$took" ] || break; sleep 0.02
+    done
+    [ -n "$took" ] || fail "$p does not move"; took=$(($(date +%s%3N) - since)); echo "$p moves $took ms after it was asked for"
+    [ $took -lt 1000 ] || fail "$p stands still for $took ms"; listens 1; "$desk" key -k Escape; opened ""
+  done
+  silence; listens 0; "$desk" say sound; opened sound; listens 1; "$desk" key -k Escape; opened ""; listens 0
+  ok "the wave in Music and the level in Sound move at once, and once they are closed nobody listens"
+}
+side_() {
+  [ -n "$tune" ] || aloud; play; "$desk" say side; be "b and b['waves'] > 0.1"; sleep 0.6; right; "$desk" shot "$out/left.png"; "$desk" say side; silence
+  ok "in the left bar it stands in the drop"
+}
+table_() {
+  local themes=${THEMES:-$("$here/contracts" --names themes)} t l=${LARGE:-1}; cp -rL "$repo/quickshell/.config/quickshell/island" "$out/table"; cp "$here/w-music.qml" "$out/table/music-table.qml"
+  for t in ${themes//,/ }; do
+    mkdir -p "$out/state/xw"; echo "$t" >"$out/state/xw/theme"
+    "$desk" run env __EGL_VENDOR_LIBRARY_DIRS="$here/.tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$here/.tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe OUT="$out/$t-$l.png" LARGE="$l" XDG_STATE_HOME="$out/state" timeout 60 qs -p "$out/table/music-table.qml" --no-color >"$out/$t.log" 2>&1
+    grep -q "music END" "$out/$t.log" || { tail "$out/$t.log"; fail "no picture in $t"; }
+  done; ok "in every accent: $themes"
+}
+look_() {
+  local t p; aloud "${TUNE:-$out/tune.wav}"; play; be "b and b['waves'] > 0.08"; to_song SetPosition ox /t/0 90000000
+  local all=${THEMES:-$("$here/contracts" --names themes)}
+  for t in ${all//,/ }; do
+    theme $t; rest; be "b['waves'] > 0.08"; "$desk" shot "$out/look-$t.png"
+    [ -z "${PANELS:-}" ] || for p in today music; do "$desk" say $p; opened $p; sleep 3; "$desk" shot "$out/look-$t-$p.png"; "$desk" key -k Escape; opened ""; done
+  done
+  "$desk" say side; sleep 1.5; "$desk" shot "$out/look-left.png"; "$desk" say side; silence; ok "pictures"
+}
+hues_() {
+  local all=${THEMES:-dark,light,ukiyo,ukiyo-light} file=$dir/home/.config/quickshell/island/uneri.qml t c ring was=; t=$(readlink -f "$here/.tools")
+  paint() { magick -size 400x400 "gradient:$2-$3" -fill "$4" -draw 'circle 270,150 270,60' -fill "$5" -draw 'rectangle 40,250 230,340' "$out/hue-$1.png"; }
+  paint red '#e01515' '#8a0808' '#f4e6d0' '#1b2f9c'; paint blue '#1a5cf0' '#06206e' '#ffffff' '#f08a1c'; paint yellow '#ffe000' '#f4b400' '#101010' '#1c9a4a'
+  paint purple '#7a22d0' '#2c0a5c' '#f2c14e' '#e0409a'; paint teal '#0fa39a' '#063f52' '#f0efe6' '#0b6fae'
+  paint grey '#f4f4f4' '#101010' '#000000' '#ffffff'; paint dark '#140a1c' '#050508' '#1e0f2a' '#0c0c18'; paint pale '#fdf3ec' '#e8eef8' '#fbe4e0' '#f2f6ea'
+  "$desk" run env PIPEWIRE_RUNTIME_DIR="$pw" __EGL_VENDOR_LIBRARY_DIRS="$t/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$t/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe setsid qs -n -p "$file" --no-color >>"$out/uneri.log" 2>&1 &
+  local sets=("red blue yellow" "grey dark pale" "purple teal grey"); [ -z "${COVERS:-}" ] || sets=("${COVERS//,/ }")
+  for c in "${sets[@]}"; do
+    "$desk" run desk-python "$repo/tests/dev/live/player.py" $(for t in $c; do echo "$out/hue-$t.png"; done) >"$out/player.log" 2>&1 &
+    be "b and b['full'] == 1"
+    for c in $c; do
+      aloud
+      for t in ${all//,/ }; do
+        theme $t; sleep 1.5; "$desk" shot "$out/hue-$c-$t.png"
+        ring=$(timeout 5 "$desk" run qs ipc -p "$file" call uneri state | python3 -c 'import json,sys; print(json.load(sys.stdin)["ring"])'); [ "$ring" != "$was" ] || fail "$c in $t: the ring stays $ring"; was=$ring; echo "$c $t $ring"
+        "$desk" say music; opened music; sleep 2; "$desk" shot "$out/hue-$c-$t-player.png"; "$desk" key -k Escape; opened ""
+      done
+      "$desk" say side; sleep 1.2; "$desk" shot "$out/hue-$c-left.png"; "$desk" say side; to_song Next; sleep 1
+    done
+    pkill -f "player.py $out/hue-" || true; sleep 1
+  done
+  "$desk" run qs -p "$file" kill; ok "the covers in $all"
+}
+film_() {
+  local wide; wide=${SIZE:-1600x1000}; wide=${wide%%x*}; [[ ${SIZE:-} != *@* ]] || wide=$((wide / ${SIZE##*@}))
+  play; sleep 4; to_song SetPosition ox /t/0 30000000; to_song Pause; sleep 2
+  "$desk" run wf-recorder -y -r 30 -g "$((wide / 2 - 240)),0 640x52" -c libx264 -p crf=14 -f "$out/film.mkv" >"$out/film.log" 2>&1 & local films=$!
+  sleep 1.5; aloud "${TUNE:-$out/tune.wav}"; to_song Play; sleep 7; to_song SetPosition ox /t/0 150000000; sleep 4
+  to_song Pause; hush; sleep 2.5; aloud "${TUNE:-$out/tune.wav}"; to_song Play; sleep 2.5; to_song Next; sleep 5
+  pkill -INT -f "$out/film.mkv" || true; wait $films || true; silence; hush; ok "a film"
+}
+# lively SECONDS: how many lines come from the shared ears, and their mean level.
+lively() { python3 - "$dir/run/watari/hear.sock" "$1" <<'PY'
+import json, socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.settimeout(0.2); had, until = b"", time.time() + float(sys.argv[2])
+while time.time() < until:
+    try: had += s.recv(65536)
+    except TimeoutError: pass
+all = [json.loads(l)[0] for l in had.decode().split("\n")[:-1]]; print(len(all), round(sum(all) / max(1, len(all))))
+PY
+}
+volume_() {
+  local file=$dir/home/.config/quickshell/island/uneri.qml t v id n l first=; t=$(readlink -f "$here/.tools")
+  uneri() { timeout 5 "$desk" run qs ipc -p "$file" call uneri state; }
+  id=$(sound pw-cli info speakers | sed -n 's/^\s*id: \([0-9]*\).*/\1/p')
+  sound wpctl set-volume "$id" 0.6; aloud "${TUNE:-$out/tune.wav}"; play; be "b and b['waves'] > 0.1"
+  for v in 0.6 0.2 0.05; do
+    sound wpctl set-volume "$id" $v; sleep 4; read -r n l < <(lively 8); echo "at $v: $n lines, level $l"; : "${first:=$l}"
+    [ "$l" -gt $((first * 8 / 10)) ] || fail "at $v the level is $l, and $first at the first volume"
+  done
+  hush; sleep 3; aloud "${TUNE:-$out/tune.wav}"; be "b['waves'] > 0.1"
+  ok "a song is as lively at 5 % as at 60 %, also from its start"
+  hush; to_song Pause; sound wpctl set-volume "$id" 0.6; listens 0
+  "$desk" run env PIPEWIRE_RUNTIME_DIR="$pw" __EGL_VENDOR_LIBRARY_DIRS="$t/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$t/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe setsid qs -n -p "$file" --no-color >>"$out/uneri.log" 2>&1 &
+  for _ in $(seq 150); do uneri 2>/dev/null | grep -q '"hears":false' && break; sleep 0.1; done
+  # The drops, from a program with the name of the desktop's own.
+  env PIPEWIRE_RUNTIME_DIR="$pw" XDG_RUNTIME_DIR="$pw" pw-play -P '{ node.name=suikin }' "$out/tune.wav" >/dev/null 2>&1 & tune=$!
+  for _ in $(seq 20); do uneri | grep -q '"moving":false.*"hears":false' || fail "the desktop's own drops move Uneri: $(uneri)"; sleep 0.1; done; heard 0 || fail "somebody listens to the drops"
+  # A film without a player; paused, its stream stays there.
+  local drops=$tune film; tune=; env PIPEWIRE_RUNTIME_DIR="$pw" XDG_RUNTIME_DIR="$pw" LD_LIBRARY_PATH="$t/lib" python3 "$here/w-music-stream.py" "$pw" & film=$!
+  hears() { local n; for n in $(seq 80); do uneri | grep -q "\"moving\":$1.*\"hears\":$1" && return; sleep 0.1; done; fail "$2: $(uneri) $(sound pw-link -l)"; }
+  hears true "a program without a player does not move Uneri"
+  kill -USR1 $film; hears false "a paused stream keeps Uneri listening"; kill -USR2 $film; hears true "it does not hear the film go on"
+  kill $film "$drops"; hears false "the film is over"; tune=; "$desk" run qs -p "$file" kill; silence
+  ok "Uneri moves with any program that plays, but not with the desktop's own drops"
+}
+# Seconds of processor time of a process so far, in hundredths.
+spent() { local s=0 p; for p in "$@"; do s=$((s + $(awk '{print $14 + $15}' "/proc/$p/stat" 2>/dev/null || echo 0))); done; echo $s; }
+cost_() {
+  local q c; q=$(cat "$dir/island-pid"); c=$(pgrep -f "minato.*--headless.*$dir/init" | head -1); aloud; play; sleep 12; rest
+  for state in playing paused gone; do
+    # The drop of a paused song leaves after 25 s: this is over before.
+    [ $state != paused ] || { to_song Pause; sleep 6; rest; }
+    [ $state != gone ] || { hush; silence; sleep 5; rest; }
+    local e; e="$(pgrep -x watari | xargs -I% sh -c 'tr "\0" " " </proc/%/cmdline | grep -q "hear share" && echo %' || true) $(pgrep -f 'watari-hear' || true)"
+    local a=($(spent $q) $(spent $c) $(spent $e) $(frames)); sleep 12; local z=($(spent $q) $(spent $c) $(spent $e) $(frames))
+    echo "ok: $state: of one processor the island takes $(((z[0]-a[0]) * 10 / 12))‰, Minato $(((z[1]-a[1]) * 10 / 12))‰, the ears $(((z[2]-a[2]) * 10 / 12))‰; $((z[3]-a[3])) pictures in 12 s"
+  done
+}
+for part in "${parts[@]}"; do "${part}_"; done
+clean

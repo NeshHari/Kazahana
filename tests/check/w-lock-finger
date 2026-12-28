@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The lock opened with a finger, without a PAM rule, and started again after it was killed.
+ONLY=finger exec "$(dirname "$0")/w-lock"

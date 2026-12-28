@@ -1,0 +1,21 @@
+# Windows on a hidden workspace draw nothing at rest, but take a new theme there, and are shown in their new size.
+. "$MINATO_HERE/checks/common"
+"$try" start 1280x720; log=$TRY_DIR/patient.log; python=$(command -v python3); state=$TRY_DIR/home/.local/state/xw
+mkdir -p "$state"; mkfifo "$TRY_DIR/run/ask"; exec 7<>"$TRY_DIR/run/ask"
+"$try" run env XDG_STATE_HOME="${state%/xw}" "$python" "$MINATO_HERE/checks/unseen.py" >"$log" 2>&1 <&7 & until_ are 1
+frames() { local n; n=$(grep -c ^frames "$log" || true); echo >&7; for _ in $(seq 50); do [ "$(grep -c ^frames "$log")" -gt "$n" ] && break; sleep 0.1; done; grep ^frames "$log" | tail -1 | cut -d' ' -f2; }
+drew() { grep ^drew "$log" | tail -1; }
+until_ drew; frames >/dev/null; sleep 2; n=$(frames); is "a window that is seen draws" "$([ "$n" -gt 2 ] && echo yes || echo "$n frames")" yes
+o key logo+shift+2; sleep 1.5; frames >/dev/null; sleep 2
+is "on a hidden workspace it draws nothing" "$(frames)" 0
+sleep 0.5; echo ukiyo-light >"$state/.new"; mv "$state/.new" "$state/theme"
+themed() { drew | grep -q ' ukiyo-light '; }; until_ themed
+is "but takes a new theme there" "$(themed && echo yes)" yes
+sleep 4; n=$(frames); is "a few times a second ($n frames)" "$([ "$n" -ge 5 ] && [ "$n" -le 40 ] && echo yes)" yes
+sleep 2; is "and then it rests again" "$(frames)" 0
+echo x >"$state/focus"; sleep 1; is "other files there change nothing" "$(frames)" 0
+# A second window on its workspace makes it narrower, which it is told when it is shown.
+was=$(drew | cut -d' ' -f2); "$try" window two '#a6e3a1'; o key logo+shift+2; sleep 1.5; o key logo+2
+new() { [ "$(drew | cut -d' ' -f2)" != "$was" ]; }; until_ new; took=$(drew | awk '{ print $NF }')
+is "it has its new size when it is shown" "$([ "$took" -lt 90 ] && echo yes || echo "after $took ms")" yes
+exec 7>&-; clean

@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# This repo's xmonad on Minato, on a stand-in for a graphics card (src/lib.rs): the recorded shape
+# of a real one (cards/), and what is known about its driver (habits).
+#
+#   minato/hardware/card                       lists the cards
+#   minato/hardware/card start NAME[:RELEASE][,HABIT=VALUE...] [SCREENS]
+#                                            Minato on it, with NVIDIA's driver of that release or other habits; SCREENS: 1920x1080@60,1280x720 (one is plenty)
+#   minato/hardware/card say WORDS             an order to the card: src/lib.rs, `obey`, lists them
+#   minato/hardware/card photo FILE.png [N [CARD]]  what screen N (from 0) gets from the card
+#   minato/hardware/card start A+B 'SCREENS|SCREENS'   two cards in one computer; Minato chooses one itself. Orders go
+#       to the first card, and to the second with `on 1` before them. NUMBERS, BOOT and AWAY: src/lib.rs, PLAYED_...
+#   minato/hardware/card log                   the card's log; `say stats` before it for the counts
+#   minato/hardware/card run NAME COMMAND...   another program on it, such as drm_info
+#   ... and everything minato/try does: order, window, shot, stop
+#
+# FAULTS='flip EBUSY 1/50' from the start. Needs `cargo build --release` in minato/hardware too.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+export TRY_DIR=${TRY_DIR:-/tmp/minato-try}
+tools=$(cd "${CHECK_TOOLS:-$here/../../tests/check/.tools}" && pwd -P)
+target=${CARGO_TARGET_DIR:-$here/target}/release
+export PATH="$tools/bin:$PATH"
+put() { # writes the script that starts a program on the card NAME[:RELEASE][,HABIT=VALUE...], or on several, NAME+NAME
+  local k first cards= releases= more= one="export MINATO_CARD=/dev/dri/card0"
+  for k in ${1//+/ }; do
+    first=${k%%,*}; cards+=",$here/cards/${first%%:*}"; more+="|${k#"$first"}"
+    releases+="|"; [[ $first != *:* ]] || releases+=${first#*:}
+  done
+  # with two cards Minato chooses one itself, unless CHOOSE names it
+  [ "$1" = "${1%+*}" ] || one=${CHOOSE:+export MINATO_CARD=$CHOOSE}
+  cat >"$TRY_DIR/on-card" <<E
+#!/usr/bin/env bash
+export PLAYED_CARD='${cards#,}' PLAYED_RELEASE='${releases#|}' PLAYED_MORE='${more:1}' PLAYED_HABITS='$here/habits' PLAYED_SCREENS='${2:-1920x1080}' PLAYED_FAULTS='${FAULTS:-}'
+export PLAYED_ORDERS='$TRY_DIR/card-orders' PLAYED_LOG='$TRY_DIR/card.log' PLAYED_SEED='${SEED:-1}' LD_PRELOAD='$target/libplayed_card.so'
+export PLAYED_NUMBERS='${NUMBERS:-}' PLAYED_BOOT='${BOOT:-}' PLAYED_AWAY='${AWAY:-}'
+$one
+exec "\$@"
+E
+  chmod +x "$TRY_DIR/on-card"
+}
+case ${1:-} in
+start)
+  for c in ${2//+/ }; do [ -f "$here/cards/${c%%[:,]*}" ] || { echo "no such card: $c"; exit 2; }; done
+  mkdir -p "$TRY_DIR"; rm -f "$TRY_DIR"/card-orders "$TRY_DIR"/card.log
+  put "$2" "${3:-}"; export PLAYED_NAMELESS=1
+  printf '#!/usr/bin/env bash\nexec "%s" "%s" "$@"\n' "$TRY_DIR/on-card" "${MINATO:-${CARGO_TARGET_DIR:-$here/../target}/release/minato}" >"$TRY_DIR/minato-on-card"
+  chmod +x "$TRY_DIR/minato-on-card"
+  # Mesa's software driver draws, through GBM as with a real card
+  export SCREEN=1 MINATO=$TRY_DIR/minato-on-card LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+  export __EGL_VENDOR_LIBRARY_DIRS=$tools/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$tools/lib GBM_BACKENDS_PATH=$tools/lib/gbm
+  "$here/../try" start ;;
+say) shift; printf '%s\n' "$*" | timeout 3 tee "$TRY_DIR/card-orders" >/dev/null ;;
+photo) rm -f "$TRY_DIR/photo.ppm"; "$0" say on "${4:-0}" photo "${3:-0}" "$TRY_DIR/photo.ppm"
+  for _ in $(seq 40); do [ -s "$TRY_DIR/photo.ppm" ] && break; sleep 0.1; done
+  if [ "$(head -c4 "$TRY_DIR/photo.ppm")" = dark ]; then echo dark; else magick "$TRY_DIR/photo.ppm" "$2"; fi ;;
+log) cat "$TRY_DIR/card.log" ;;
+run) mkdir -p "$TRY_DIR"; put "$2"; shift 2; exec "$TRY_DIR/on-card" "$@" ;;
+try) shift; exec "$here/../try" "$@" ;;
+"") sed -n '5,16p' "$0"; for c in "$here"/cards/*; do echo "${c##*/}: $(sed -n '1s/^# *//p' "$c")"; done ;;
+*) exec "$here/../try" "$@" ;;
+esac

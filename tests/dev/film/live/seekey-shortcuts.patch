@@ -1,0 +1,32 @@
+--- a/src/input.c
++++ b/src/input.c
+@@ -727,7 +727,16 @@
+         /* Held, it does not turn caps lock on, and only the light says that it is on. */
+ 
+         guint mask = modifier_mask(input);
+-        gboolean private_typing = seekey_key_is_private_typing(&input->config, ev->code);
++        /* Shown is what does something. What writes is private (typing-display=off), but not together with Super, Ctrl, Alt or Hyper;
++         * and Enter right behind a letter only ends the line. */
++        static gint64 written;
++        gint64 now = g_get_monotonic_time();
++        gboolean alone = (mask & ~SEEKEY_MOD_SHIFT) == 0;
++        gboolean private_typing = alone && (seekey_key_is_private_typing(&input->config, ev->code) ||
++            (ev->code == KEY_ENTER && now - written < 250 * G_TIME_SPAN_MILLISECOND));
++        if (private_typing) written = now;
++        /* Ctrl is shown with its key, and Ctrl+A and Ctrl+V only fill in what is written. */
++        if (mask == SEEKEY_MOD_CTRL && (seekey_is_modifier(ev->code) || ev->code == KEY_A || ev->code == KEY_V)) return;
+         gboolean private_altgr = (mask & SEEKEY_MOD_ALTGR) &&
+                                  !g_str_equal(input->config.typing_display, "full");
+         if (input->key_state_callback && !private_typing &&
+--- a/src/main.c
++++ b/src/main.c
+@@ -794,7 +794,8 @@
+         state->placeholder = seekey_bubble_label_new(state->config.placeholder_text);
+         g_object_add_weak_pointer(G_OBJECT(state->placeholder), (gpointer *)&state->placeholder);
+         gtk_widget_add_css_class(state->placeholder, "placeholder-bubble");
+-        gtk_box_append(GTK_BOX(state->box), state->placeholder);
++        /* With nothing to say before the first key there is no empty bubble either. */
++        if (state->config.placeholder_text[0] != '\0') gtk_box_append(GTK_BOX(state->box), state->placeholder);
+         if (state->config.preview_child) populate_preview_bubbles(state);
+         watch_palette(state);
+     }

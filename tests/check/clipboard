@@ -1,0 +1,266 @@
+#!/usr/bin/env bash
+# The clipboard history: secrets stay out, forgetting is complete, previews and copies are right.
+set -eu
+# Without this, set -e would end the check without saying which step failed, and
+# niri's last lines would be all there is to read.
+trap 'echo "FAILED at line $LINENO: $BASH_COMMAND" >&2' ERR
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk
+out=${CHECK_OUT:-$(mktemp -d)}
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+mkdir -p "$out"
+unset XDG_CACHE_HOME
+PATH="$here/.tools/bin:$PATH"
+"$desk" start 1600x1000 >"$out/clipboard.log" 2>&1 || { tail -20 "$out/clipboard.log"; exit 1; }
+finish() {
+  # The nested niri has to quit before the desktop around it does.
+  for sock in "$dir"/run/niri.*.sock; do
+    [[ -S $sock ]] || continue
+    # niri quits before it answers, so its "error communicating" is expected,
+    # and so is "Broken pipe" from the watchers it leaves.
+    NIRI_SOCKET="$sock" timeout 3 niri msg action quit --skip-confirmation >/dev/null 2>&1 || true
+  done
+  "$desk" stop
+}
+trap finish EXIT
+run() { "$desk" run "$@"; }
+# Started as `watari parts` does it. The window in front tells which program copied.
+run watari clipboard follow >>"$out/clipboard.log" 2>&1 &
+for type in text image; do
+  run wl-paste --no-newline --type "$type" --watch watari remember >>"$out/clipboard.log" 2>&1 &
+done
+sleep 0.5
+magick "$here/../../wallpapers/wallpapers/light/garyu.png" -resize 344x172^ -gravity center -extent 344x172 "$out/sample.png"
+run wl-copy --type text/plain "Window size, blur and grain"
+sleep 0.6
+run wl-copy --sensitive --type text/plain "Private test"
+sleep 0.6
+run wl-copy --sensitive --type image/png <"$out/sample.png"
+sleep 0.6
+history=$(run cliphist list)
+[[ $history == $'1\tWindow size, blur and grain' ]] || { echo "Unexpected history after sensitive offers: $history"; exit 1; }
+echo "ok: only the ordinary text reached history"
+
+# Excluded programs, each played by a window with its app id. All secrets are made up.
+home=$dir/home db=$home/.cache/cliphist/db
+no() { echo "FAILED: $*"; run watari clipboard list 20; cat "$dir"/run/watari/front-* || true; exit 1; }
+# If cliphist cannot list the history, that must not count as forgotten.
+kept() { run cliphist list >"$out/kept" || no "the history cannot be read"; grep -qF -- "$1" "$out/kept"; }
+in_file() { [[ -s $db ]] || no "there is no history"; grep -qaF -- "$1" "$db"; }
+until_() { for _ in $(seq 60); do "$@" && return; sleep 0.05; done; return 1; }
+front() { python3 -c 'import json, sys; print(next((w["app"] for s in json.load(open(sys.argv[1]))["ws"] for w in s["wins"] if w.get("focus")), ""))' "$dir/run/xmonad/_DESK"; }
+is_front() { [[ $(front) == "$1" ]]; }
+opens() { # a window with this app id
+  QT_QUICK_BACKEND=software QS_APP_ID="$1" WINDOW_TITLE="$1" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+  until_ is_front "$1" || no "the window of $1 did not come: '$(front)' is in front"
+}
+shuts() { # the window in front; the one below gets the keyboard
+  local id; id=$(python3 -c 'import json, sys; print(next(w["id"] for s in json.load(open(sys.argv[1]))["ws"] for w in s["wins"] if w.get("focus")))' "$dir/run/xmonad/_DESK")
+  printf 'command _NET_CLOSE_WINDOW %s\n' "$id" | run python3 -c 'import os, socket, sys; s = socket.socket(socket.AF_UNIX); s.connect(os.environ["XDG_RUNTIME_DIR"] + "/xmonad-river-" + os.environ["WAYLAND_DISPLAY"] + ".sock"); s.sendall(sys.stdin.buffer.read()); s.recv(100)'
+}
+copies() { run wl-copy --type text/plain "$1"; sleep "${2:-0.6}"; }
+opens org.example.Notes
+copies "from the notes"; kept "from the notes" || no "an ordinary program's copy is not kept"
+run watari clipboard list 1 | grep -qF '"from":"org.example.Notes"' || no "the list does not say which program it is from"
+opens org.keepassxc.KeePassXC
+copies "made-up-word-1"; kept made-up-word-1 && no "a password manager that marks nothing was kept"
+# The program copies and closes at the same moment.
+copies "made-up-word-2" 0; shuts; until_ is_front org.example.Notes || no "the notes are not in front again"
+sleep 0.7; kept made-up-word-2 && no "what it copied while closing was kept"
+sleep 1.2; copies "the notes again"; kept "the notes again" || no "the password manager is closed, and still nothing is kept"
+echo "ok: a password manager is left out, also when it closes right after copying"
+
+opens org.example.Bank
+copies "account made-up-3"; copies "account made-up-4"; kept made-up-3 || no "a copy from a program that is not left out is missing"
+run watari clipboard never org.example.bank | grep -q "2 copies from it are still kept" || no "it does not say what is still kept"
+copies "account made-up-5"; kept made-up-5 && no "a program just left out was still kept"
+run wl-copy --type image/png <"$out/sample.png"; sleep 0.6; kept "png 344x172" && no "a picture from it was kept"
+[[ $(grep -v '^#' "$home/.config/watari/never-kept") == org.example.bank ]] || no "never-kept holds something other than the one program"
+run watari clipboard forget from org.example.Bank
+kept made-up && no "what was kept from it is still there"
+kept "from the notes" || no "another program's copies went, too"
+in_file made-up && no "it is still in the file"
+run watari clipboard keep org.example.Bank
+copies "account made-up-6"; kept made-up-6 || no "copies from the program are not kept again"
+# Added to the file by hand.
+echo org.example.Bank >>"$home/.config/watari/never-kept"
+copies "account made-up-7"; kept made-up-7 && no "a program added to never-kept by hand was kept"
+run watari clipboard keep org.example.Bank
+run watari clipboard forget "$(run cliphist list | grep made-up-6 | cut -f1)"; kept made-up-6 && no "a single entry was not forgotten"
+in_file made-up-6 && no "a single forgotten entry is still in the file"
+kept "the notes again" || no "other entries were forgotten with it"
+echo "ok: a program is left out at once and can be kept again, and what is forgotten is gone from the file"
+
+[[ $(stat -c %a "$db") == 600 ]] || no "others can read the history: $(stat -c %a "$db")"
+[[ $(stat -c %a "$home/.local/state/watari/copied-from") == 600 ]] || no "others can read where the copies are from"
+# A program that still has the old file open could read on in it, so that one has to be emptied too.
+in_file "from the notes" || no "a kept entry is not found in the file"
+exec 7<"$db"; run watari clipboard forget everything
+kept "" && no "something is left"
+in_file "the notes" && no "everything was forgotten, and is still in the file"
+grep -qaF "the notes" /proc/self/fd/7 && no "everything was forgotten, and is still in the old file"; exec 7<&-
+[[ $(cat "$home/.local/state/watari/copied-from") == "{}" ]] || no "it is still written down which programs copied: $(cat "$home/.local/state/watari/copied-from")"
+echo "ok: only you can read the history, and 'forget everything' leaves nothing"
+
+# A Watari killed while it rewrote the history leaves a full copy beside it. Every way of forgetting
+# has to clear that copy, and so does the next start.
+left=$db.new999999
+leaves() { printf 'made-up-left' >"$left"; exec 7<"$left"; }
+is_clear() { [[ ! -e $left ]] && ! grep -qa made-up-left /proc/self/fd/7; }
+copies "to be let go"
+leaves; run watari clipboard forget "$(run cliphist list | head -1 | cut -f1)"; is_clear || no "forgetting one entry left the copy beside the history"
+leaves; run watari clipboard forget everything; is_clear || no "forgetting everything left the copy beside the history"
+leaves; run timeout 3 watari clipboard follow >>"$out/clipboard.log" 2>&1 & begun=$!
+until_ is_clear || no "the next start left the copy beside the history"; wait $begun || true
+exec 7<&-
+echo "ok: a leftover copy beside the history is cleared, too"
+
+# Copies that arrive while something is being forgotten. This wrapper records the file's permissions
+# during a write, waits as many seconds as "slow" says, and hides CLIPBOARD_STATE from cliphist:
+# cliphist skips marked secrets by itself, and this has to prove that Watari does too.
+mkdir -p "$out/around"; rm -f "$out/slow"; real=$(command -v cliphist)
+printf '#!/bin/sh\nunset CLIPBOARD_STATE\n[ "$1" != store ] || { stat -c %%a "%s" >"%s"; sleep "$(cat "%s" 2>/dev/null || echo 0)"; }\nexec "%s" "$@"\n' "$db" "$out/open" "$out/slow" "$real" >"$out/around/cliphist"; chmod +x "$out/around/cliphist"
+remembers() { run sh -c 'PATH=$0:$PATH CLIPBOARD_STATE=$1 exec watari remember' "$out/around" "${1:-data}"; }
+wrong=0; wrongs() { echo "FAILED: $*"; wrong=1; }
+run cliphist store <<<"made-up-word-0"; chmod 644 "$db"; chmod 755 "${db%/*}"; exec 7<"$db"; printf made-up-word-9 | remembers; kept made-up-word-9 && kept made-up-word-0 || wrongs "it was not kept"
+grep -qa made-up /proc/self/fd/7 && wrongs "a program that opened the file while others could read it can still read the history in it"; exec 7<&-
+[[ $(cat "$out/open") == 600 ]] || wrongs "others could read the history while it was written into: $(cat "$out/open")"
+for state in sensitive clear nil; do printf "made-up-word-$state" | remembers $state; kept "made-up-word-$state" && wrongs "what wl-paste calls $state was kept"; done
+{ printf made-up-word-10; sleep 1.5; } | remembers & late=$!
+sleep 0.7; run watari clipboard forget everything; wait $late; kept made-up-word-10 && wrongs "a copy that was still arriving was kept after everything was forgotten"
+echo 1.5 >"$out/slow"; printf made-up-word-11 | remembers & late=$!
+sleep 0.9; run watari clipboard forget from org.example.Bank; wait $late; rm "$out/slow"; kept made-up-word-11 && wrongs "a copy that was being stored survived forgetting its program"
+run watari clipboard forget everything; printf made-up-word-12 | remembers
+origins=$home/.local/state/watari/copied-from; echo '{"1": [' >"$origins"
+run watari clipboard forget from org.example.Bank | grep -q "1 copy is left whose program is not known" || wrongs "it does not say that some may be left"
+chmod 000 "$origins"; run watari clipboard forget from org.example.Bank 2>/dev/null && wrongs "a list that cannot be read is taken for an empty one"
+rm -f "$origins"; run watari clipboard forget everything
+[ $wrong = 0 ] || exit 1
+echo "ok: nothing slips through while something is forgotten, and copies from an unknown program are reported"
+
+# Without "clipboard follow" the program in front is unknown, and then nothing may be kept.
+for p in $(pgrep -f "watari clipboard follow"); do
+  grep -qzxF "XDG_RUNTIME_DIR=$dir/run" "/proc/$p/environ" 2>/dev/null && kill "$p"; done
+sleep 0.2; copies "made-up-word-8"; kept made-up-word-8 && no "a copy was kept although its program is unknown"
+run watari clipboard follow >>"$out/clipboard.log" 2>&1 &
+sleep 0.3
+echo "ok: nothing is kept without 'watari clipboard follow'"
+until_ is_front org.example.Bank && shuts; until_ is_front org.example.Notes && shuts; sleep 1.8
+# One entry again, as the steps below expect it.
+copies "Window size, blur and grain"
+
+run wl-copy --type image/png <"$out/sample.png"
+sleep 0.5
+run cliphist list | grep -q 'png 344x172' || exit 1
+"$desk" key -M logo -k y -m logo
+"$desk" keyed clipboard
+sleep 1.5
+for theme in dark light; do
+  if [[ $theme == light ]]; then
+    printf light >"$dir/home/.local/state/xw/theme"
+    "$desk" say theme light
+  fi
+  shot="$out/clipboard-$theme.png"
+  # The colours change over a moment, longer on a busy machine: until the picker has them, and then all of the change.
+  for _ in $(seq 20); do
+    "$desk" shot "$shot"
+    tone=$(magick "$shot" -crop 24x14+918+18 +repage -format '%[fx:mean>0.5]' info:)
+    [[ $theme == dark && $tone == 0 || $theme == light && $tone == 1 ]] && break
+    sleep 0.3
+  done
+  sleep 1; "$desk" shot "$shot"
+  [[ $theme == dark && $tone == 0 || $theme == light && $tone == 1 ]] || { echo "wrong theme: $theme"; exit 1; }
+  # Compare the preview beside the rows with the source picture. On a screen 1000
+  # high the picker is scaled by 0.88 from the island's top middle (800,8), which
+  # puts the 344x172 preview at 820,152, 303x151 large. Only its middle is
+  # compared, clear of the rounded corners.
+  magick "$shot" -crop 264x114+840+171 +repage -resize '300x130!' "$out/crop.png"
+  magick "$out/sample.png" -crop 300x130+22+21 +repage "$out/inner.png"
+  delta=$(magick "$out/inner.png" "$out/crop.png" -compose difference -composite -format '%[fx:mean]' info:)
+  awk -v delta="$delta" 'BEGIN {exit !(delta != "" && delta < 0.025)}' || { echo "wrong $theme preview ($delta)"; exit 1; }
+  echo "ok: $theme image preview"
+done
+"$desk" key -k Down -k Return
+sleep 0.6
+[[ $(run wl-paste --no-newline) == "Window size, blur and grain" ]] || exit 1
+"$desk" say clipboard
+sleep 0.7
+"$desk" key -k Down -k Return
+sleep 0.6
+run wl-paste --type image/png --no-newline | cmp - "$out/sample.png"
+echo "ok: Return restores text and the original PNG bytes"
+
+# A smaller WebP copy is offered: cancelled the first time, accepted the second.
+for action in cancel copy; do
+  "$desk" say clipboard; sleep 0.85
+  "$desk" key -M ctrl -k o -m ctrl; sleep 0.75
+  run wl-paste -n -t image/png | cmp - "$out/sample.png"
+  if [[ $action == cancel ]]; then
+    "$desk" key -k Escape; sleep 0.65
+    run wl-paste -n -t image/png | cmp - "$out/sample.png"
+  else
+    "$desk" shot "$out/compact.png"
+    "$desk" key -M ctrl -k o -m ctrl; sleep 0.8
+    run wl-paste -n -t image/webp >"$out/compact.webp"
+    [[ $(magick identify -format '%wx%h' "$out/compact.webp") == 344x172 ]]
+    [[ $(stat -c%s "$out/compact.webp") -lt $(stat -c%s "$out/sample.png") ]]
+    run cliphist list | grep -q 'png 344x172'
+  fi
+done
+echo "ok: clipboard copy is smaller only on confirmation, Escape leaves PNG intact"
+
+# An 8K picture, beyond ImageMagick's old limit of 64 MiB, still gets a preview, made by Watari. Nothing else
+# on the screen is this green, so its share of the screen shows whether the preview is there. The picker is
+# scaled by 0.88, which leaves 0.77 of the area.
+magick -size 7680x4320 gradient:'#00ff30-#00ffd0' "$out/large.png"
+greens() { magick "$1" -fx '(r<0.1&&g>0.9)?1:0' -format '%[fx:mean]' info:; }
+run wl-copy --type image/png <"$out/large.png"
+sleep 0.8
+run cliphist list | grep -q 'png 7680x4320' || { echo "the 8K picture is not in history"; exit 1; }
+"$desk" key -M logo -k y -m logo
+"$desk" keyed clipboard
+for _ in $(seq 20); do
+  sleep 0.5; "$desk" shot "$out/clipboard-large.png"
+  share=$(greens "$out/clipboard-large.png")
+  awk -v s="$share" 'BEGIN {exit !(s > 0.015)}' && break
+done
+awk -v s="$share" 'BEGIN {exit !(s > 0.015)}' || { echo "no preview of the 8K picture ($share of the screen)"; exit 1; }
+"$desk" key -k Escape
+echo "ok: an 8K picture gets its preview"
+# The sample on top again, for the niri step below.
+sleep 0.5; run wl-copy --type image/png <"$out/sample.png"; sleep 0.5
+
+# The nested niri has its own Wayland selection, so only watchers it started
+# itself can see the next copies.
+if [[ ${1:-} == niri ]]; then
+  cp -RL "$here/../../niri/.config/niri" "$dir/home/.config/"
+  run watari show niri
+  for _ in $(seq 100); do
+    for state in "$dir"/run/watari/desk-*; do
+      if grep -qs '"Scroll"' "$state"; then guest=${state##*/desk-}; break 2; fi
+    done
+    sleep 0.1
+  done
+  [[ -n ${guest:-} ]] || { echo "niri did not start"; exit 1; }
+  # Its watchers start some time after niri: copy again until the history has it.
+  for _ in $(seq 50); do
+    run env WAYLAND_DISPLAY="$guest" wl-copy --type text/plain "From niri" 2>/dev/null || true
+    for _ in $(seq 5); do run cliphist list | grep -q 'From niri' && break 2; sleep 0.1; done
+  done
+  run cliphist list | grep -q 'From niri'
+  run env WAYLAND_DISPLAY="$guest" wl-copy --sensitive --type text/plain "Hidden in niri"
+  sleep 0.5
+  if run cliphist list | grep -q 'Hidden in niri'; then exit 1; fi
+  printf 'd 125\ns 120\nd 21\ns 80\nu 21\nu 125\n' >"$dir/kin"
+  for _ in $(seq 50); do grep -qs '^clipboard @' "$dir/run/watari/ui-$guest" && break; sleep 0.1; done
+  grep -q '^clipboard @' "$dir/run/watari/ui-$guest"
+  sleep 0.6
+  "$desk" shot "$out/niri-clipboard.png"
+  printf 'd 108\ns 70\nu 108\ns 250\nd 28\ns 70\nu 28\n' >"$dir/kin"
+  for _ in $(seq 50); do
+    run env WAYLAND_DISPLAY="$guest" wl-paste --type image/png --no-newline 2>/dev/null | cmp -s - "$out/sample.png" && break
+    sleep 0.1
+  done
+  run env WAYLAND_DISPLAY="$guest" wl-paste --type image/png --no-newline | cmp - "$out/sample.png"
+  echo "ok: niri watches its own selection and restores an image of xmonad's with Super+Y"
+fi

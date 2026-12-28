@@ -1,0 +1,69 @@
+title: Kazahana
+sign: 風花
+said: ka · za · ha · na
+group: The parts
+order: 205
+says: The whole desktop: {count parts} parts with their own names, from a compositor in Rust to a bird that guards the lock.
+what: everything: the {count parts} parts together
+word: Literally "wind flower": snow that falls from a clear sky, carried over from distant mountains.
+why: No single program is called Kazahana. It is the name for all of them running together.
+find: name meaning snow overview architecture whole
+try: Hover over a name to see what it provides to the others. Click it to open its page.
+---
+::: stage all
+:::
+
+! The parts are developed together, but each does one thing and has a page of its own. Some can also be [used alone](#using-a-part-on-its-own).
+
+## The Parts
+
+Pronunciation: every syllable has the same length, vowels as in Italian, and the g as in "get".
+
+::roll
+
+## How They Work Together
+
+When you press a key, **xmonad** decides what happens to the windows and publishes the new state. **Minato** renders the windows and animates them to their new positions. The **island** receives the same state and updates the bar.
+
+On niri and Hyprland, **Watari** translates between those desktops and the island. The island reads one format and does not know which desktop it runs on, which is why the panels, keys and colours are the same on each of them.
+
+All animations take their constants from **Seseragi**. **Yutori** decides what is prepared in advance and what is given back when memory gets short.
+
+Refer to the [architecture page](inside) for the details.
+
+## Using a Part on Its Own
+
+| Part | Depends on |
+| --- | --- |
+| [Minato](minato) and [xmonad on Wayland](xmonad) | each other |
+| [The island](onogoro) | Quickshell and Watari, on xmonad, niri or Hyprland |
+| [Seseragi](seseragi) and the living wallpapers | Qt Quick, on any system |
+| [Suikin](suikin) | PipeWire. As a Rust library it writes samples without it |
+| [Utakata](utakata) | a Wayland compositor. The calculator and notes also work in a terminal |
+| [The keys](keys) | nothing: one file generates the bindings of every desktop |
+
+## Made from Scratch
+
+The wallpapers, the bird, the effects, the sounds and the song were made for this desktop, all of them in code. There is no stock art, no photo and no recording in it, and nothing from an image or music generator. [How it was made](#how-it-was-made)
+
+- **Wallpapers:** four scenes in {count wallpapers} versions, computed by shaders while you look at them. [Wallpapers](wallpapers)
+- **Ukiyo:** a palette of my own, dark and light, after the colours of Japanese woodblock prints. It has [a website](https://neshhari.github.io/ukiyo/) and [a repository](https://github.com/NeshHari/ukiyo) of its own, with files for other programs. [Themes](themes)
+- **Mouse pointers:** four styles, drawn by [Watari](watari) in the current colours. [Themes](themes)
+- **Sounds:** computed by [Suikin](suikin), from sine waves and a little noise. [Hear them all](suikin#hear-them-all)
+- **The bird:** a fragment shader, without a 3D model or an image. [Enaga](enaga)
+- **Soap, splash and liquid:** shaders too. This site runs the same ones.
+- **Slow Honey,** the song of the demo video: a Rust program that computes every sample.
+
+Not mine are the fonts, the icons (Google's Material Symbols), the colours of Catppuccin, Rosé Pine and Gruvbox Material, [Quickshell](https://quickshell.org), which the island is written for, and [Smithay](https://github.com/Smithay/smithay), which Minato stands on. The noise function in some shaders is Dave Hoskins'. [Credits](credits)
+
+## How It Was Made
+
+I'm a software and Linux infrastructure engineer, and I use Claude (Anthropic's AI, in Claude Code) to build Kazahana faster. It writes the code, the checks and the docs to my design. I test what comes out and send back what isn't good enough. Other models, mostly GPT-6.3 Astra and Gemini, checked parts of it and wrote small ones.
+
+The xmonad config grew out of the X11 starter kit that I began in 2022. The rest, apart from [what others made](credits), was made in December 2026. I decided what it is and how it looks, moves and sounds, tried it on my own monitors in a VM, and rented eight NVIDIA cards to [test it on](tested). The first compositor, a fork of River, made way for [Minato](minato), and four sets of fonts and three songs were thrown out.
+
+GPT-6.3 Astra also reviewed parts of the source. All 20 findings of its last round have a fix, which it has not checked. No person from outside has reviewed the code or the lock yet, so keep that in mind for a screen that must stay locked.
+
+## Name and Logo
+
+The code and the artwork are freely licensed. The name, the logo and the mascot, [Enaga](enaga), stay reserved, as they identify this project. Screenshots, articles and videos are welcome, including paid ones, with credit and a link. [Details](licences#name-logo-and-mascot)

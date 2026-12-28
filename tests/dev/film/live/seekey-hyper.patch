@@ -1,0 +1,37 @@
+--- a/src/input.c
++++ b/src/input.c
+@@ -646,7 +646,8 @@
+     if (input->pressed[KEY_LEFTALT])  mask |= SEEKEY_MOD_ALT;
+     if (input->pressed[KEY_RIGHTALT]) mask |= SEEKEY_MOD_ALTGR;
+     if (input->pressed[KEY_LEFTSHIFT] || input->pressed[KEY_RIGHTSHIFT]) mask |= SEEKEY_MOD_SHIFT;
+-    if (input->pressed[KEY_FN]) mask |= SEEKEY_MOD_FN;
++    /* Caps Lock held is Hyper on this desktop. No keyboard here has an Fn that is seen, so it takes that place. */
++    if (input->pressed[KEY_FN] || input->pressed[KEY_CAPSLOCK]) mask |= SEEKEY_MOD_FN;
+     return mask;
+ }
+ 
+@@ -722,13 +723,7 @@
+         *key = KEY_HELD;
+         input->pressed[ev->code]++;
+         memset(input->scroll_direction, 0, sizeof(input->scroll_direction));
+-        /* EV_LED normally follows this key event and confirms the value.
+-         * Toggle here as well so keyboards that do not expose LED events
+-         * still get correct Caps Lock behaviour. */
+-        if (ev->code == KEY_CAPSLOCK) {
+-            input->caps_lock = !input->caps_lock;
+-            input->caps_lock_initialized = TRUE;
+-        }
++        /* Held, it does not turn caps lock on, and only the light says that it is on. */
+ 
+         guint mask = modifier_mask(input);
+         gboolean private_typing = seekey_key_is_private_typing(&input->config, ev->code);
+--- a/src/keynames.c
++++ b/src/keynames.c
+@@ -342,6 +342,7 @@
+ gboolean seekey_is_modifier(guint code)
+ {
+     switch (code) {
++    case KEY_CAPSLOCK:
+     case KEY_FN:
+     case KEY_LEFTCTRL:
+     case KEY_RIGHTCTRL:

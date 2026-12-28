@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# The edges of the stream: a bit of each neighbour shows, comes out further under the pointer, and a click goes there.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+begin 1280x800
+# The panel is in the middle, as wide as the widget plus 18 on each side, and everything is scaled by 0.88 on this screen.
+inside=$(grep -om1 'insideWidth: [0-9]*' "$repo/quickshell/.config/quickshell/island/stream/Today.qml" | grep -o '[0-9]*')
+half=$(((inside + 36) * 44 / 100 - 6)); right=$((640 + half)) left=$((640 - half))
+point() { printf 'm %s 230 1280 800\n' "$1" >"$dir/kin"; sleep 0.4; rest; }
+click() { printf 'm %s 230 1280 800\ns 60\nb 272 1\ns 40\nb 272 0\n' "$1" >"$dir/kin"; }
+mapfile -t names < <("$here/contracts" --names widgets)
+
+point 640; ask open today; shown today; shot rest
+"$desk" shot "$out/a.png"; point "$right"; "$desk" shot "$out/b.png"
+n=$(magick compare -metric AE "$out/a.png" "$out/b.png" -crop "30x260+$((right - 20))+110" null: 2>&1 | grep -o '^[0-9]*' || true)
+[ "${n:-0}" -gt 200 ] || fail "nothing comes out under the pointer: $n pixels changed"
+ok "the neighbour comes out under the pointer"
+for t in light ukiyo ukiyo-light dark; do theme $t; shot out; done
+click "$right"; shown "${names[1]}"; ok "a click on the right edge goes to ${names[1]}"
+point 640; ask open today; shown today
+click "$left"; shown "${names[-1]}"; ok "one on the left goes to ${names[-1]}"
+clean
+echo "ok: both edges show a neighbour and lead to it"

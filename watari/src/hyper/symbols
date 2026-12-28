@@ -1,0 +1,11 @@
+// Written by Watari (watari/src/hyper.rs). Caps Lock is Ctrl, Super, Alt and Shift while it is held.
+// While caps lock is on, a tap turns it off: clearLocks counts only if no other key was pressed meanwhile.
+// A tap that turns it on is more than a keymap can do; Shift and this key do it.
+partial modifier_keys
+xkb_symbols "hyper" {
+    replace key <CAPS> {
+        type = "HYPER",
+        symbols[Group1] = [ Hyper_L, Caps_Lock, Hyper_L ],
+        actions[Group1] = [ SetMods(modifiers = Shift+Control+Mod1+Mod4), LockMods(modifiers = Lock), SetMods(modifiers = Shift+Control+Mod1+Mod4+Lock, clearLocks) ]
+    };
+};

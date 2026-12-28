@@ -1,0 +1,10 @@
+[mgr]
+ratio = [0, 4, 5]
+show_hidden = false
+sort_by = "natural"
+sort_dir_first = true
+linemode = "none"
+
+[preview]
+max_width = 1200
+max_height = 1400

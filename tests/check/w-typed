@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# Typing goes on through a crossing: once the new desktop can be seen, every letter reaches the window you were in,
+# and no letter ever reaches another one. If you choose another window meanwhile, that one keeps the keyboard.
+#
+# Three terminals write down what they get, and a small window opens faster than any of them. The keys are those of a
+# real keyboard, on the desktop around. It needs a quiet machine: where the terminal itself takes longer to start than
+# the island to lift the picture, letters are lost without any window having got them.
+#   TIMES=4   how many crossings while typing, niri and xmonad in turn
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+crossing_ready
+(cd "$repo/watari" && cargo build -q --release --example stand)
+rm "$h/.config/ghostty"; cp -rL "$repo/ghostty/.config/ghostty" "$h/.config/ghostty"; rm -f "$h/.config/ghostty/shell" "$h/.config/ghostty/theme"
+# No key repeats: on a busy machine a release can come late, and the letter twice (w-keep).
+mkdir -p "$h/.config/minato"; echo 'keyboard repeat-rate 0' >"$h/.config/minato/input"
+rm "$h/.config/niri"; cp -rL "$repo/niri/.config/niri" "$h/.config/niri"; echo 'input { keyboard { repeat-rate 0; }; }' >"$h/.config/niri/own.kdl"
+t=$out/t; mkdir -p "$t"; touch "$rt/greeted"
+cat >"$t/hears" <<'IN'
+#!/usr/bin/env python3
+import os, sys, time, tty
+tty.setraw(0); name = os.path.basename(sys.argv[1]); print(f"\033]0;{name}\007{name}\r", flush=True)
+f = open(sys.argv[1], "a", buffering=1); f.write("0 begin\n")
+while (b := os.read(0, 4096)):
+    for c in b.decode("latin1"): f.write(f"{time.time() * 1000:.0f} {c}\n")
+IN
+chmod +x "$t/hears"
+crossing_begin xmonad
+stand_() { local d=; [ "$now" != niri ] || d=$(ls -t "$rt"/niri.*.sock | head -1); inside env ${d:+NIRI_SOCKET="$d"} stand "$@"; }
+stands() { stand_ 2>/dev/null | python3 -c 'import json, sys
+for w in map(json.loads, sys.stdin):
+    if eval(sys.argv[1]): print(eval(sys.argv[2]))' "$1" "$2"; }
+focus_() { stand_ focus "$(stands "w['title'] == '$1'" 'w["id"]')"; }
+has() { [ "$(stands 'w["focus"]' 'w["title"]')" = "$1" ]; }
+order() { stands 'w["app"] != "pane"' 'w["title"]' | tr '\n' ' '; }
+for one in a b c; do
+  n=$(desk_says 'len(wins)'); WAYLAND_DISPLAY=$(_door) "$h/scripts/terminal.sh" -e "$t/hears" "$t/$one" 9>&-
+  until_ 20 _more "$n" && until_ 10 test -s "$t/$one" || fail "terminal $one did not come"
+done
+pane small; until_ 5 _titled small || fail "the small window did not come"
+focus_ b; until_ 5 has b || fail "b does not get the keyboard"
+stood=$(order)
+
+mkfifo "$t/keys"; WAYLAND_DISPLAY=$rt/host vinput <"$t/keys" >"$t/typed" 2>"$out/vinput.log" & exec 7>"$t/keys"; sleep 0.5
+# A letter every 65 ms, held for 30: a quick typist. Each is written down with its crossing and its time.
+types() { local i=0 codes=(30 48 46 32 18 33 34 35 23 36 37 38 50 49 24 25 16 19 31 20 22 47 17 45 21 44)
+  while [ -e "$t/on" ]; do printf 't %s:%s\nd %s\ns 30\nu %s\n' "$1" $((i % 26)) "${codes[i % 26]}" "${codes[i % 26]}" >&7; i=$((i + 1)); sleep 0.06; done; }
+for k in $(seq "${TIMES:-4}"); do
+  if [ "$now" = xmonad ]; then to=niri; else to=xmonad; fi
+  touch "$t/on"; types "$k" & typist=$!; sleep 0.5
+  echo "$k $to $(date +%s%3N)" >>"$t/asked"; go_only "$to"; sleep 1; rm "$t/on"; wait $typist; lifted; sleep 0.5
+  timeline >"$t/line-$k"; until_ 2 has b || fail "on $to b is not in front any more, but: $(stands 'w["focus"]' 'w["title"]')"
+  [ "$(order)" = "$stood" ] || fail "on $to the windows stand as $(order), before it was $stood"
+done
+exec 7>&-
+python3 - "$t" <<'IN' || fail "letters went astray"
+import re, sys
+t, bad = sys.argv[1], 0
+heard = {n: [(int(a), c) for a, c in (l.rstrip("\n").split(" ", 1) for l in open(f"{t}/{n}")) if c != "begin"] for n in "abc"}
+typed = {}
+for l in open(t + "/typed"):
+    w, ms = l.split(); k, i = map(int, w.split(":")); typed.setdefault(k, []).append((float(ms), chr(97 + i)))
+first = {k: v[0][0] for k, v in typed.items()}
+for l in open(t + "/asked"):
+    k, to, asked = l.split(); k, asked = int(k), int(asked)
+    line = open(f"{t}/line-{k}").read(); seen = re.search(r"seen (\d+)", line); seen = int(seen[1]) if seen else None
+    during = lambda n: [x for x in heard[n] if first[k] <= x[0] < first.get(k + 1, 9e99)]
+    got, at, lost = during("b"), 0, []
+    # Each letter is the next one that came, if it came within a second and a half: the alphabet takes longer.
+    for ms, c in typed[k]:
+        if at < len(got) and got[at][1] == c and -5 <= got[at][0] - ms < 1500: at += 1
+        else: lost.append(round(ms - asked))
+    got = got[at:]
+    # Without a picture the empty desktop is seen right away, and there is no window yet to type into.
+    late = sorted(x for x in lost if seen is not None and x > seen)
+    other = {n: "".join(c for _, c in during(n)) for n in "ac"}
+    other = {n: s for n, s in other.items() if s}
+    print(f"   {k}, to {to}: {len(typed[k])} letters, {len(lost)} of them while no window was there, the last at {max(lost, default=0)} ms; seen at {seen} ms; after that lost: {late or 'none'}; in other windows: {other or 'none'}")
+    if late or other or got: bad = 1; print("     ", line.strip())
+sys.exit(bad)
+IN
+ok "${TIMES:-4} crossings while typing: from the moment the desktop is seen every letter is in the window it was meant for, and none ever in another"
+
+# Another window is chosen as soon as it is there, while others still come.
+for to in niri xmonad; do
+  focus_ b; until_ 3 has b; go_only "$to" & going=$!
+  was=$(_door); other() { [ "$(_door)" != "$was" ]; }; until_ 10 other || true; now=$to
+  there() { [ -n "$(stands 'w["title"] == "c"' 1)" ] && has b; }; until_ 10 there || fail "on $to c did not come, or b did not have the keyboard: $(stands True '(w["title"], w["focus"])')"
+  had=$(stands True 1 | wc -l); focus_ c; wait $going || exit 1; lifted; sleep 1
+  has c || fail "on $to c was chosen when $had of 4 windows were there, and now $(stands 'w["focus"]' 'w["title"]') has the keyboard"
+  echo "   on $to chosen when $had of 4 were there"
+done
+ok "a window that you choose while others still come keeps the keyboard"
+# Afterwards a new window takes it as ever.
+for to in niri xmonad; do
+  [ "$now" = "$to" ] || go "$to"
+  pane "new-$to"; until_ 3 has "new-$to" || fail "on $to a new window does not get the keyboard"
+done
+ok "and once all are there, a new window gets it as ever"

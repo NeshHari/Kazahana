@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# The control centre by keys: every switch, both sliders, themes, accents, keep awake, night light, power.
+#
+#   tests/check/w-control                            the check, about two minutes
+#   LOOK=dark,ukiyo-light SIZE=1280x800 …            pictures of its states instead
+#   LOOK=… WORLD=bare                                the same on a machine without radio, sound or brightness
+#
+# NetworkManager and BlueZ are tests/check/links.py, the sound is tests/check/sound-server.
+# What would change the machine is only logged: the brightness, the screens going dark,
+# gammastep, and every way to leave.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+bus=$dir-links pw=$dir-sound stand=$(mktemp -d); did=$stand/did
+end() { "$desk" stop; "$here/links-bus" stop "$bus"; "$here/sound-server" stop "$pw"; }
+mkdir -p "$stand/bin" "$stand/scripts"; : >"$did"
+instead() { printf '#!/bin/sh\n%s\n' "$2" >"$stand/$1"; chmod +x "$stand/$1"; }
+instead bin/brightnessctl "case \$1 in -m) echo x,backlight,60,60%,100 ;; *) echo light \$6 >>'$did' ;; esac"
+instead bin/wlopm "echo screens \$1 >>'$did'"
+instead bin/systemctl "echo systemctl \$* >>'$did'"
+instead bin/gammastep "echo warm \$* >>'$did'; trap 'exit' TERM; while :; do sleep 0.1; done"
+instead scripts/lock.sh "echo lock >>'$did'"
+instead scripts/sleep.sh "echo sleep >>'$did'"
+ipc() { timeout 10 "$desk" run qs ipc -c island call "$@"; }
+did_() { wait_ grep -qxF -- "$1" "$did" || fail "never logged: $1 (last: $(tail -4 "$did" | tr '\n' ';'))"; }
+did_not() { ! grep -q -- "$1" "$did" || fail "logged, and should not be: $(grep -- "$1" "$did")"; }
+state=$dir/home/.local/state
+# The panel shows a little before it has the keyboard, and a second or two before right after the
+# wallpapers, whose bubbles are then drawn for the first time. A key pressed in between is lost.
+control() { ask open control; shown control; "$desk" keyed control; }
+
+world() { # full, or bare
+  if [ "$1" = full ]; then
+    LINKS=full "$here/links-bus" start "$bus" >"$stand/bus.log" 2>&1 || { cat "$stand/bus.log"; exit 1; }
+    "$here/sound-server" start "$pw" || exit 1
+    export DESK_PATH=$bus/bin:$stand/bin DESK_ENV="ISLAND_LIVING_HOUR=12 PIPEWIRE_RUNTIME_DIR=$pw DBUS_SYSTEM_BUS_ADDRESS=$("$here/links-bus" address "$bus")"
+  else export DESK_ENV="ISLAND_LIVING_HOUR=12"; fi
+  trap end EXIT
+  begin "${SIZE:-1600x1000}"
+  trap end EXIT
+}
+
+if [ -n "${LOOK:-}" ]; then
+  w=${WORLD:-full}
+  world "$w"; control; sleep 1.5
+  for t in ${LOOK//,/ }; do
+    theme "$t"; sleep 1; shot "$w"
+    [ "$w" = full ] || continue
+    key d; key a; key n; key -k Down -k Down; shot "$w-on"
+    key d; key a; key n; key n
+    for _ in 1 2 3; do key -k Down; done; key -k Right -k Right -k Right -k Right; key -k Return; sleep 0.4; shot "$w-armed"; key -k Escape
+    key w; key b; sleep 0.5; shot "$w-off"; key w; key b
+  done
+  clean; exit 0
+fi
+
+world full; ln -sfn "$stand/scripts" "$dir/home/scripts"
+control
+says "s['wifi']=='Harbour' and s['at']=='wifi' and s['levels']==['light','sound'] and not s['awake']"; rest; shot first
+says "s['blue']=='WH-1000XM5 and 1 more'"
+tall=$(ask stream | python3 -c "import json,sys; print(json.load(sys.stdin)[\"says\"][\"tall\"])")
+ok "it names the network, and shows what this machine has"
+
+# --- The arrows reach every control, each time the one that lies in that direction.
+# There is one highlight, under the chosen control (Honey.qml).
+walk() { key -k "$1"; says "s['at']=='$2' and s['tall']==$tall and s['lights']==['$2'] and s['still']"; }
+walk Down blue; walk Down quiet; walk Right mic; walk Down awake; walk Left night; walk Down light; walk Down sound; walk Down lock
+walk Right sleep; walk Right logout; walk Right restart; walk Right off; walk Up calm; walk Left side; walk Up paper; walk Right follow
+key -k Up; says "s['at'].startswith('pointer ')"; key -k Up; says "s['at'].startswith('accent ')"; walk Up 'theme ukiyo-light'; walk Left 'theme light'
+walk Right 'theme ukiyo-light'; walk Right 'theme rose-pine-light'; walk Right 'theme gruvbox-light'; walk Up 'theme gruvbox'; walk Left 'theme rose-pine'; walk Left 'theme ukiyo'; walk Left 'theme dark'; walk Left blue; walk Up wifi
+key l; says "s['at']=='theme dark'"; key h; says "s['at']=='blue'"; key k; says "s['at']=='wifi'"; key j; says "s['at']=='blue'"; key k; says "s['at']=='wifi'"
+ok "the arrows and h j k l go to the control next to it"
+
+# --- Switches.
+key -k Return; says "s['wifi']=='Off'"; key w; says "s['wifi']!='Off'"
+key b; says "s['blue']=='Off' and s['at']=='blue'"; key -k Return; says "s['blue'] not in ('Off','One moment…')"
+key d; says "s['quiet']"; key d; says "not s['quiet']"
+key m; says "s['silenced']"; key -k Return; says "not s['silenced']"
+key r; says "s['calm']"; key r; says "not s['calm']"
+key s; says "s['side']=='left'"; rest; shot left; key s; says "s['side']=='top'"
+key o; shown links; control
+ok "Wi-Fi, Bluetooth, quiet, microphone, motion and the bar, by letter and by Enter; O opens the connections"
+says "s['wifi']=='Harbour'"; kill -USR1 "$(cat "$bus/links.pid")"
+timeout 10 "$bus/bin/nmcli" device disconnect wlan0 >/dev/null || fail "nmcli did not leave the network"
+says "s['wifi']=='Connected by cable'"; rest; shot cable; key w; says "s['wifi']=='Off'"; key w; says "s['wifi']=='Connected by cable'"
+joins() { timeout 10 "$bus/bin/nmcli" connection up Harbour >/dev/null 2>&1; }; wait_ joins || fail "nmcli did not join the network again"; says "s['wifi']=='Harbour'"
+ok "with a cable in and no Wi-Fi joined it says so"
+
+# --- Sliders.
+key m; key m; says "s['at']=='mic'"; key -k Down; walk Down light
+key -k Right; did_ "light 65%"; key -M shift -k Left -m shift; did_ "light 64%"
+walk Down sound; v=$(ask stream | python3 -c 'import json,sys; print(json.load(sys.stdin)["says"]["volume"])')
+key -k Left -k Left; says "abs(s['volume']-($v-0.1))<0.011"; key -k Return; says "s['muted']"; key -k Return; says "not s['muted']"
+ok "brightness and volume by the arrows, a hundredth with Shift, and mute"
+
+# --- Night light: on, warmer, from sunset, off.
+key n; says "s['night']=='Warm' and s['warm'] and s['tall']==$tall"; did_ "warm -m wayland -l 0:0 -t 3900:3900"
+key +; did_ "warm -m wayland -l 0:0 -t 3000:3000"; says "s['night']=='Very warm'"; key -- -; says "s['night']=='Warm'"
+key n; says "s['night'].startswith(('From ','Warm until ')) and s['tall']==$tall"
+key n; says "s['night']=='Off' and not s['warm']"
+over() { ! pgrep -f "$stand/bin/gammastep" >/dev/null; }
+wait_ over || fail "gammastep goes on"
+ok "night light on, from sunset, warmer, and off again with nothing left running"
+
+# --- Looks.
+key t; says "s['theme']=='light' and s['at']=='theme light'"; wait_ grep -qx light "$state/xw/theme" || fail "watari was not told of the theme"
+walk Right 'theme ukiyo-light'; key -k Return; says "s['theme']=='ukiyo-light'"; themed=ukiyo-light; shot worn
+key t; says "s['theme']=='ukiyo'"
+key c; says "s['accent'] not in ('theme','wallpaper') and s['at']=='accent '+s['accent']"
+on_theme() { [[ $(ask stream) == *'"at":"accent theme"'* ]]; }
+for _ in $(seq 14); do ! on_theme || break; key -k Left; done; key -k Return; says "s['accent']=='theme'"
+walk Right 'accent wallpaper'; key -k Return; says "s['accent']=='wallpaper'"; key -k Left; key -k Return; says "s['accent']=='theme'"
+walk Down 'pointer arrow'; walk Down follow; walk Left paper; walk Right follow
+key -k Return; says "s['following']"; wait_ grep -qx on "$state/xw/follow" || fail "watari was not told that the theme follows the day"; sleep 1
+# Two quick presses go there and back, a third goes there again. From 7 to 19 the day has the light one on.
+hour=$(date +%-H); if ((hour >= 7 && hour < 19)); then on=ukiyo-light other=ukiyo; else on=ukiyo other=ukiyo-light; fi
+key t; key t; says "not s['following'] and s['at']=='theme $on' and s['theme']=='$on'"; key t; says "s['at']=='theme $other' and s['theme']=='$other'"; wait_ grep -qx off "$state/xw/follow" || fail "a theme chosen by hand does not switch off following the day, and would be changed back"
+[[ $other == ukiyo-light ]] || { key t; says "s['theme']=='ukiyo-light'"; }
+# Six accents: the row ends before the pictures and the pointers do, and is still between them.
+walk Right 'theme rose-pine-light'; key -k Return; says "s['theme']=='rose-pine-light'"; key t; says "s['theme']=='rose-pine'"; key c; says "s['at']=='accent '+s['accent']"
+for _ in $(seq 9); do key -k Right; done; walk Right 'accent blue'; walk Down 'pointer arrow'; key -k Right -k Right -k Right; says "s['at'].startswith('pointer ')"; walk Up 'accent blue'
+key t; says "s['at']=='theme rose-pine-light' and s['theme']=='rose-pine-light'"; walk Right 'theme gruvbox-light'; walk Down 'accent blue'
+walk Up 'theme rose-pine-light'; walk Left 'theme ukiyo-light'; key -k Return; says "s['theme']=='ukiyo-light'"; key t; says "s['theme']=='ukiyo'"
+key p; opened wallpapers; control
+ok "themes, accents, a theme that follows the day, and the wallpapers"
+
+# --- Power: the first press only asks; Escape, waiting and moving away cancel it.
+leave() { for _ in $(seq 9); do key -k Down; done; for _ in $(seq 5); do key -k Right; done; says "s['at']=='off'"; }
+leave; key -k Return; says "s['armed']=='off'"; themed=ukiyo; shot armed; says "s['armed']==''"
+# Both keys in one go: the question lasts three seconds, a picture may take as long, and a later Escape closes the panel.
+key -k Return -k Escape; says "s['at']=='off' and s['armed']==''"; opened control
+key -k Return; says "s['armed']=='off'"; walk Left restart; says "s['armed']==''"
+key -k Return; says "s['armed']=='restart'"; sleep 3.2; says "s['armed']==''"; did_not systemctl
+key -k Return; says "s['armed']=='restart'"; key -k Return; did_ "systemctl reboot"; opened ""
+control; leave; walk Left restart; walk Left logout; walk Left sleep; key -k Return; did_ sleep; opened ""
+ok "log out, restart and shut down take a second press, sleep only one"
+
+# --- Keep awake: it survives a restart of the island, holds off the idle timers, and goes off again.
+control; key a; says "s['awake']"; shot awake; key -k Escape; opened ""
+[ "$(ipc idle awake on)" = on ] || fail "keep awake does not switch on"
+rest; sleep 0.6
+python3 - "$state/island.json" <<'P'
+import json, sys
+s = json.load(open(sys.argv[1])); soon = {"dark": 0.05, "lock": 0.1}; s["idle"] = {"charger": soon, "battery": soon}; json.dump(s, open(sys.argv[1], "w"))
+P
+old=$(cat "$dir/run/island/pid"); kill -9 "$old"
+back() { [ "$(cat "$dir/run/island/pid" 2>/dev/null)" != "$old" ] && ipc idle state 2>/dev/null | grep -q '"dark":0.05'; }
+for _ in $(seq 8); do ! wait_ back || break; done; back || fail "the island did not come back"; risen
+ipc idle state | grep -q '"awake":true' || fail "keep awake is off after a restart of the island"
+: >"$did"; sleep 8; did_not "screens --off"; did_not lock
+[ "$(ipc idle awake off)" = off ] || fail "keep awake does not switch off"
+for _ in 1 2 3; do ! wait_ grep -qx lock "$did" || break; done; did_ "screens --off"; did_ lock
+ok "kept awake over a restart of the island; off, it goes dark and locks"
+
+# The island ends while the screens are dark: the next one lights them, as nothing else would.
+: >"$did"; old=$(cat "$dir/run/island/pid"); kill -9 "$old"
+for _ in $(seq 8); do ! wait_ back || break; done; back || fail "the island did not come back in the dark"; risen
+did_ "screens --on"
+ok "an island that starts while the screens are dark lights them"
+clean

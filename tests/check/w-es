@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Every effect is drawn where Qt gets OpenGL ES, as from NVIDIA's driver: each widget and panel, the wallpapers, and the lock.
+#
+#   w-es                 pictures in $CHECK_OUT/w-es
+#   THEMES=dark w-es     only this theme
+#
+# Everywhere else the checks draw with desktop OpenGL, which joins shaders of different versions. OpenGL ES may not: then
+# the effect is simply missing. NVIDIA's driver lets it pass, Mesa's, which draws here, does not.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+out=${CHECK_OUT:-$(mktemp -d)}/w-es dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+PATH="$here/.tools/bin:$PATH"
+rm -rf "$out"; mkdir -p "$out"
+gcc -shared -fPIC -o "$out/es.so" "$here/es.c" -ldl
+judged() { # NAME LOG
+	grep -q 'es: Qt is asked' "$2" || { echo "FAILED: $1: Qt was never asked for OpenGL ES, so nothing was checked"; exit 1; }
+	if grep -aE 'link shader|compile shader|GLSL|graphics pipeline|shader stages' "$2" | sort | uniq -c | sort -rn | cut -c1-300 | head -5 | grep .; then echo "FAILED: $1: some effects are not drawn"; exit 1; fi
+	echo "ok: $1"
+}
+shown=$("$here/contracts" --names widgets) panels=$("$here/contracts" --names panels)
+# shellcheck disable=SC2086
+for theme in ${THEMES:-dark light ukiyo ukiyo-light}; do
+	MORE="LD_PRELOAD=$out/es.so" FULL=1 CHECK_OUT=$out WAIT=0.5 "$here/snap" "$theme" none $shown $panels >"$out/$theme.txt" 2>&1 || { tail -5 "$out/$theme.txt"; echo "FAILED: the pictures in $theme"; exit 1; }
+	cp "$dir/island.log" "$out/$theme.log"; judged "every widget and panel in $theme" "$out/$theme.log"
+done
+MORE="LD_PRELOAD=$out/es.so" CHECK_OUT=$out/lock "$here/w-lock-place" >"$out/lock.txt" 2>&1 || { tail -5 "$out/lock.txt"; echo "FAILED: the lock"; exit 1; }
+cat "$out"/lock/*.log "$out"/lock/*/*.log "$dir/island.log" >"$out/lock.log" 2>/dev/null || true; judged "the lock" "$out/lock.log"

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The lock against misuse: pasting, Enter alone, a PAM rule that never asks, a second lock, typing before it is there, a one-time code.
+ONLY=hard exec "$(dirname "$0")/w-lock"

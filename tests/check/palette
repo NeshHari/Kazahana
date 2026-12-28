@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# The palette on M-p, on the headless desktop of tests/check/desk: a sum and an
+# emoji are copied, an action that cannot be undone asks for a second Return, and
+# scripts/menu.sh answers like dmenu, with exit 1 if nothing was chosen.
+#
+#   tests/check/palette            start the desktop, check, stop it
+#   KEEP=1 tests/check/palette     leave it running afterwards
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+desk=$here/desk
+out=${CHECK_OUT:-$(mktemp -d)}
+"$desk" start 1600x1000 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+[ -n "${KEEP:-}" ] || trap '"$desk" stop' EXIT
+
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}; . "$here/alive.sh"
+open_() { "$desk" run qs ipc -c island call island panel 2>/dev/null; }
+until_() { for _ in $(seq 60); do if [ -n "$1" ]; then [ "$(open_)" = "$1" ]; else closed; fi && return 0; sleep 0.05; done; return 1; }
+copied() { "$desk" run wl-paste --no-newline 2>/dev/null; }
+# Up to 2 seconds.
+holds() { for _ in $(seq 40); do [ "$(copied)" = "$1" ] && return 0; sleep 0.05; done; return 1; }
+bad=0
+ok() { echo "ok: $1"; }
+no() { echo "FAILED: $1 (open: '$(open_)')"; "$desk" shot "$out/$2.png"; tail -20 "${DESK_DIR:-/tmp/xmonad-wayland-desk}/island.log" >"$out/$2.log"; bad=1; }
+# Opens the palette, types and presses Return. The second in between lets the list
+# catch up: on a busy machine an earlier Return takes the row that was on top before.
+ask() { "$desk" say launcher; until_ launcher && "$desk" keyed launcher || return 1; sleep 0.3; "$desk" key "$1"; sleep 1; "$desk" key -k Return; }
+
+until_ "" || { echo "FAILED: the island does not answer"; exit 1; }
+
+ask "=12*(3+4)"; until_ "" && holds 84 && ok "=12*(3+4) copies 84" || no "=12*(3+4) copied '$(copied)'" sum
+ask ":grinning face"; until_ "" && holds "😀" && ok ":grinning face copies 😀" || no ":grinning face copied '$(copied)'" emoji
+
+ask ">close every window"
+if sleep 0.5 && [ "$(open_)" = launcher ]; then ok "the first Return on an action that cannot be undone only asks"
+  "$desk" key -k Return
+  until_ "" && ok "the second Return does it" || no "the second Return left the palette open" again
+else no "the first Return on 'close every window' did not wait" ask; fi
+"$desk" key -k Escape; until_ ""
+
+# On a half-typed sum Return does nothing, instead of searching the web for it.
+ask "5 km in mil"
+if sleep 0.5 && [ "$(open_)" = launcher ]; then "$desk" shot "$out/begun.png"; "$desk" key es; sleep 1; "$desk" key -k Return
+  until_ "" && holds "3.1069 miles" && ok "a half-typed sum waits, and the finished one is copied" || no "5 km in miles copied '$(copied)'" begun
+else no "Return in the middle of a sum did something else" begun; fi
+"$desk" key -k Escape; until_ ""
+
+printf 'apple\nbanana\ncherry\n' | "$desk" run "$repo/scripts/scripts/menu.sh" Fruit >"$out/menu" 2>&1 &
+if until_ menu; then sleep 0.3; "$desk" key ban; sleep 0.3; "$desk" key -k Return; wait $!
+  [ "$(cat "$out/menu")" = banana ] && ok "menu.sh prints the chosen line" || no "menu.sh gave '$(cat "$out/menu")'" menu
+else no "menu.sh did not open the island" menu; fi
+printf 'one\ntwo\n' | "$desk" run "$repo/scripts/scripts/menu.sh" >"$out/menu" 2>&1 &
+if until_ menu; then sleep 0.3; "$desk" key -k Escape; wait $!; code=$?
+  [ $code = 1 ] && [ ! -s "$out/menu" ] && ok "Escape in menu.sh is exit 1 and no line" || no "Escape in menu.sh gave exit $code and '$(cat "$out/menu")'" menu-escape
+else no "menu.sh did not open the island the second time" menu2; fi
+# Under Less motion a closed panel has to unload completely, so that the next one
+# gets the keyboard, even after a change of theme.
+ask ">less motion"
+until_ "" || no "could not enable Less motion" reduced
+sleep 0.6
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+grep -Eq '"calm":[[:space:]]*true' "$dir/home/.local/state/island.json" || no "Less motion did not persist" motion
+for theme in dark light; do
+  printf '%s' "$theme" >"$dir/home/.local/state/xw/theme"
+  "$desk" say theme "$theme"
+  sleep 0.8
+  "$desk" say adjust
+  until_ adjust || no "reduced panel did not open" reduced-open
+  sleep 0.25
+  "$desk" shot "$out/reduced-$theme.png" || exit 1
+  "$desk" key -k Escape
+  until_ "" && ok "Escape after Less motion in $theme" || no "reduced panel did not close" reduced-close
+done
+exit $bad

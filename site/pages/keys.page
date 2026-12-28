@@ -1,0 +1,73 @@
+title: Key bindings
+seek: Key bindings shared by xmonad, niri and Hyprland
+short: Keys
+group: Every day
+order: 330
+says: All bindings, generated from the same file as the configs of xmonad, niri and Hyprland.
+find: shortcuts hotkeys keybindings bindings keyboard layout german french qwertz azerty super mod
+first: yes
+---
+! Click Super, Shift, Ctrl or Alt to hold it down. Keys with a binding light up; press one to see what it does. Your physical keyboard works too, once the demo has focus.
+
+::: piece keyboard
+:::
+
+{M-S-/} opens the same list on the desktop. Bindings that are not available on every desktop are labelled.
+
+::allkeys
+
+## Caps Lock as Hyper {#caps-lock}
+::find caps lock hyper one key programs
+
+Caps Lock held down is Super, Shift, Ctrl and Alt at once. Hardly any program uses that combination, so its letters are free for what you open most:
+
+| With Caps Lock held | |
+| --- | --- |
+| {=B} {=T} {=E} {=F} | browser, terminal, editor, files: goes to the window, or starts the program |
+| {=N} | Utakata; again hides it |
+| {=A} {=D} {=M} | calendar, to-dos, music |
+
+::shot hyper | A card at the bottom of the screen with eight letters and what each opens | Held alone for half a second, it lists its letters. | 300,560,1000,340
+
+On xmonad a tap is still Caps Lock. On niri and Hyprland, Shift and Caps Lock together do that. In the settings ({M-M1-,}) a tap can be Escape, except on niri, or the key can stay as it always was. If your own keyboard options or keyd already use the key, they win, and `watari hyper` says so.
+
+## Other Keyboard Layouts
+
+Bindings follow the character printed on the key. Digits are the exception: they follow the position, so 1 to 0 are always the row above the letters. This also covers French layouts, where that row only types digits with Shift.
+
+| Key | With Super |
+| --- | --- |
+| Letters, arrows, Enter, Tab, Space, media keys | as printed, e.g. {=Super+Z} on a German keyboard is where Z is |
+| 1 to 9 and 0 | same position on every layout |
+| `/` `;` `'` `=` `` ` `` and other symbols that do not need Shift | as printed, dead keys too (US international) |
+| The same symbols, if they do need Shift | do not work on niri and Hyprland. Bind them to another key |
+| Non-Latin layouts | put a Latin one first, e.g. `us,ru` |
+
+## On This Site {#on-this-site}
+
+This site uses no key with Super or Alt, so it does not get in the way of your own desktop. It has {=/} to search, {=?} for the list of its keys and {=Ctrl+K}, or Cmd+K on a Mac, to search while you type. The first two can be turned off in Options, at the top.
+
+A demo reacts to arrows, Space and letters only while it has focus. {=Esc} leaves it.
+
+*Note: your desktop gets Super first. If you hold it over the keyboard above and something else opens, click the key instead.*
+
+## Custom Key Bindings
+::find change remap rebind shortcut own keybinding hotkey
+
+Add them to `~/.config/keys/own.toml`, which is not tracked by git:
+
+```toml
+[[key]]
+keys = "M-M1-n"
+does = "Notes"
+run = "ghostty -e nvim ~/notes.md"
+```
+
+M is Super, S is Shift, C is Ctrl, M1 is Alt, and H is [Hyper](#caps-lock). Then generate the bindings for every desktop, in the cloned folder. The script prints how many keys of yours it found and which defaults they replace. If there is a mistake in the file, it names it and changes nothing:
+
+```sh
+cd ~/kazahana
+python3 keys/build --own
+```
+
+niri picks them up immediately, xmonad and Hyprland after {M-q}.

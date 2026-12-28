@@ -1,0 +1,35 @@
+# Programs and window managers that keep to no rule, by checks/wild.py: 400,000 requests, right,
+# nearly right and broken, always the same ones. Minato must still run afterwards, and must not have
+# panicked. Longer, and with other seeds: WILD_SEEDS="7 8 9" WILD_REQUESTS=300000 minato/check wild
+. "$MINATO_HERE/checks/common"
+# The CPU seconds Minato may take for one answer. Without a graphics card it compiles each shader when
+# it is first used, half a second each. An endless loop exceeds any limit.
+export WILD_PATIENCE=15
+one() { # SEED [MANAGER]: on a Minato of its own, with xmonad or wild.py's window manager of that kind
+  export TRY_DIR=$TRY_DIR/$1; mkdir -p "$TRY_DIR"; local said pid
+  if [ -n "${2:-}" ]; then
+    # in a loop here, because Minato does not restart what ends at once
+    printf '#!/usr/bin/env bash\nn=%s; while [ ! -e "$XDG_RUNTIME_DIR/enough" ]; do python3 "%s/checks/wild.py" manager $n %s & echo $! >"$XDG_RUNTIME_DIR/wild-manager"; wait $!; n=$((n + 100)); sleep 0.2; done; exec sleep 600\n' "$1" "$MINATO_HERE" "$2" >"$TRY_DIR/manager"
+    chmod +x "$TRY_DIR/manager"; export XMONAD=$TRY_DIR/manager
+  else cp -a "$TRY_DIR"/../ghc "$TRY_DIR"/../xmonad-* "$TRY_DIR/"; fi
+  "$try" start 1280x720; pid=$(cat "$TRY_DIR/pid")
+  [ "$1" != 1 ] || is "keyboard layouts shorter than promised" "$(run python3 "$MINATO_HERE/checks/wild.py" keymaps 2>&1 | tail -1)" "still there"
+  said=$(run python3 "$MINATO_HERE/checks/wild.py" client "$1" "${WILD_REQUESTS:-100000}" 2>&1) || true
+  is "seed $1${2:+, a window manager of the kind $2}" "$(tail -1 <<<"$said" | cut -d' ' -f1)" survived
+  [[ $said = *survived* ]] || echo "$said"
+  is "seed $1: Minato is there" "$(kill -0 "$pid" 2>/dev/null && echo yes)" yes
+  # windows on a dark or locked screen stay until it is on and unlocked
+  run wlopm --on '*' >/dev/null 2>&1 || true; run python3 "$MINATO_HERE/checks/wild.py" heal >/dev/null 2>&1 || true
+  # and a manager that is still running has surfaces of its own up to the end
+  if [ -n "${2:-}" ]; then
+    touch "$TRY_DIR/run/enough"
+    kill -9 "$(cat "$TRY_DIR/run/wild-manager")" 2>/dev/null || true
+  fi
+  kept() { ls -l "/proc/$pid/fd" | grep -c 'memfd:wild'; }; none() { [ "$(kept)" = 0 ]; }; until_ none
+  is "seed $1: no picture of theirs is kept" "$(kept)" 0
+  is "seed $1: nothing in Minato failed" "$("$try" log | grep -c 'panicked at')" 0
+  "$try" log | grep -A1 'panicked at' | sort | uniq -c | sort -rn | head -5
+  "$try" stop
+}
+if [ -n "${WILD_SEEDS:-}" ]; then for s in $WILD_SEEDS; do (one "$s"); (one "$((s + 1000))" any); done
+else (one 1) & (one 2 any) & (one 3 dying) & (one 4 slow) & wait; fi

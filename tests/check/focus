@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# Deep focus, on the headless desktop of tests/check/desk: M-C-f centres the
+# window at 80% and hides the others, `watari focus size` resizes it, and M-C-f
+# again or M-Space brings the tiles back. Pictures in both themes go to the results.
+#
+#   tests/check/focus            start the desktop, check, stop it
+#   KEEP=1 tests/check/focus     leave it running afterwards
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk
+PATH="${CHECK_TOOLS:-$here/.tools}/bin:$PATH"
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+rt=$dir/run
+out=${CHECK_OUT:-$(mktemp -d)}
+mkdir -p "$out"
+"$desk" start 1600x1000 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+[ -n "${KEEP:-}" ] || trap '"$desk" stop' EXIT
+
+bad=0
+ok() { echo "ok: $1"; }
+no() { echo "FAILED: $1"; "$desk" shot "$out/$2.png"; bad=1; }
+# From what xmonad told the island: the layout, the number of windows on the
+# current workspace, or the place of the focused one.
+seen() {
+  python3 - "$rt/xmonad/_DESK" "$1" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+ws = d["ws"][d["screens"][d["focus"]]["ws"]]
+f = next((w for w in ws["wins"] if w.get("focus")), {})
+print({"layout": d["layout"], "count": len(ws["wins"]), "where": f"{f.get('x')},{f.get('y')} {f.get('w')}x{f.get('h')}"}[sys.argv[2]])
+PY
+}
+waits() { for _ in $(seq 60); do [ "$(seen "$1" 2>/dev/null)" = "$2" ] && return 0; sleep 0.05; done; return 1; }
+keys() { "$desk" key -M logo -M ctrl -k "$1" -m ctrl -m logo; }
+
+for c in "#f9e2af three" "#a6e3a1 two" "#89b4fa one"; do
+  set -- $c
+  QT_QUICK_BACKEND=software WINDOW_COLOUR=$1 WINDOW_TITLE=$2 "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+  sleep 0.6
+done
+waits count 3 || { echo "FAILED: the three windows did not come: $(seen count)"; exit 1; }
+sleep 1.5; "$desk" shot "$out/focus-before.png"
+
+keys f
+waits layout "Focus 80" && ok "M-C-f goes into deep focus" || no "M-C-f gave '$(seen layout)'" in
+waits where "160,100 1280x800" && ok "the window is in the middle, at 80% of the screen" || no "the window is at $(seen where)" middle
+sleep 1.8; "$desk" shot "$out/focus-dark.png"
+
+# The dock of sliders at the bottom: it appears on the way in, hides after a few
+# seconds, comes back when the pointer touches the bottom edge, and resizes the window.
+dock() { magick "$out/$1.png" -crop 720x70+440+910 +repage -colorspace Gray -format '%[fx:standard_deviation]' info:; }
+cp "$out/focus-dark.png" "$out/dock-up.png"
+sleep 3.2; "$desk" shot "$out/dock-away.png"
+awk -v up="$(dock dock-up)" -v away="$(dock dock-away)" 'BEGIN {exit !(up > away + 0.03)}' \
+  && ok "the sliders appear on the way in and hide again" || no "dock up $(dock dock-up), away $(dock dock-away)" dock-away
+printf 'm 800 999 1600 1000\ns 900\n' >"$dir/kin"; sleep 1.2
+"$desk" shot "$out/dock-edge.png"
+awk -v edge="$(dock dock-edge)" -v away="$(dock dock-away)" 'BEGIN {exit !(edge > away + 0.03)}' \
+  && ok "the bottom edge brings them back" || no "dock at the edge $(dock dock-edge)" dock-edge
+printf 'm 560 944 1600 1000\ns 80\nb 272 1\ns 80\nm 568 944 1600 1000\ns 60\nm 571 944 1600 1000\ns 80\nb 272 0\ns 100\nm 800 500 1600 1000\n' >"$dir/kin"
+waits where "240,150 1120x700" && ok "the dock's size slider resizes the window" || no "dock drag ended at $(seen where)" dock-drag
+"$desk" run watari focus reset >/dev/null
+waits where "160,100 1280x800" || no "reset after the dock" dock-reset
+sleep 1
+
+adjust() { "$desk" key -M logo -M ctrl -M shift -k f -m shift -m ctrl -m logo; }
+panel() { "$desk" run qs ipc -c island call island panel 2>/dev/null; }
+adjust
+sleep 0.8
+[ "$(panel)" = adjust ] || no "the shortcut did not open the sliders" adjust
+"$desk" key -k Left -k Left -k Down -k End -k Left -k Down -k Home -M shift -k Right -m shift
+waits where "240,150 1120x700" && ok "the slider resizes the window to 70%" || no "slider size: $(seen where)" resize
+sleep 1
+"$desk" shot "$out/sliders-dark.png" || exit 1
+"$desk" key -k Up -k Home -k Right -k Right -k Escape
+sleep 0.8
+[ -z "$(panel)" ] && [ "$("$desk" run watari focus)" = $'size 70\nblur 10\ngrain 1' ] \
+  && ok "rapid edits and a fine step survive Escape" || no "saved settings: $("$desk" run watari focus)" edits
+"$desk" run watari focus reset >/dev/null
+waits layout "Focus 80" || no "reset after sliders" reset
+
+# Compares a strip of wallpaper beside the window, at no blur and at full blur.
+"$desk" run watari focus grain 0 >/dev/null
+for level in 0 100; do
+  "$desk" run watari focus blur "$level" >/dev/null
+  sleep 1.3
+  "$desk" shot "$out/blur-$level.png" || exit 1
+  magick "$out/blur-$level.png" -crop 110x800+10+100 +repage -colorspace Gray -edge 1 -evaluate Abs 0 -format '%[fx:mean]' info: >"$out/edges-$level" || exit 1
+done
+awk -v sharp="$(cat "$out/edges-0")" -v soft="$(cat "$out/edges-100")" 'BEGIN {exit !(soft > 0 && sharp > soft * 1.1)}' \
+  && ok "full blur softens wallpaper detail" || no "blur did not soften the wallpaper" blur
+"$desk" run watari focus reset >/dev/null
+"$desk" run watari focus size 60 >/dev/null
+waits where "320,200 960x600" && ok "watari focus size 60 makes it smaller while it is there" || no "after size 60 it is at $(seen where)" size
+"$desk" run watari focus size 80 >/dev/null
+waits where "160,100 1280x800" || no "size 80 did not take" size80
+
+mkdir -p "$dir/home/.local/state/xw"
+printf light >"$dir/home/.local/state/xw/theme"
+sleep 2.5; "$desk" shot "$out/focus-light.png" || exit 1
+for theme in dark light; do
+  magick "$out/focus-$theme.png" -crop 110x800+10+100 +repage -format '%[fx:mean]' info: >"$out/mean-$theme" || exit 1
+done
+awk -v dark="$(cat "$out/mean-dark")" -v light="$(cat "$out/mean-light")" 'BEGIN {exit !(light > dark + 0.05)}' \
+  && ok "a first-run theme change reaches the wallpaper" || no "theme did not change" theme
+adjust
+sleep 1
+[ "$(panel)" = adjust ] || no "the light sliders did not open" adjust-light
+"$desk" shot "$out/sliders-light.png" || exit 1
+# Drag the size thumb from 80% to 70%, the middle of the 40–100% track. On a
+# screen 1000 high the panel is scaled by 0.88 from the island's top at y=8.
+printf 'm 850 94 1600 1000\ns 80\nb 272 1\ns 80\nm 820 94 1600 1000\ns 50\nm 800 94 1600 1000\ns 80\nb 272 0\n' >"$dir/kin"
+waits where "240,150 1120x700" && ok "dragging resizes the window" || no "drag ended at $(seen where)" drag
+"$desk" run watari focus reset >/dev/null
+waits layout "Focus 80" || no "reset after drag" drag-reset
+"$desk" key -k Escape
+sleep 0.6
+printf dark >"$dir/home/.local/state/xw/theme"; "$desk" say theme dark
+
+keys f
+waits layout Tall && ok "M-C-f again brings the tiles back" || no "M-C-f again gave '$(seen layout)'" out
+keys f; waits layout "Focus 80"
+"$desk" key -M logo -k space -m logo
+waits layout BSP && ok "M-Space from deep focus goes on to the next layout" || no "M-Space from focus gave '$(seen layout)'" next
+
+# On a small screen there is little room below the window, and the sliders must not cover it. The window has
+# one flat colour, so any difference in its last rows between sliders shown and hidden means they do.
+"$desk" stop; "$desk" start 1280x800 >"$out/desk-small.log" 2>&1 || { tail -20 "$out/desk-small.log"; exit 1; }
+QT_QUICK_BACKEND=software WINDOW_COLOUR="#89b4fa" WINDOW_TITLE=one "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+waits count 1 || { echo "FAILED: the window on the small screen did not come: $(seen count)"; exit 1; }
+sleep 1.5; keys f
+waits where "128,80 1024x640" || no "on the small screen the window is at $(seen where)" small-middle
+sleep 1.8; "$desk" shot "$out/small-up.png"; sleep 3.4; "$desk" shot "$out/small-away.png"
+differs() { magick "$out/small-up.png" "$out/small-away.png" -crop "$1" +repage -compose difference -composite -colorspace Gray -threshold 2% -format '%[fx:round(mean*w*h)]' info:; }
+on=$(differs 1000x30+140+688) below=$(differs 1000x60+140+730)
+[ "$below" -gt 1000 ] && [ "$on" = 0 ] && ok "at 1280x800 the sliders stand below the window" || no "at 1280x800 the sliders cover $on pixels of the window, and $below below it" small-up
+exit $bad

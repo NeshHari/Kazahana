@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The lock goes back to sleep: it wipes what was typed, dims in steps, draws nothing, and the first key wakes it and counts.
+ONLY="nap screens" exec "$(dirname "$0")/w-lock"

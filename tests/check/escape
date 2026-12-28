@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Every panel of the island opens, and Escape closes it again: on the headless
+# desktop of tests/check/desk, with a keyboard that stays connected. The island
+# says which panel is open through `qs ipc`.
+#
+#   tests/check/escape            start the desktop, check, stop it
+#   KEEP=1 tests/check/escape     leave it running afterwards
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk
+out=${CHECK_OUT:-$(mktemp -d)}
+# All panels in the lists, except "menu", "ask" and "choose", which only open for a request.
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+panels=(); for of in widgets panels picks; do for p in $("$here/contracts" --names $of); do case $p in menu|ask|choose) ;; *) panels+=("$p") ;; esac; done; done
+# With an empty list the check would pass without opening anything.
+[ ${#panels[@]} -gt 25 ] || { echo "FAILED: the lists name only ${#panels[@]} panels: ${panels[*]}"; exit 1; }
+"$desk" start 1600x1000 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+[ -n "${KEEP:-}" ] || trap '"$desk" stop' EXIT
+
+. "$here/alive.sh"
+open_() { "$desk" run qs ipc -c island call island panel 2>/dev/null; }
+# Up to 3 seconds each. An empty answer also comes from a crashed island, hence closed (alive.sh).
+until_() { for _ in $(seq 60); do [ "$(open_)" = "$1" ] && return 0; sleep 0.05; done; return 1; }
+until_closed() { for _ in $(seq 60); do closed && return 0; sleep 0.05; done; return 1; }
+
+bad=0
+until_closed || { echo "FAILED: the island does not answer"; exit 1; }
+for p in "${panels[@]}"; do
+  "$desk" say "$p"
+  if ! until_ "$p"; then echo "FAILED: $p did not open (open: '$(open_)')"; bad=1; continue; fi
+  "$desk" keyed "$p" || { echo "FAILED: $p does not get the keyboard"; bad=1; continue; }
+  "$desk" key -k Escape
+  if until_closed; then echo "ok: Escape closes $p"
+  elif ! survived; then echo "FAILED: the island crashed at Escape in $p"; tail -5 "$dir/island.log"; exit 1
+  else echo "FAILED: Escape leaves $p open"; "$desk" shot "$out/stuck-$p.png"; bad=1; fi
+done
+exit $bad

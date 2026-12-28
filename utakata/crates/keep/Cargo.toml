@@ -1,0 +1,19 @@
+[package]
+name = "utakata-keep"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The notes: plain files, search and their past"
+
+[dependencies]
+# Swapping two files in one step, and being told of changes: the standard library has neither.
+rustix = { version = "1", features = ["event", "fs"] }
+# Whether a file is still open for writing somewhere: rustix does not ask that.
+libc = "0.2"
+# To ignore accents when searching.
+unicode-normalization = "0.1"
+# For the export of everything into one archive.
+tar = { version = "0.4", default-features = false }
+
+[lints]
+workspace = true

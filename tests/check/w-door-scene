@@ -1,0 +1,240 @@
+#!/usr/bin/env bash
+# The bird's world on the lock: its layout on every shape of screen, every mood in, out and turned round halfway without a leap, nothing drawn at rest, the flat and the round bird the same as the logo's, text readable in every theme.
+#   w-door-scene [plan moods rest pictures]
+#   SHOTS="NAME|WxH|WALLPAPER|MOOD|LETTERS|WEATHER|HOUR;…" w-door-scene pictures    those pictures, in $CHECK_OUT/door; a WALLPAPER is like ukiyo/yoake, or the path of a picture
+#   FILM="coming waking wrong again still flying typing checking tiring" PLACE=dark/garyu w-door-scene film    nine stills of each movement, in slow motion, and a sheet of them
+# "plan" and "moods" need no screen. The other two start the test desktop.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+desk=$here/desk tools=$here/.tools
+out=${CHECK_OUT:-$(mktemp -d)}/door
+PATH="$tools/bin:$PATH"
+mkdir -p "$out"
+parts=("$@")
+if [ $# = 0 ]; then . "$here/lanes.sh"; lanes "plan moods" pictures rest_ukiyo rest_dark; exit; fi
+fail() { echo "FAILED: $*"; exit 1; }
+# A Quickshell configuration sees only its own folder, so the test window goes into a copy of the files
+# the door needs. A fault anywhere else in the island cannot break the lock's picture.
+table=$out/table; rm -rf "$table"; mkdir -p "$table"
+island=$repo/quickshell/.config/quickshell/island
+for f in Theme.qml Look.qml Watched.qml shelf.mjs sky.mjs themes seseragi door; do cp -rL "$island/$f" "$table/"; done
+# A stand-in for Memory.qml that remembers nothing.
+printf 'pragma Singleton\nimport Quickshell\nSingleton { property var data: ({}); function put(key: string, value) {} }\n' >"$table/Memory.qml"
+cp "$here/w-door-scene.qml" "$table/door-table.qml"
+export WALLPAPERS=$repo/wallpapers/wallpapers
+log=$out/log
+gl=(env __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe)
+bad() { grep -Ei 'binding loop|TypeError|ReferenceError|is not a type|Cannot assign|Unable to assign|ShaderEffect.*(fail|error)|^ *ERROR|seseragi:' "$1" | sort -u | head; }
+
+plan() { node "$here/w-door-scene.mjs" "$repo" || fail "the layout is wrong"; }
+
+moods() {
+  # Only the clock and the springs run, nothing is drawn: that is quick, so all places run at once.
+  local p n went=() bad=0; magick -size 160x100 xc:teal "$out/own.png"
+  for p in ukiyo/yoake ukiyo/susuki dark/garyu dark/nagisa "$out/own.png"; do n=${p#"$out/"}; n=${n//\//-}; ( PLACE=$p moods_ "${n%.png}" ) & went+=($!); done
+  for p in "${went[@]}"; do wait "$p" || bad=1; done; [ $bad = 0 ] || exit 1
+}
+moods_() {
+  local log=$log-$1
+  local run; run=$(mktemp -d) # five Quickshells that start at once in the same runtime folder get in each other's way
+  DO=moods OUT=$out XDG_RUNTIME_DIR=$run XDG_STATE_HOME=$out/state-$1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 100 qs -p "$table/door-table.qml" --no-color >"$log" 2>&1 || { tail -5 "$log"; fail "the run \"moods\" did not end"; }
+  rm -rf "$run"; [ -z "$(bad "$log")" ] || { bad "$log"; fail "errors in the log"; }
+  grep -q 'BEGINS true' "$log" || fail "the lock's moon does not begin where the desktop has it"
+  python3 - "$log" "$1" <<'P' || fail "$1: something leaps"
+import json, re, sys
+scenes, steps = [], []
+for l in open(sys.argv[1]):
+    m = re.search(r"scene (\w+) (\d+)", l)
+    if m: scenes.append((m[1], len(steps)))
+    m = re.search(r"trace (\d+) ([\d.]+) (\{.*\})", l)
+    if m: steps.append((float(m[2]), json.loads(m[3])))
+# A new mood makes its first step at once, as long as a whole frame, and no tick reports that step.
+BEAT = 1000 / 60 * 0.25
+assert len(steps) > 400, f"only {len(steps)} steps"
+# A push may change the speed at once, but never the position. So how fast each value moves
+# in one step is held to what a spring can do.
+worst, bad = {}, 0
+marks = {i for _, i in scenes}
+for n in range(1, len(steps)):
+    dt, b = steps[n]; a = steps[n - 1][1]
+    if n in marks: dt += BEAT
+    for k in b:
+        d = abs(b[k] - a[k]) / max(dt, 1) # units in a millisecond of the movement
+        if d > worst.get(k, (0,))[0]: worst[k] = (d, n, a[k], b[k])
+LIMIT = {"x": 4, "y": 4, "yaw": 5.5, "flap": 1.8, "sway": 1.5, "sag": 1.5}
+for k, (d, n, a, b) in sorted(worst.items(), key=lambda x: -x[1][0]):
+    if d > LIMIT.get(k, 1.6):
+        name = [s for s, i in scenes if i <= n][-1:]; print(f"  {k} leaps {a:.1f} -> {b:.1f} on the way to {name}"); bad += 1
+print(f"ok: {sys.argv[2]}: {len(scenes) - 1} changes of mood, 12 of them turned round halfway, {len(steps)} steps, no leap" if not bad else "")
+sys.exit(bad > 0)
+P
+  [ "$(grep -o 'GONE [0-9]*' "$log")" = "GONE 1" ] || { grep GONE "$log"; fail "gone() does not come exactly once: when the bird has flown off, and not when it was called back"; }
+  echo "ok: $1: gone() comes once for a way out, and not for one that was turned round"
+}
+
+on=
+screen() { [ -n "$on" ] || { on=1; trap '"$desk" stop' EXIT; "$desk" start 1280x800 >"$out/desk.log" 2>&1 || { tail "$out/desk.log"; exit 1; }; }; }
+rest() { rest_ukiyo; rest_dark; }
+rest_ukiyo() { rests ukiyo/yoake ukiyo/susuki; }
+rest_dark() { rests dark/garyu dark/nagisa; }
+rests() {
+  screen
+  local p; for p; do rest_ "$p"; done
+  echo "ok: nothing is drawn at rest in all six moods, in $*"
+}
+rest_() {
+  local log=$log-${1//\//-}
+  "$desk" run "${gl[@]}" DO=rest PLACE="$1" OUT="$out" timeout 75 qs -p "$table/door-table.qml" --no-color >"$log" 2>&1 || { tail -5 "$log"; fail "the run \"rest\" did not end"; }
+  [ -z "$(bad "$log")" ] || { bad "$log"; fail "errors in the log"; }
+  [ "$(grep -c 'REST .* frames 0$' "$log")" = 6 ] || { grep REST "$log"; fail "$1: something is drawn at rest"; }
+  # A counter that does not work would say 0 too, so it must have counted frames in every movement.
+  [ "$(grep -c 'MOVED .* frames [1-9][0-9]' "$log")" = 6 ] || { grep MOVED "$log"; fail "the frames of the movements were not counted"; }
+}
+
+pictures() {
+  screen
+  # The logo without its sun, branch and flower: what is left is the bird.
+  python3 - "$repo/docs/art/logo-dark.svg" "$out/logo-bird.svg" <<'P' || fail "the logo is drawn in another way now"
+import re, sys
+s = open(sys.argv[1]).read()
+for what in (r'<circle cx="128" cy="116" r="96"[^>]*/>', r'<path d="M 58 68 A[^>]*/>', r'<path d="M 30 207 Q[^>]*/>', r'<path d="M 52 203 C[^>]*/>', r'<g transform="translate\(46, 174\)">.*?</g>'):
+    s, n = re.subn(what, "", s, flags=re.S); assert n == 1, what
+open(sys.argv[2], "w").write(s)
+P
+  # The user's own pictures: too light for light text, upright, very wide and busy, and a file that is no picture.
+  mkdir -p "$out/own"; magick -size 1600x1000 -seed 7 plasma:white-skyblue "$out/own/bright.jpg"; magick -size 800x1200 -seed 3 plasma:orange-navy "$out/own/upright.png"; magick -size 2000x600 pattern:checkerboard "$out/own/wide.png"; echo no picture >"$out/own/broken.jpg"
+  local all=; local n; for t in {ukiyo,ukiyo-light,gruvbox,gruvbox-light}/{yoake,susuki} {dark,light,rose-pine,rose-pine-light}/{garyu,nagisa}; do n=${t/\//-}; all+="$n|1920x1080|$t|awake|0;$n-small|1280x800|$t|asleep|0|65;$n-tall|1080x1920|$t|awake|9|75;$n-wide|3440x1440|$t|tired|9|45;"; done
+  for n in bright.jpg upright.png wide.png broken.jpg; do all+="own-${n%.*}|1920x1080|$out/own/$n|awake|9;own-${n%.*}-tall|1080x1920|$out/own/$n|awake|9;"; done
+  # Two at a time, each with every other picture: most of the time one waits for the last wallpaper to fade out.
+  local list i half went=(); IFS=';' read -r -a list <<<"${SHOTS:-$all}"
+  for i in 0 1; do
+    half=; for ((n = i; n < ${#list[@]}; n += 2)); do half+="${list[n]};"; done
+    "$desk" run "${gl[@]}" DO=pictures OUT="$out" ART="$repo/docs/art" SHOTS="$half" timeout 480 qs -p "$table/door-table.qml" --no-color >"$log-pictures-$i" 2>&1 & went+=($!)
+  done
+  for i in 0 1; do wait "${went[i]}" || { tail -5 "$log-pictures-$i"; fail "the run \"pictures\" did not end"; }; done
+  cat "$log-pictures-0" "$log-pictures-1" >"$log-pictures"
+  [ -z "$(bad "$log-pictures")" ] || { bad "$log-pictures"; fail "errors in the log"; }
+  [ -n "${SHOTS:-}" ] || grep -q "cannot read the wallpaper .*broken.jpg: it shows the theme's own" "$log-pictures" || fail "a file that is no picture gets no warning"
+  [ -n "${SHOTS:-}" ] || for i in "${list[@]}"; do [ -s "$out/${i%%|*}.png" ] || fail "there is no picture ${i%%|*}"; done
+  magick "$out/marks.png" -crop 512x512 +repage "$out/mark-%d.png"
+  local off= ; for i in 0 1; do
+    n=$([ $i = 0 ] && echo logo-dark || echo logo-light)
+    # Both on grey. Their edges are smoothed differently, so a small difference is allowed.
+    local j; for j in $i $((i + 2)); do magick "$out/mark-$j.png" -background '#808080' -flatten "$out/flat-$j.png"; done
+    # `compare -metric AE` no longer counts pixels (ImageMagick 7.1.2 adds up how far they are off), so count them here.
+    magick "$out/flat-$i.png" "$out/flat-$((i + 2)).png" -compose difference -composite -separate -evaluate-sequence max -threshold 9% "$out/off-$n.png"
+    off=$(magick "$out/off-$n.png" -format '%[fx:round(mean*w*h)]' info:)
+    [[ $off =~ ^[0-9.e+]+$ ]] || fail "no comparison with $n: $off"
+    awk -v d="$off" 'BEGIN { exit !(d + 0 < 700) }' || fail "the bird is not $n: $off of 262144 pixels differ, see $out/off-$n.png"
+    echo "ok: the bird and everything round it match $n.svg ($off of 262144 pixels differ, on edges)"
+  done
+  off= # reported at the end, so that the rest is still checked
+  python3 - "$out" <<'P' || off="the round bird is not the logo's, see $out/birds.png"
+import subprocess, sys
+S, N, LIMIT = 3, 768, 1.5  # pixels to a unit of the logo, pixels to a side, and the difference allowed, in units
+raw = subprocess.run(["magick", sys.argv[1] + "/birds.png", "-depth", "8", "rgba:-"], capture_output=True, check=True).stdout
+assert len(raw) == 6 * N * N * 4, "birds.png has another size"
+names = ["round", "flat", "picture", "turned", "asleep", "placed"]
+rows = {n: [raw[(y * 6 + i) * N * 4:(y * 6 + i + 1) * N * 4] for y in range(N)] for i, n in enumerate(names)}
+solid = {n: [[a > 127 for a in r[3::4]] for r in rows[n]] for n in names}
+# How far one outline is from the other at the worst place: for every pixel that only one bird covers,
+# the distance to the other bird. The offsets are sorted by distance, so the first hit is the nearest.
+ring = sorted((x * x + y * y, x, y) for x in range(-90, 91) for y in range(-90, 91) if x * x + y * y <= 8100)
+def far(a, b):
+    worst, where, count = 0, None, 0
+    for y in range(N):
+        if a[y] == b[y]: continue
+        for x in range(N):
+            if a[y][x] == b[y][x]: continue
+            count += 1; other = b if a[y][x] else a
+            d = next((d for d, dx, dy in ring if 0 <= x + dx < N and 0 <= y + dy < N and other[y + dy][x + dx]), 8100)
+            if d > worst: worst, where = d, (x // S, y // S)
+    return worst ** 0.5 / S, where, count / S / S
+# The centre of the dark pixels round each eye and the beak, in the logo's units.
+def dark(name, cx, cy, r, under=90):
+    xs = ys = n = 0
+    for y in range((cy - r) * S, (cy + r) * S):
+        for x in range((cx - r) * S, (cx + r) * S):
+            R, G, B, A = rows[name][y][x * 4:x * 4 + 4]
+            if A > 127 and 0.2126 * R + 0.7152 * G + 0.0722 * B < under: xs += x + 0.5; ys += y + 0.5; n += 1
+    return (xs / n / S, ys / n / S) if n > 20 else (1e3, 1e3)
+face = {"left eye": (93, 130, 18), "right eye": (163, 130, 18), "beak": (128, 131, 12)}
+def apart(a, b, under=90): return {k: sum((p - q) ** 2 for p, q in zip(dark(a, *f, under), dark(b, *f, under))) ** 0.5 for k, f in face.items()}
+bad = 0
+for other, say in (("flat", "the flat bird"), ("picture", "logo-dark.svg")):
+    d, at, area = far(solid["round"], solid[other]); f = apart("round", other)
+    print(f"{'ok' if d <= LIMIT else '  too far'}: the round bird's outline from the front equals the logo's, against {say}: {d:.2f} units off at the worst place {at}, {area:.0f} square units in all"); bad += d > LIMIT
+    print(f"{'ok' if max(f.values()) <= LIMIT else '  too far'}: its eyes and beak are where {say} has them: " + ", ".join(f"{k} {v:.2f}" for k, v in f.items()) + " units off"); bad += max(f.values()) > LIMIT
+# A place's light may only change the colours: outline, eyes and beak stay where they are. The down
+# on the shaded side is darker there, so only pixels as dark as an eye count as one.
+d, f = far(solid["placed"], solid["round"])[0], max(apart("placed", "round", 60).values())
+print(f"{'ok' if d <= 0.5 and f <= 1 else '  too far'}: in the light of a place it is the same bird: outline {d:.2f}, face {f:.2f} units off"); bad += d > 0.5 or f > 1
+# The bird stays white there and its cheeks pink: the brow on the lit side is bright, and the cheeks have more red than green.
+def mean(name, cx, cy, r):
+    at = [rows[name][y][x * 4:x * 4 + 3] for y in range((cy - r) * S, (cy + r) * S) for x in range((cx - r) * S, (cx + r) * S)]
+    return [sum(p[i] for p in at) / len(at) for i in range(3)]
+brow, cheeks = mean("placed", 100, 100, 8), [mean("placed", x, 147, 4) for x in (77, 179)]
+fine = min(brow) > 130 and all(c[0] > c[1] + 12 and c[2] > c[1] for c in cheeks)
+print(f"{'ok' if fine else '  not so'}: there it is still white, and its cheeks pink: brow {[round(v) for v in brow]}, cheeks {[[round(v) for v in c] for c in cheeks]}"); bad += not fine
+# The comparison has to be able to fail: another pose must count as different.
+for name in ("turned", "asleep"):
+    d, f = far(solid[name], solid["flat"])[0], max(apart(name, "flat").values())
+    print(f"{'ok' if d > LIMIT and f > LIMIT else '  not seen'}: the same bird {name} is not taken for it: outline {d:.2f}, face {f'{f:.2f} units off' if f < 99 else 'without open eyes'}"); bad += d <= LIMIT or f <= LIMIT
+sys.exit(bad > 0)
+P
+  still
+  python3 - "$out" "$log-pictures" <<'P' || fail "text is not readable on every picture"
+import json, re, subprocess, sys
+out, log = sys.argv[1:]
+lum = lambda c: sum(k * (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4) for k, v in zip((.2126, .7152, .0722), c))
+bad = n = 0; least = {}
+for line in open(log):
+    m = re.search(r"ROOMS (\{.*\})", line)
+    if not m: continue
+    it = json.loads(m[1]); n += 1
+    for room in ("timeRoom", "fieldRoom", "edgeRoom"):
+        x, y, w, h = it[room]; ink = it["ink" if room == "timeRoom" else "ground"][-6:]; i = lum([int(ink[k:k + 2], 16) / 255 for k in (0, 2, 4)])
+        # In patches the size of a letter: a single flake or star does no harm.
+        across, down = max(8, w // 24), max(2, h // 24)
+        raw = subprocess.run(["magick", f"{out}/{it['name']}.png", "-crop", f"{w}x{h}+{x}+{y}", "+repage", "-resize", f"{across}x{down}!", "-depth", "8", "rgb:-"], capture_output=True, check=True).stdout
+        c = sorted((max(i, l) + .05) / (min(i, l) + .05) for l in (lum([v / 255 for v in raw[k:k + 3]]) for k in range(0, len(raw), 3)))
+        worst = c[len(c) // 50]; least[room] = min(least.get(room, (99, "")), (worst, it["name"]))
+        if worst < 4.5: print(f"  {it['name']} {room}: {worst:.1f} to 1, 4.5 needed"); bad += 1
+print("  the least: " + ", ".join(f"{room} {v:.1f} ({name})" for room, (v, name) in least.items()))
+if n and not bad: print(f"ok: the time, the field and the edge can be read on {n} pictures, in snow, rain and fog")
+sys.exit(bad > 0 or n == 0)
+P
+  [ -z "$off" ] || fail "$off"
+}
+still() { # door/still.sh, and its errors
+  local make=$island/door/still.sh pic=$out/still.png got; rm -f "$pic" "$out/none.png"
+  local scale theme=gruvbox; for scale in 1.5 1; do # the picture has to have the same size in pixels at every scale
+    "$desk" run wlr-randr --output HEADLESS-1 --scale $scale; rm -f "$pic"
+    "$desk" run "${gl[@]}" "$make" 384 $theme "$pic" >"$log-still" 2>&1 || { cat "$log-still"; fail "still.sh made no picture at scale $scale"; }
+    got=$(magick "$pic" -format '%w %h %[fx:u.p{2,2}.a] %[fx:u.p{381,2}.a] %[fx:u.p{192,192}.a] %[fx:u.p{192,275}.a]' info:)
+    [ "$got" = "384 384 0 0 1 1" ] || fail "still.sh at scale $scale: size, two corners and two places in the bird are $got"
+    cp "$pic" "$out/still-$scale.png"; theme=ukiyo
+  done
+  # A premultiplied colour brighter than its alpha overflows when it is saved: the orange light
+  # in the finest down can come out green. Nothing on the bird is green.
+  got=$(magick "$pic" -channel RGB -fx 'u.a>0.1 && u.g>u.r+0.12 && u.g>u.b+0.04 ? 1 : 0' -alpha off -format '%[fx:mean*w*h]' info:)
+  awk -v n="$got" 'BEGIN { exit !(n < 1) }' && echo "ok: no wrong colours on the edge of still.sh's bird" || off="${off:+$off; }still.sh: $got green points on its edge, see $pic"
+  mkdir -p "$out/idle"; printf '#!/bin/sh\nexit 0\n' >"$out/idle/qs"; chmod +x "$out/idle/qs"
+  if PATH=/nowhere "$BASH" "$make" 64 dark "$out/none.png" >"$log-none" 2>&1 || ! grep -q "qs (quickshell) is not in PATH" "$log-none"; then fail "still.sh without qs: $(cat "$log-none")"; fi
+  if PATH="$out/idle:$PATH" "$make" 64 dark "$out/none.png" >"$log-none" 2>&1 || ! grep -q "was not written" "$log-none"; then fail "still.sh with no picture: $(cat "$log-none")"; fi
+  [ ! -e "$out/none.png" ] || fail "still.sh left a picture though it failed"
+  echo "ok: still.sh writes the bird alone on a transparent ground, and says when it cannot"
+}
+film() {
+  screen
+  FILM=${FILM:-waking wrong flying}; FILM=${FILM//,/ }
+  "$desk" run "${gl[@]}" DO=film OUT="$out" FILM="$FILM" PLACE="${PLACE:-ukiyo/yoake}" timeout 200 qs -p "$table/door-table.qml" --no-color >"$log-film" 2>&1 || { tail -5 "$log-film"; fail "the run \"film\" did not end"; }
+  [ -z "$(bad "$log-film")" ] || { bad "$log-film"; fail "errors in the log"; }
+  local f; for f in $FILM; do
+    [ -s "$out/$f-9.png" ] || fail "no stills of $f"
+    magick \( "$out/$f-[1-3].png" +append \) \( "$out/$f-[4-6].png" +append \) \( "$out/$f-[7-9].png" +append \) -append -resize 50% "$out/sheet-$f.png"
+  done
+  echo "ok: stills of $FILM"
+}
+for p in "${parts[@]}"; do $p; done

@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# A carried tile: how it wobbles in the hand, and the rarer ways to let it go (a hand that stops at once, its own place, grabbed again, two in a row, another accent, narrow, wide, another screen).
+#
+#   tests/check/w-bubble-cases            all of them, and that nothing stays over the windows
+#   ONLY="own again" …                    only these
+#   FILM=1 …                              also pictures of each movement, in slow motion
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+wide=2600 high=1000
+DESK_SECOND=1000x1000 begin 1600x1000
+theme "${THEME:-ukiyo}"
+made
+wants() { [ -z "${ONLY:-}" ] || [[ " $ONLY " == *" $1 "* ]]; }
+kin() { printf '%s\n' "$@" >"$dir/kin"; }
+window() {
+  QT_QUICK_BACKEND=software WINDOW_COLOUR=$2 WINDOW_TITLE=$1 "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+  for _ in $(seq 200); do grep -q "\"title\": *\"$1\"" "$dir/run/xmonad/_DESK" && return; sleep 0.1; done; fail "the window $1 did not come"
+}
+# Where a window is: x y width height.
+place() { python3 - "$dir/run/xmonad/_DESK" "$1" <<'PY'
+import json, sys
+print(*next((w["x"], w["y"], w["w"], w["h"]) for s in json.load(open(sys.argv[1]))["ws"] for w in s["wins"] if w["title"] == sys.argv[2]))
+PY
+}
+middle_() { local x y w h; read -r x y w h < <(place "$1"); echo "$((x + w / 2)) $((y + h / 2))"; }
+# What xmonad last said of a carried tile; empty before the first one.
+carry() { cat "$dir/run/xmonad/_CARRY" 2>/dev/null || true; }
+# lift ONE [PAUSE]: picks it up. over TWO: carries it there. let_: lets go.
+lift() { said=$(carry); read -r X Y < <(middle_ "$1"); kin "m $X $Y $wide $high" "s 60" "d 125" "s 50" "b 272 1" "s 50" "m $((X + 20)) $((Y + 12)) $wide $high" "s ${2:-500}"; }
+over() { read -r X Y < <(middle_ "$1"); kin "m $((X - 40)) $((Y - 20)) $wide $high" "s 40" "m $X $Y $wide $high" "s ${2:-60}"; }
+let_() { kin "b 272 0" "s 20" "u 125" "s 20"; }
+now() { for t in $all; do echo "$t $(place "$t")"; done; }
+film() { [ -n "${FILM:-}" ] || return 0; ask speed 0.1; for i in $(seq -w "${2:-26}"); do "$desk" run grim -t png -l 1 "$out/$1-$i.png"; sleep 0.1; done; ask speed 1; }
+# way X Y "SECONDS VX VY" …: moves the hand like that, at a tenth of the speed, as the animations run.
+way() { python3 - "$dir/kin" $wide $high "$@" <<'PY'
+import math, sys
+out, w, h, x, y = sys.argv[1], sys.argv[2], sys.argv[3], float(sys.argv[4]), float(sys.argv[5])
+lines = []
+for part in sys.argv[6:]:
+    f = part.split()
+    if f[0] == "shake":
+        n = int(float(f[1]) / 0.008)
+        for i in range(n):
+            t = i * 0.008
+            lines += [f"m {round(x + 200 * math.sin(t * 19))} {round(y + 90 * math.sin(t * 13))} {w} {h}", "s 80"]
+        continue
+    for i in range(int(float(f[0]) / 0.008)):
+        x += float(f[1]) * 0.008; y += float(f[2]) * 0.008
+        lines += [f"m {round(x)} {round(y)} {w} {h}", "s 80"]
+open(out, "w").write("\n".join(lines) + "\n")
+PY
+}
+swapped() { [ "$(place "$1")" = "$2" ]; }
+# xmonad has let go of this tile, and not only of the one before: on a busy machine it may not even
+# have been picked up yet. With less motion nothing ever moves, so `rest` alone proves nothing.
+gone() { local now; now=$(carry); [ "$now" != "$said" ] && [[ $now =~ ^(land|return-tile) ]]; }
+heard() { [ "$(ask carried)" = false ]; }
+# It rests, the windows are where they belong, and nothing lies over them.
+still() {
+  wait_ gone || fail "$1: it was not let go"
+  # On a busy machine the island learns of it later than xmonad.
+  wait_ heard || fail "$1: the island still has it in the hand"
+  sleep 0.3; rest; "$desk" shot "$out/$1.png"
+  local t x y w h c
+  for t in $all; do
+    read -r x y w h < <(place "$t"); c=$(colour "$t")
+    # Near two corners, near the top edge and below the middle, where a cover or leftover fluid would be.
+    for p in "$((x + 24)) $((y + 24))" "$((x + w - 24)) $((y + h - 24))" "$((x + w / 2)) $((y + 30))" "$((x + w / 2)) $((y + h / 2 + 60))"; do
+      set -- "$1" $p
+      [ "$(magick "$out/$1.png" -format "%[hex:p{$2,$3}]" info: | cut -c1-6 | tr A-F a-f)" = "${c#\#}" ] || fail "$1: something lies over $t at $2,$3"
+    done
+  done
+}
+colour() { case $1 in one) echo "#89b4fa" ;; two) echo "#a6e3a1" ;; three) echo "#f9e2af" ;; far) echo "#f38ba8" ;; esac; }
+all="three two one" said=
+for t in $all; do window "$t" "$(colour "$t")"; done
+sleep 0.6; rest
+
+if wants own; then
+  was=$(now); lift one; film own-lifted 14; let_; film own; still own
+  [ "$(now)" = "$was" ] || fail "let go over its own place, it went elsewhere"; ok "let go over its own place, it sinks back in"
+fi
+if [ -n "${FILM:-}" ] && wants neck; then
+  said=$(carry)
+  # Pulled slowly away from its place, about 900 pixels a second at full speed.
+  read -r X Y < <(middle_ one); ask speed 0.1
+  steps=(); for i in $(seq 40); do steps+=("m $((X - i * 13)) $((Y - i * 5)) $wide $high" "s 140"); done
+  kin "m $X $Y $wide $high" "s 60" "d 125" "s 50" "b 272 1" "s 50" "${steps[@]}"; film neck 30
+  kin "d 1" "s 30" "u 1" "s 30"; let_; still neck; ok "pictures of the neck"
+fi
+if wants wobble; then
+  was=$(now); lift one; kin "m 300 400 $wide $high" "s 900"; rest
+  if [ -n "${FILM:-}" ]; then
+    ask speed 0.1; way 300 400 "0.9 420 40"; film wobble-slow 30; kin "m 300 300 $wide $high" "s 20"; rest
+    ask speed 0.1; way 300 300 "0.4 1700 0" "0.3 0 1700"; film wobble-turn 44; kin "m 300 400 $wide $high" "s 20"; rest
+    ask speed 0.1; way 300 400 "0.4 2200 0"; film wobble-stop 44; kin "m 700 450 $wide $high" "s 20"; rest
+    ask speed 0.1; way 700 450 "shake 1.2"; film wobble-shake 50; rest
+    ask speed 0.1; way 300 400 "0.3 2200 0"; sleep 3.6; kin "b 272 0" "s 20" "u 125" "s 20"; film wobble-let 34; still wobble-let
+    was=$(now); lift one; kin "m 300 400 $wide $high" "s 900"; rest
+  fi
+  # Carried along it is wider than high; held still it comes to rest and is round again.
+  ask speed 0.1; way 300 400 "0.3 2000 0"; sleep 2.6; "$desk" run grim -t png -l 1 "$out/wobble-on.png"
+  # The hand moves for less than a second more; then the tile has to come to rest, on a slow machine too.
+  ask speed 1; sleep 1; since=$(date +%s%N)
+  for _ in $(seq 60); do [ "$(ask moving)" = 0 ] && break; sleep 0.1; done
+  [ "$(ask moving)" = 0 ] || fail "held still, it does not come to rest"
+  echo "at rest after $((($(date +%s%N) - since) / 1000000)) ms" >>"$out/log"
+  "$desk" run grim -t png -l 1 "$out/wobble-rest.png"
+  # Width and height of the area in the carried window's colour: how many columns and rows have more than 12 such pixels.
+  size() { magick "$1" -crop 1600x1000+0+0 +repage -depth 8 rgb:- | python3 -c '
+import sys
+b, w, h = sys.stdin.buffer.read(), 1600, 1000
+on = [[abs(b[i] - 0x89) + abs(b[i + 1] - 0xb4) + abs(b[i + 2] - 0xfa) < 50 for i in range(3 * w * y, 3 * w * (y + 1), 3)] for y in range(h)]
+print(sum(sum(c) > 12 for c in zip(*on)), sum(sum(r) > 12 for r in on))'; }
+  read -r w h < <(size "$out/wobble-on.png"); read -r W H < <(size "$out/wobble-rest.png")
+  [ $((w * 100)) -gt $((h * 112)) ] || fail "carried along, it is not drawn long ($w x $h)"
+  # The gloss hides a little of its width, so a tenth is allowed.
+  [ $(((W - H) * (W - H) * 100)) -le $((H * H)) ] || fail "held still, it is not round again ($W x $H)"
+  kin "d 1" "s 30" "u 1" "s 30"; let_; still wobble
+  [ "$(now)" = "$was" ] || fail "Escape moved a window"; ok "its body trails behind the hand and is round when the hand rests (${w}x$h, ${W}x$H)"
+fi
+if wants stops; then
+  # The hand's last two moves come right after one another, and then it holds still.
+  was=$(now); lift one; there() { local a b; read -r _ _ a b _ < <(carry); [ "$a $b" = "$X $Y" ]; }
+  # The middle of the area in its colour.
+  mid() { "$desk" run grim -t png -l 1 "$out/stops.png"; magick "$out/stops.png" -crop 1600x1000+0+0 +repage -depth 8 rgb:- | python3 -c '
+import sys
+b, w, h = sys.stdin.buffer.read(), 1600, 1000
+on = [[abs(b[i] - 0x89) + abs(b[i + 1] - 0xb4) + abs(b[i + 2] - 0xfa) < 50 for i in range(3 * w * y, 3 * w * (y + 1), 3)] for y in range(h)]
+xs = [i for i, c in enumerate(zip(*on)) if sum(c) > 12]; ys = [i for i, r in enumerate(on) if sum(r) > 12]
+print((xs[0] + xs[-1]) // 2, (ys[0] + ys[-1]) // 2)'; }
+  beside=0
+  for i in $(seq 12); do
+    X=$((200 + 40 * i)) Y=$((300 + 30 * (i % 4))); kin "m $((X - 60)) $((Y + 40)) $wide $high" "s 2" "m $X $Y $wide $high"
+    wait_ there || { rest; beside=$((beside + 1)); echo "hand $X $Y, xmonad said $(carry | cut -d' ' -f3,4), drop $(mid)" >>"$out/log"; }
+  done
+  echo "beside the hand $beside times of 12" >>"$out/log"; rest; echo "hand $X $Y, drop $(mid)" >>"$out/log"
+  kin "d 1" "s 30" "u 1" "s 30"; let_; still stops
+  [ "$(now)" = "$was" ] || fail "Escape moved a window"
+  [ $beside = 0 ] || fail "held still, it rested beside the hand $beside times of 12"; ok "it comes to rest under the hand, however the hand stops"
+fi
+if wants escape; then
+  was=$(now); lift one; over two; kin "d 1" "s 30" "u 1" "s 30"; film escape; let_; still escape
+  [ "$(now)" = "$was" ] || fail "Escape moved a window"; ok "Escape brings it back"
+fi
+if wants again; then
+  a=$(place one) b=$(place two); lift one; over two; let_
+  wait_ swapped one "$b" || fail "it did not land"
+  lift one 120; film again 10; over two; let_; film again-landing; still again
+  wait_ swapped one "$a" || fail "grabbed again, it did not go back"; ok "grabbed again while it still runs out"
+fi
+if wants row; then
+  a=$(place one) b=$(place two) c=$(place three); lift one; over two; let_
+  wait_ swapped one "$b" || fail "the first did not land"
+  lift three 250; over two; let_; film row; still row
+  { [ "$(place three)" = "$a" ] && [ "$(place two)" = "$c" ]; } || fail "the second did not land"; ok "two in a row"
+fi
+if wants accent; then
+  b=$(place two); lift one; over two; ask speed 0.1; let_; wait_ gone || fail "it was not let go"; sleep 2
+  "$desk" say accent red; film accent 20; ask speed 1; still accent
+  swapped one "$b" || fail "with another accent it did not land"; ok "another accent while it runs out"
+fi
+if wants late; then
+  # Let go before the picture of the window can have arrived.
+  b=$(place two); lift one 1; over two 1; let_; still late
+  swapped one "$b" || fail "let go at once, it did not land"; ok "a picture that comes too late"
+fi
+if wants narrow; then
+  # The main pane grows until it is very wide and the others are narrow.
+  for _ in $(seq 20); do "$desk" key -M logo -M shift -k l -m shift -m logo; done; sleep 0.5; rest
+  first=$(now | sort -k2n | head -1 | cut -d' ' -f1) last=$(now | sort -k2n | tail -1 | cut -d' ' -f1)
+  a=$(place "$first") b=$(place "$last"); echo "from $a to $b" >>"$out/log"
+  lift "$first"; over "$last"; let_; film narrow; still narrow
+  swapped "$first" "$b" || fail "it did not land in the narrow place"
+  lift "$first"; over "$last"; let_; film wide; still wide
+  swapped "$first" "$a" || fail "it did not land in the wide place"; ok "from a wide place to a narrow one and back ($a, $b)"
+  "$desk" key -M logo -M shift -k space -m shift -m logo; sleep 0.5; rest
+fi
+if wants screens; then
+  "$desk" key -M logo -k e -m logo; sleep 0.3
+  window far "$(colour far)"; all="$all far"; sleep 0.6; rest
+  a=$(place far) b=$(place one); echo "far $a one $b" >>"$out/log"
+  if [ "${a%% *}" -ge 1600 ]; then
+    lift one; over far; let_; film screens; still screens
+    swapped one "$a" || fail "it did not land on the other screen"; ok "to a window on another screen"
+  else fail "the fourth window did not open on the second screen ($a)"; fi
+fi
+if wants calm; then
+  "$desk" say launcher; "$desk" keyed launcher; sleep 0.3; key ">less motion"; sleep 1; key -k Return
+  calm_() { grep -Eq '"calm":[[:space:]]*true' "$dir/home/.local/state/island.json" 2>/dev/null; }
+  wait_ calm_ || fail "Less motion is not on"
+  ask close; sleep 0.3
+  b=$(place two); lift one; over two 200
+  [ "$(ask moving)" = 0 ] || fail "with less motion its body wobbles"
+  let_; wait_ gone || fail "it was not let go"; sleep 0.15
+  [ "$(ask moving)" = 0 ] || fail "with less motion something moves"
+  still calm; swapped one "$b" || fail "with less motion it did not land"; ok "with less motion it is simply in its new place"
+fi
+clean

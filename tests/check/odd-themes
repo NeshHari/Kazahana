@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""A broken theme: themes/build says in one line what is wrong, and changes no file
+
+Each line of dark.toml in turn is left out or given an odd value. Then either themes/build stops with a line that
+names the file, or everything it wrote can be read. The same for a file that is not TOML, and for a full disk.
+"""
+import contextlib, importlib.machinery, importlib.util, io, json, plistlib, re, shutil, subprocess, sys, tempfile, tomllib
+from pathlib import Path
+
+repo = Path(__file__).resolve().parents[2]
+ODD = ['""', '"a\\"b"', '"a\\\\b"', '"\\u0001"', '"no such"', '"#FFFFFF"', "5", "-1", "0.5", "nan", "true", "[]", "[[]]", "{}", '["pink", "pink"]', '{ a = 1 }']
+
+
+def fail(msg):
+    sys.exit(f"FAILED: {msg}")
+
+
+with tempfile.TemporaryDirectory() as t:
+    root = Path(t).resolve()
+    shutil.copytree(repo / "themes", root / "themes")
+    (root / "starship/.config").mkdir(parents=True)
+    shutil.copy(repo / "starship/.config/starship.toml", root / "starship/.config")
+    loader = importlib.machinery.SourceFileLoader("build", str(root / "themes/build"))
+    sys.dont_write_bytecode = True
+    build = importlib.util.module_from_spec(importlib.util.spec_from_loader("build", loader))
+    loader.exec_module(build)
+    sys.argv = ["themes/build"]
+
+    def run():
+        """Returns the error message, or nothing."""
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                build.main()
+        except SystemExit as e:
+            return str(e.code)
+
+    def tree():
+        return {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+
+    def whole(what):
+        for p in root.rglob("*"):
+            try:
+                if p.suffix == ".json": json.loads(p.read_text(), parse_constant=lambda c: 1 / 0)
+                elif p.suffix == ".toml": tomllib.loads(p.read_text())
+                elif p.suffix == ".tmTheme": plistlib.loads(p.read_bytes())
+            except Exception as e:
+                fail(f"{what}: {p.relative_to(root)} was written and cannot be read: {e}")
+
+    def odd(what, file, text):
+        """With this text in the file: a clear error and nothing written, or complete output."""
+        was = file.read_bytes()
+        file.write_bytes(text if isinstance(text, bytes) else text.encode())
+        before = tree()
+        try:
+            said = run()
+        except Exception as e:
+            fail(f"{what}: {type(e).__name__}: {e}")
+        if said is None:
+            whole(what)
+        elif not re.fullmatch(r"themes/build: (not readable enough:\n(  \S.*\n?)+|[^\n]+)", said):
+            fail(f"{what}: it says {said!r}")
+        elif tree() != before:
+            fail(f"{what}: it says {said!r}, and wrote files all the same")
+        file.write_bytes(was)
+        return said
+
+    if run() is not None: fail("our own themes")
+    if run() is not None: fail("our own themes, again")
+    count = stopped = 0
+    for name in ("dark.toml", "fonts/sets.toml", "fonts/faces.toml"):
+        file = root / "themes" / name
+        lines = file.read_text().split("\n")
+        for i, line in enumerate(lines):
+            if not (key := re.match(r"([\w-]+)\s*=|\[", line)): continue
+            for value in [None, *ODD]:
+                now = [] if value is None else [f"{key[1]} = {value}"] if key[1] else ["[odd]"]
+                said = odd(f"{name}, line {i + 1}, {value}", file, "\n".join(lines[:i] + now + lines[i + 1:]))
+                count += 1; stopped += said is not None
+                if not key[1] and value: break
+    if stopped < count / 2: fail(f"only {stopped} of {count} odd themes were stopped")
+    for what, text in (("no TOML", "name = "), ("not UTF-8", b'name = "\xff"'), ("empty", "")):
+        said = odd(what, root / "themes/light.toml", text)
+        if "light.toml" not in (said or ""): fail(f"{what}: it says {said!r}")
+    for word in ("light", "dark"):
+        if not odd("a theme that says it is another", root / "themes/ukiyo.toml", (root / "themes/ukiyo.toml").read_text().replace('name = "ukiyo"', f'name = "{word}"', 1)):
+            fail("a theme that has another's name was accepted, and overwrites that one")
+    print(f"ok: {count} odd themes: {stopped} were stopped with a clear line and nothing written, and every file written for the others can be read")
+
+    # A full disk at each file in turn.
+    theme = root / "themes/dark.toml"
+    theme.write_text(theme.read_text().replace("#cba6f7", "#cba6f8"))
+    before, write_text = tree(), Path.write_text
+    for at in range(1, 100):
+        left = [at]
+        def full(self, text, **how):
+            left[0] -= 1
+            if left[0] == 0:
+                write_text(self, text[:9], **how)
+                raise OSError(28, "No space left on device")
+            return write_text(self, text, **how)
+        Path.write_text = full
+        said = run()
+        Path.write_text = write_text
+        if said is None: break
+        if "could not be written: No space left" not in said: fail(f"a full disk: it says {said!r}")
+        if tree() != before: fail(f"a disk that fills up at file {at} leaves changed or half-written files")
+    if at < 10: fail(f"the full disk was only tried {at} times")
+    print("ok: on a full disk every file stays as it was")
+
+    asked = subprocess.run([root / "themes/build", "--chekc"], capture_output=True, text=True)
+    if asked.returncode == 0 or "--check" not in asked.stderr: fail("an unknown option was ignored, and the files were written")
+    print("ok: an unknown option writes nothing")

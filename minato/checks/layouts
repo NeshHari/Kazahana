@@ -1,0 +1,69 @@
+# Keyboards of other countries: the digits go by their place in the upper row, also where they need Shift,
+# as on a French one, and one press fires one binding. Keys are given by their code here (#2 is 1 on an
+# American keyboard). WAYLAND_DEBUG's log says which binding was pressed, as "keysym modifiers":
+# 64 is Logo, 65 with Shift, 68 with Ctrl.
+. "$MINATO_HERE/checks/common"; . "$MINATO_HERE/heard"
+export WAYLAND_DEBUG=server
+log=$TRY_DIR/minato.log
+hidden() { ask windows | grep -o 'hidden [a-z]*' | sort | tr '\n' ' '; }
+# bindings: those of xmonad's that were pressed or released since `mark`, in one line
+mark() { ask where >/dev/null; from=$(($(wc -l <"$log") + 1)); }
+bindings() { python3 "$MINATO_HERE/checks/bindings.py" "$log" "$from"; }
+# fires WHAT KEYS WANTED: this press fires these, and nothing else
+fires() { mark; o key "$2"; sleep 0.25; ask where >/dev/null; is "$1" "$(bindings)" "$3"; }
+both() { echo "+$1 $2;-$1 $2;"; }
+
+for layout in us de fr be cz; do
+  export XKB_DEFAULT_LAYOUT=$layout
+  "$try" start 1200x800
+  "$try" window one '#89b4fa'; until_ windows 1; sleep 1
+  wrong=; odd=
+  for n in 2 3 4 5 1 6 7 8 9; do
+    key="#$((n + 1))"; sym=$((48 + n))
+    mark; o key "logo+shift+$key"; sleep 0.6; got=$(bindings); [ "$got" = "$(both $sym 65)" ] || wrong+="M-S-$n fired $got "
+    # there are five workspaces; from 6 on only those that somebody made
+    [ $n -gt 5 ] || [ "$(hidden)" = "hidden true " ] || odd+="M-S-$n left the window here "
+    mark; o key "logo+$key"; sleep 0.6; got=$(bindings); [ "$got" = "$(both $sym 64)" ] || wrong+="M-$n fired $got "
+    [ $n -gt 5 ] || [ "$(hidden)" = "hidden false " ] || odd+="M-$n is not where the window went "
+  done
+  is "$layout: each digit is one binding, and its own" "$wrong" ""
+  is "$layout: M-S-digit takes the window to its workspace, M-digit goes there" "$odd" ""
+  fires "$layout: M-0" "logo+#11" "$(both 48 64)"; sleep 0.4; fires "$layout: and back" "logo+#2" "$(both 49 64)"
+  fires "$layout: M-S-0" "logo+shift+#11" "$(both 48 65)"; sleep 0.4
+  fires "$layout: M-C-2" "logo+ctrl+#3" "$(both 50 68)"
+
+  # Caps Lock and Num Lock do not count as held modifiers
+  o key "#58"; fires "$layout: M-2 with Caps Lock" "logo+#3" "$(both 50 64)"; fires "$layout: M-S-2 with it" "logo+shift+#3" "$(both 50 65)"; o key "#58"
+  fires "$layout: the keypad's 1 is another key" "logo+#79" ""
+  o key "#69"; fires "$layout: also with Num Lock" "logo+#79" ""; fires "$layout: M-3 with Num Lock" "logo+#4" "$(both 51 64)"; o key "#69"
+
+  # The release is for the binding that was pressed, whatever is held by then
+  mark; o hold logo; o hold "#4"; o hold shift; sleep 0.3; o let logo; o let "#4"; o let shift; sleep 0.3
+  is "$layout: the release is for the one that was pressed" "$(bindings)" "$(both 51 64)"
+  mark; o hold logo; o hold "#4"; sleep 1; o let "#4"; o let logo; sleep 0.3
+  is "$layout: a digit that is held is pressed once" "$(bindings)" "$(both 51 64)"
+
+  case $layout in
+  us) fires "us: M-/" "logo+#53" "$(both 47 64)"; sleep 0.3; fires "us: M-S-/" "logo+shift+#53" "$(both 47 65)"; sleep 0.3
+    fires "us: M--" "logo+#12" "$(both 45 64)"; sleep 0.6; fires "us: M-=" "logo+#13" "$(both 61 64)" ;;
+  # / and = are Shift with 7 and 0 there, ' is Shift with #
+  de) fires "de: M-S-7 is not M-S-/ as well" "logo+shift+#8" "$(both 55 65)"; fires "de: a sign with Shift, where nothing else is" "logo+shift+#43" "$(both 39 64)"
+    fires "de: M-z is where Z is" "logo+#21" "$(both 122 64)" ;;
+  # - is on the key of 6 there: with Logo alone that is the digit, and with Ctrl no digit is bound
+  fr) fires "fr: M-6 is not M-- as well" "logo+#7" "$(both 54 64)"; fires "fr: M-C--" "logo+ctrl+#7" "$(both 45 68)" ;;
+  esac
+
+  if [ $layout = us ]; then
+    # Another keyboard beside it, and keys that programs type
+    mkdir -p "$TRY_DIR/home/.config/minato"; echo '"other board" layout fr' >"$TRY_DIR/home/.config/minato/input"
+    o device add keyboard other board; french() { ask devices | grep 'other board' | grep -q 'layout "fr"'; }; until_ french; o device type other board
+    fires "a French keyboard beside it: M-4" "logo+#5" "$(both 52 64)"; fires "and M-S-4" "logo+shift+#5" "$(both 52 65)"
+    o device type keyboard; fires "and the American one: M-4" "logo+#5" "$(both 52 64)"
+    o hold logo; o device type other board; mark; o key "#4"; o device type keyboard; o let logo; sleep 0.3
+    is "Logo on one and the digit on the other" "$(bindings)" "$(both 51 64)"
+    mark; run wtype -M logo -k 2; sleep 0.3; is "a program that types M-2" "$(bindings)" "$(both 50 64)"
+    mark; run wtype -M logo -M shift -k 2; sleep 0.3; is "and M-S-2" "$(bindings)" "$(both 50 65)"
+  fi
+  clean
+  "$try" stop
+done

@@ -1,0 +1,68 @@
+title: Command line
+short: Commands
+group: Every day
+order: 350
+says: Everything that can be scripted: `watari`, `utakata`, `xmonad --send` and the island's IPC.
+find: terminal cli watari utakata xmonad send script shell ipc
+---
+## watari
+
+`watari help` prints this list for your version, and `watari help NAME` explains a single command.
+
+### Session {#desktops}
+
+::watari Desktops
+
+### Appearance
+
+::watari Looks
+
+### Bindings
+
+Helpers for actions that niri or Hyprland cannot do in one step.
+
+::watari For keys
+
+### Data Sources
+
+These print JSON or write files. The island is their main consumer, but they work in scripts too.
+
+::watari What the island asks for
+
+### Internal
+
+Called by the desktops themselves. You will rarely need them.
+
+::watari Called by the desktops
+
+## xmonad
+
+```sh
+xmonad --send XMONAD_COMMAND snap left
+xmonad --send XMONAD_COMMAND go-to-place mail
+```
+
+The first word is the command, the rest are its arguments. {M-M1-x} lists the ones without arguments.
+
+::table docs/COMMANDS.md
+
+## Island
+
+```sh
+qs ipc -c island call island open weather
+printf '%s\n' one two | ~/scripts/menu.sh "Pick one"
+```
+
+The first opens a widget by name, the second is a dmenu-style picker.
+
+## utakata
+
+```sh
+utakata add "call the bank" --to today
+utakata sum "15% of 240 EUR in USD"
+utakata search harbour
+utakata past Plan             # its earlier versions
+utakata export --all --out all.tar
+```
+
+`utakata help` lists the rest. Refer to [Utakata](utakata) for the syntax.

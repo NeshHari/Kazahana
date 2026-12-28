@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Smaller copies of images and videos, by the island and by Watari: correct, small enough, and the original untouched.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+d=$here/desk
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+mkdir -p "$out"
+"$d" start 1600x1000 >"$out/smaller.log" 2>&1 || { tail "$out/smaller.log"; exit 1; }
+trap '"$d" stop' EXIT
+cd "$dir/home"
+cp "$here/../../wallpapers/wallpapers/light/garyu.png" 'Evening light.png'
+sha256sum 'Evening light.png' > "$out/original"
+echo untouched > 'Evening light — smaller.webp'
+for theme in dark light; do
+  printf '%s' "$theme" >.local/state/xw/theme
+  "$d" say theme "$theme"
+  sleep 0.8
+  "$d" say files
+  sleep 0.5
+  "$d" key 'evl ext:png'
+  sleep 0.55
+  "$d" key -M ctrl -k o -m ctrl
+  n=2; [[ $theme == light ]] && n=3
+  copy="Evening light — smaller $n.webp"
+  for _ in $(seq 80); do [[ -s $copy ]] && break; sleep 0.15; done
+  [[ -s $copy && $(stat -c %s "$copy") -lt $(stat -c %s 'Evening light.png') ]]
+  [[ $(magick identify -format '%wx%h' "$copy") == $(magick identify -format '%wx%h' 'Evening light.png') ]]
+  sleep 0.6
+  "$d" shot "$out/smaller-$theme.png"
+  "$d" key -k Escape
+  sleep 0.5
+done
+sha256sum -c "$out/original"
+[[ $(cat 'Evening light — smaller.webp') == untouched ]]
+echo "ok: two smaller copies, unchanged dimensions, original and prior copy"
+printf broken >broken.jpg
+if "$d" run watari smaller "$PWD/broken.jpg" >"$out/broken.log" 2>&1; then exit 1; fi
+[[ ! -e 'broken — smaller.webp' ]]
+ffmpeg -loglevel error -f lavfi -i testsrc2=size=480x320:rate=24 -t 1 -threads 1 -c:v libx264 -crf 1 'River clip.mp4'
+"$d" run watari smaller "$PWD/River clip.mp4"
+[[ -s 'River clip — smaller.mp4' && $(stat -c %s 'River clip — smaller.mp4') -lt $(stat -c %s 'River clip.mp4') ]]
+[[ $(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 'River clip — smaller.mp4') == 24 ]]
+"$d" run watari smaller --batch --fit 240 "$PWD/River clip.mp4" "$PWD/broken.jpg" >"$out/video-batch.json"
+[[ $(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 'River clip — smaller 2.mp4') == 240,160 ]]
+python3 - "$out/video-batch.json" <<'PYTHON'
+import json,sys
+a,b=json.load(open(sys.argv[1]))['items']
+assert a['path'].endswith('.mp4') and b['error']
+PYTHON
+echo "ok: smaller video with all frames, batch fit and no copy for invalid input"
+# A 48MP phone photo, rotated by its EXIF tag: Watari decodes and encodes it
+# itself, and the copy has to be upright.
+magick -size 8064x6048 plasma:fractal -quality 92 'Harbour.jpg'
+python3 - 'Harbour.jpg' <<'PY'
+import struct, sys
+p = sys.argv[1]; d = open(p, 'rb').read()
+tiff = b'II*\x00' + struct.pack('<I', 8) + struct.pack('<H', 1) + struct.pack('<HHIHH', 0x0112, 3, 1, 6, 0) + struct.pack('<I', 0)
+app1 = b'Exif\x00\x00' + tiff
+open(p, 'wb').write(d[:2] + b'\xff\xe1' + struct.pack('>H', len(app1) + 2) + app1 + d[2:])
+PY
+"$d" run watari smaller "$PWD/Harbour.jpg" >"$out/large.log" 2>&1 || { cat "$out/large.log"; exit 1; }
+[[ $(stat -c %s 'Harbour — smaller.webp') -lt $(stat -c %s 'Harbour.jpg') ]]
+[[ $(magick identify -format '%wx%h' 'Harbour — smaller.webp') == 6048x8064 ]]
+echo "ok: a 48MP photo, upright"
+
+# Other formats and sizes: each has the right type, is upright and has the requested
+# size. AVIF is at most 4096 on its longest side.
+dims() { magick identify -format '%wx%h' "$1"; }
+"$d" run watari smaller "$PWD/Harbour.jpg" --fit 2560 >>"$out/large.log" 2>&1
+[[ $(dims 'Harbour — smaller 2.webp') == 1920x2560 ]]
+"$d" run watari smaller "$PWD/Harbour.jpg" --as avif >>"$out/large.log" 2>&1
+[[ $(head -c 12 'Harbour — smaller.avif' | tail -c 8) == ftypavif && $(dims 'Harbour — smaller.avif') == 3072x4096 ]]
+"$d" run watari smaller "$PWD/Harbour.jpg" --as jpeg --fit 1200 >>"$out/large.log" 2>&1
+[[ $(dims 'Harbour — smaller.jpg') == 900x1200 ]]
+echo "ok: WebP made to fit, AVIF and JPEG, each upright and the size asked for"
+# PNG through oxipng is lossless.
+"$d" run watari smaller "$PWD/Evening light.png" --as png >>"$out/large.log" 2>&1
+[[ $(magick compare -metric AE 'Evening light.png' 'Evening light — smaller.png' null: 2>&1 | cut -d' ' -f1) == 0 ]]
+[[ $(stat -c %s 'Evening light — smaller.png') -le $(stat -c %s 'Evening light.png') ]]
+echo "ok: a PNG copy keeps every pixel and is no larger"

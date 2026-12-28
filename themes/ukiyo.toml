@@ -1,0 +1,103 @@
+# Ukiyo, the floating world: sumi ink at night, indigo, washi white, and
+# vermilion. Its colours are traditional Japanese ones, made readable on
+# screen: shu (vermilion), kaki (persimmon), kincha (gold), matcha, seiji
+# (celadon), mizu (water), gunjō (ultramarine), fuji (wisteria) and sakura.
+# Every other file takes its colours from here through themes/build.
+name = "ukiyo"
+title = "Ukiyo"
+label = "Ukiyo"         # what the control centre calls it
+pair = "ukiyo-light"    # the theme that dark/light switches to
+light = false
+opacity = 0.86          # Ghostty's background, over the wallpaper
+accent = "yellow"       # old gold, the colour of the moon, unless another is chosen (Super+Ctrl+A); by day it is vermilion
+wallpaper = "yoake.png" # until you choose another
+
+[fonts]
+# The font set "pop": Mochiy Pop One for headings, the clock and the music's title. Its
+# digits differ in width, so numbers that keep changing are in M PLUS Rounded, whose digits
+# are all one width, and so is all the text. Both fonts include Japanese.
+name = "pop"
+label = "Pop"
+about = "Bouncing, hand-cut headings over a clear, round text"
+text = "Rounded Mplus 1c"
+text_weight = 500
+display = "Mochiy Pop One"
+weight = 400
+grow = 0.94
+figures = "Rounded Mplus 1c"
+figure_weight = 800
+figure_grow = 0.94
+clock = "Mochiy Pop One"
+clock_weight = 400
+
+[colours]
+rosewater = "#ecd3c2"   # hada, the colour of skin
+flamingo = "#e4b9ab"
+pink = "#ffa2c3"        # sakura, deepened
+mauve = "#c5b8ff"       # fuji, wisteria
+red = "#f08069"         # shu, vermilion
+maroon = "#e3a08f"
+peach = "#eea25e"       # kaki, persimmon
+yellow = "#ecd386"      # kincha, old gold
+green = "#97cd8c"       # matcha
+teal = "#8dd2c0"        # seiji, celadon
+sky = "#97e2f8"         # mizu, water
+sapphire = "#85c5e5"
+blue = "#70afe9"        # gunjō, ultramarine
+lavender = "#c3caee"
+text = "#ebe3d2"        # washi
+subtext1 = "#d5cdbc"
+subtext0 = "#b9b1a2"
+overlay2 = "#96a7b4"
+overlay1 = "#738b9d"
+overlay0 = "#556e80"
+surface2 = "#3e5b70"
+surface1 = "#2a475b"
+surface0 = "#1b3547"
+base = "#122634"
+mantle = "#0b1c27"
+crust = "#07131c"       # sumi with Prussian blue in it
+
+[roles]
+ground = "crust"
+terminal = "crust"
+raised = "mantle"
+surface = "base"
+hover = "surface0"
+line = "surface1"
+text = "text"
+soft = "subtext0"
+faint = "overlay0"
+focus = "yellow"        # the focused window's border, in the accent
+unfocus = "surface0"
+tab = "yellow"
+tab_rest = "surface1"
+urgent = "peach"
+error = "red"
+warning = "yellow"
+success = "green"
+
+accents = ["pink", "mauve", "red", "maroon", "peach", "yellow", "green", "teal", "sky", "sapphire", "blue", "lavender"]
+
+# The companion of each accent: see dark.toml. Old gold goes to vermilion, as the sky
+# does behind a mountain.
+[companions]
+pink = "mauve"
+mauve = "pink"
+red = "peach"
+maroon = "pink"
+peach = "red"
+yellow = "red"
+green = "teal"
+teal = "sky"
+sky = "lavender"
+sapphire = "mauve"
+blue = "mauve"
+lavender = "pink"
+
+[shadow]
+radius = 30
+x = 0
+y = 12
+colour = "#000000"
+opacity = 0.9

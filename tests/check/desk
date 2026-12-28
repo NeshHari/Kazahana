@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# The xmonad desktop with its island, without a screen or a graphics card: it runs on Minato, is drawn in
+# software by Mesa, and has its own home, which only links to this repo. It never touches the real setup.
+#
+#   tests/check/desk start [WIDTHxHEIGHT[@SCALE]]   2560x1440 unless given
+#   tests/check/desk say WORDS              what a key asks of the island: "keys", "control"
+#   tests/check/desk key KEYS               a key, the way wtype writes it: -M logo -k o
+#   tests/check/desk keyed [PANEL]          waits until the panel has the keyboard, up to 15 s
+#   tests/check/desk shot FILE              a picture of the screen
+#   tests/check/desk run COMMAND...         a command on the desktop
+#   tests/check/desk stop
+#
+# DESK_ENV="NAME=VALUE ..." adds variables for xmonad and the island.
+# DESK_PATH=DIR puts stand-ins for programs in front of everything else.
+# DESK_SECOND=2560x1440@1.5 adds a second screen to the right, at that scale.
+# DESK_BUS=none starts it without its session bus, so that no notice gets into its pictures.
+# DESK_STATE=FILE is the island.json it starts with. A Python file (.py) prints it, once all is built: for times that
+# begin to run at once.
+# DESK_NEW=1 has none: the very first login.
+# DESK_HOME=DIR is copied into the home before the desktop starts.
+# DESK_OWN_ISLAND=1 copies the island instead of linking it, for a check that changes its files.
+# DESK_BUILT=DIR keeps the compiled xmonad from one start to the next.
+# Minato writes to minato.log and takes orders: see `minato/try order`.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+tools=${CHECK_TOOLS:-$here/.tools}
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+built=${DESK_BUILT:-$dir-built}
+rt=$dir/run
+PATH="${DESK_PATH:+$DESK_PATH:}$tools/bin:${CARGO_TARGET_DIR:-$repo/watari/target}/release:$PATH"
+# Never the bus of whoever runs this: all desktops on it would share one island for their notices, the one that
+# started first. That could be your own.
+unset DBUS_SESSION_BUS_ADDRESS
+
+on() { # the desktop's own variables, for a command run from outside it
+  local bus=(); [ -s "$dir/bus" ] && bus=("DBUS_SESSION_BUS_ADDRESS=$(cat "$dir/bus")")
+  env WAYLAND_DISPLAY="$(cat "$dir/display" 2>/dev/null)" XDG_RUNTIME_DIR="$rt" HOME="$dir/home" XDG_CONFIG_HOME="$dir/home/.config" "${bus[@]}" "$@"
+}
+
+start() {
+  local size=${1:-2560x1440} arch minato second=${DESK_SECOND:-}; arch=$(uname -m)
+  local scale=1; [ "$size" = "${size#*@}" ] || scale=${size#*@}
+  [ -z "$second" ] || [ "$second" != "${second#*@}" ] || second=$second@1
+  "$0" stop
+  # A closing client can still write its cache. Move the old test home out
+  # of the way first so cleanup never races a writer at the same pathname.
+  if [ -d "$dir" ]; then
+    local old
+    old=$(mktemp -d "$dir.previous.XXXXXX")
+    mv "$dir" "$old/desk"
+    rm -rf "$old"
+  fi
+  # Watari's folder is there before any desktop is, in a real session.
+  mkdir -p "$rt/watari" "$dir/home/.config" "$dir/home/.local/share"
+  chmod 700 "$rt"
+  for p in xmonad quickshell fontconfig; do ln -s "$repo/$p/.config/$p" "$dir/home/.config/$p"; done
+  if [ -n "${DESK_OWN_ISLAND:-}" ]; then rm "$dir/home/.config/quickshell"; cp -a "$repo/quickshell/.config/quickshell" "$dir/home/.config/quickshell"; fi
+  ln -s "$repo/wallpapers/wallpapers" "$dir/home/wallpapers"
+  ln -s "$repo/scripts/scripts" "$dir/home/scripts"
+  ln -s "$tools/share/fonts" "$dir/home/.local/share/fonts"
+  mkdir -p "$dir/home/.local/state" && ln -s home/.local/state/island.log "$dir/island.log"
+  [ -z "${DESK_HOME:-}" ] || cp -a "$DESK_HOME/." "$dir/home/"
+  # Built each time: cargo only does what changed, and an old Watari would miss commands.
+  (cd "$repo/watari" && cargo build -q --release) || exit 1
+  # Kept outside $dir: ghc only compiles what has changed, which for most starts is nothing.
+  "$here/build-xmonad" "$built" || exit 1
+  cp "$built/xmonad" "$dir/xmonad-$arch-linux"
+  cat >"$dir/init" <<INIT
+#!/bin/sh
+echo "\$WAYLAND_DISPLAY" > "$dir/display"
+export HOME=$dir/home XDG_DATA_HOME=$dir/home/.local/share XDG_CONFIG_HOME=$dir/home/.config XDG_STATE_HOME=$dir/home/.local/state
+export __EGL_VENDOR_LIBRARY_DIRS=$tools/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$tools/lib LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+export ISLAND_EMOJI=$tools/share/unicode/emoji/emoji-test.txt
+# Without a graphics card every frame is late, and the island would drop effects in the middle of a check.
+export ISLAND_YUTORI=0
+# The way out of the machine that runs the check is not that of the made-up connections (Radio.qml).
+export ISLAND_ROUTES=$dir/routes
+# Makes the island report whether its last frame was shown (rest, in common.sh).
+export ISLAND_PACE=1
+${DESK_ENV:+export $DESK_ENV}
+# xmonad starts the island itself, with ~/scripts/shell.sh, as on the real desktop.
+[ "${DESK_BUS:-}" != none ] || exec "$dir/xmonad-$arch-linux" >"$dir/xmonad.log" 2>&1
+exec dbus-run-session -- sh -c 'echo "\$DBUS_SESSION_BUS_ADDRESS" >"$dir/bus"; exec "\$0"' "$dir/xmonad-$arch-linux" >"$dir/xmonad.log" 2>&1
+INIT
+  chmod +x "$dir/init"
+  minato=$("$here/build-minato") || exit 1
+  case ${DESK_STATE:-} in
+  '') ;;
+  *.py) python3 "$DESK_STATE" >"$dir/home/.local/state/island.json" || exit 1 ;;
+  *) cp "$DESK_STATE" "$dir/home/.local/state/island.json" ;;
+  esac
+  # Somebody who has used it before, or every check would begin with the card of the first login.
+  [ -n "${DESK_NEW:-}" ] || [ -e "$dir/home/.local/state/island.json" ] || echo '{}' >"$dir/home/.local/state/island.json"
+  XDG_RUNTIME_DIR=$rt XDG_STATE_HOME=$dir/home/.local/state MINATO_ORDERS=1 MINATO_SIZE=${size%@*}@$scale${second:+,$second} RUST_BACKTRACE=1 \
+    __EGL_VENDOR_LIBRARY_DIRS=$tools/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$tools/lib LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+    setsid "$minato" --headless -c "exec '$dir/init'" >"$dir/minato.log" 2>&1 </dev/null &
+  echo $! >"$dir/pid"
+  for _ in $(seq 300); do grep -q 'Configuration Loaded\|Failed to load configuration' "$dir/island.log" 2>/dev/null && break; sleep 0.1; done
+  grep -q 'Configuration Loaded' "$dir/island.log" || { echo "the island did not start:"; tail -20 "$dir/island.log"; exit 1; }
+  # The island is up once it answers and xmonad has written the desktop's state. It then gets up to a second
+  # and a half to stop moving. The wallpaper settles for longer, which no check has to wait for.
+  local calm=0 since=
+  for _ in $(seq 150); do
+    case $([ ! -s "$rt/xmonad/_DESK" ] || on timeout 5 qs ipc -c island call island moving 2>/dev/null) in
+      0) since=${since:-$EPOCHREALTIME}; calm=$((calm + 1)) ;;
+      [1-9]*) since=${since:-$EPOCHREALTIME}; calm=0 ;;
+    esac
+    [ $calm -lt 5 ] || break
+    [ -z "$since" ] || [ $((${EPOCHREALTIME/[.,]/} - ${since/[.,]/})) -lt 1500000 ] || break
+    sleep 0.1
+  done
+  # A keyboard that stays connected, as a real one does. wtype connects a new one for every key, and a window
+  # that has only just got the focus misses that key.
+  rm -f "$dir/kin" && mkfifo "$dir/kin"
+  # The shell writes its own pid and then becomes vinput: setsid may fork, so $! could be another.
+  rm -f "$dir/kpid"
+  on setsid sh -c 'echo $$ >"$2"; exec 3<>"$1"; exec vinput <&3' x "$dir/kin" "$dir/kpid" </dev/null >"$dir/vinput.log" 2>&1 &
+  for _ in $(seq 30); do grep -q vinput "/proc/$(cat "$dir/kpid" 2>/dev/null)/cmdline" 2>/dev/null && break; sleep 0.1; done
+  # For alive.sh, which has to notice when another island has replaced this one.
+  cp "$rt/island/pid" "$dir/island-pid" 2>/dev/null || true
+}
+
+case ${1:-} in
+start) shift; start "$@" ;;
+say) # writes the file as xmonad does: the last few commands, each with its own time
+  shift; words=$rt/xmonad/_ISLAND now=$(date +%s%3N) last=
+  [ ! -s "$words" ] || last=$(sed -n '$s/.* @//p' "$words")
+  [ "$now" -gt "${last:-0}" ] || now=$((last + 1))
+  { [ ! -s "$words" ] || tail -n 7 "$words"; printf '%s @%s\n' "$*" "$now"; } >"$words.said"; mv "$words.said" "$words" ;;
+key) shift; on wtype "$@" ;;
+keyed) # The panel opens some time after its key, and gets the keyboard later still. On a busy machine that can
+  # take seconds, and a key sent in between is lost.
+  for _ in $(seq 300); do
+    who=$(on timeout 5 qs ipc -c island call activities keys 2>/dev/null) || who=
+    case $who in *'"active":true'*'"panel":"'"${2:-}"*) exit 0 ;; esac
+    sleep 0.05
+  done
+  echo "the panel ${2:-} does not have the keyboard: $who"; exit 1 ;;
+shot) on grim "$2" ;;
+run) shift; on "$@" ;;
+stop)
+  [ -f "$dir/kpid" ] && { kill "$(cat "$dir/kpid")" 2>/dev/null || true; rm -f "$dir/kpid"; }
+  if [ -f "$dir/pid" ]; then
+    pid=$(cat "$dir/pid"); kill -- -"$pid" 2>/dev/null || true
+    for _ in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.1; done
+    kill -9 -- -"$pid" 2>/dev/null || true; rm -f "$dir/pid"
+  fi
+  # What xmonad started is not in Minato's process group. A shell.sh left over would start its island again on the
+  # next desktop of the same name, beside that one's own. So every process of this desktop is ended.
+  for i in $(seq 60); do
+    left=$(grep -lzsxF "XDG_RUNTIME_DIR=$rt" /proc/[0-9]*/environ | cut -d/ -f3 | grep -vx -e $$ -e $PPID) || true
+    [ -n "$left" ] || break
+    if [ "$i" -lt 40 ]; then kill $left 2>/dev/null || true; else kill -9 $left 2>/dev/null || true; fi
+    sleep 0.05
+  done ;;
+*) sed -n '2,/^set/s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac

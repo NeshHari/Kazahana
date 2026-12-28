@@ -1,0 +1,381 @@
+# The whole tour, live (live/play.py): somebody shows their desktop, everything on it, in one take. Its beats are those of "Slow
+# Honey", 112 a minute, which the desktop's own player plays: 8 the beat comes in, 15 quiet, 16 all of it, 32 rests, 40 rises,
+# 43 quiet, 44 all of it again, 64 it thins out, 72 it is over; 57 to 60 come twice. What is great falls on a bar, and one comes every 15 to 20 s.
+# How long each wallpaper is seen, by night and by day, is what live/walls.py says of the lines "wall".
+0 run watari wallpaper "$HOME/Pictures/Wallpapers/Kazahana.png"
+1 run watari rates
+# the bubbles, Utakata and the weather once before, so that what they need is there
+3 key super+shift+w
+5 key esc
+6 key super+ctrl+n
+8 key super+ctrl+n
+9 key super+u
+11.5 key esc
+# oil under the cursor while something is typed
+12 key super+ctrl+shift+t
+12.5 run ~/film/nvim --headless +qa
+14 at 42% 58%
+14.5 run echo free >"$XDG_RUNTIME_DIR/film-label"
+# the desktop writes the song on an empty wall; not on the title. The player is on the bus once a window is there
+14.8 run pkill -USR2 -f 'live/[s]ong.py'
+16.5 end
+film
+bars 7 112
+0.05 sound song:15.0
+0.05 mark first
+
+# --- 7 to 10: the title, which is the desktop's own wallpaper. "Live demo" stands on it, is taken with the pointer and carried to its
+# corner, where it lands on the lift; and the bubbles come out over it. Garyu, and Nagisa by a click on its bubble
+7:2.6 move 50.5% 82.8% 0.4
+7:3.8 press left
+7:4 move 76% 68% 0.45
+7:4.9 move 87% 92% 0.45
+8:1.9 let left
+8:2.5 key super+shift+w
+# one's own pictures come first in the strand, so the title is before Garyu
+8:3.6 key right
+8:4.4 mark dragon
+9:1-0.1 key space
+9:1 wall garyu night
+9:2 mark garyu
+9:2 move 75% 33% 0.5
+9:3.3 press left
+9:3.45 let left
+10:1-0.1 key enter
+10:1 wall nagisa night
+10:2.6 mark nagisa
+
+# --- 10 to 14: an ordinary evening. The editor, the files, and a line is written
+10:3 move 40% 48% 0.5
+10:4 key super+ctrl+g
+11:1.6 key e
+11:2.8 run pkill -USR2 -f 'live/[s]ong.py'
+11:3 key super+ctrl+g
+11:3.8 key f
+12:3 mark two
+12:3.4 key down
+12:4 key down
+12:4.6 key super+m
+13:1.4 key shift+o
+13:2 type slow as hony | 0.068
+13:3.9 key back
+13:4.2 type ey | 0.08
+13:4.8 key esc
+13:4.95 mark written
+# to 16:1: the volume belongs to the song. Slow Honey is quiet in its bar 15 and all of it comes in on 16:1. In one drag it goes down
+# to two thirds in that bar (half as loud to the ear), a breath, and it is full again on 16:1, where the colour falls too. Its end lies
+# beyond the slider's, so it is exactly as loud as before. Nothing else in the film changes the volume.
+14:1.4 key super+i
+14:2.8 move 48.2% 40% 0.5
+14:3.8 mark loud
+14:4.3 press left
+15:1 move 42.3% 40% 0.8
+15:2.6 mark softly
+15:3.85 move 48.7% 40% 0.96
+16:1-0.32 key c
+16:1.3 mark full
+16:1.9 let left
+16:3 key esc
+
+# --- 16 to 18: a third window, one is resized, and three layouts
+# what was copied before, from the terminal in front
+16:3.3 key super+enter
+16:3.4 move 50.2% 58% 0.5
+16:4.6 press left
+16:4.7 move 60% 60% 0.5
+17:1.2 run printf 'https://github.com/xmonad/xmonad' | wl-copy --type text/plain
+17:1.8 let left
+17:1.9 mark resized
+17:2.2 key super+space
+17:2.4 run printf 'tea house by the lake, after eight' | wl-copy --type text/plain
+17:3 mark bsp
+17:3.2 key super+space
+17:3.6 run printf 'honey: [0.34, 0]' | wl-copy --type text/plain
+17:4 mark tabs
+17:4.2 key super+shift+space
+
+# --- 18 to 24: over the bare wallpaper. The launcher finds a program, the program reckons with real rates, and so on from there
+18:1 key super+2
+18:1.6 key super+p
+18:2.6 type utak
+18:3.6 mark program
+18:4 key enter
+19:1.4 mark utakata
+19:1.5 key ctrl+end
+19:2.2 type 38400 yen in eur =
+20:1 mark money
+20:2.2 key ctrl+shift+c
+20:3.4 key super+p
+20:4.4 key ctrl+v
+21:1 type  * 2
+21:1.9 mark sum
+21:2.4 key ctrl+a
+# the last letter is up before Super+Ctrl goes down: an "s" on top of them is Super+Ctrl+S, and its panel stays open
+21:2.8 type 42 km in miles | 0.045
+21:4.4 mark units
+22:1-0.2 key super+ctrl+t
+22:1 wall nagisa day
+22:2.4 key esc
+22:3.2 key super+p
+22:4.2 type 9 am in new york | 0.07
+23:3.2 mark word
+23:4.7 key super+shift+p
+24:1.6 type teacup
+24:3 mark emoji
+24:3.2 key enter
+24:3.9 key enter
+24:4.2 key ctrl+v
+25:1 mark pasted
+25:1.3 key super+ctrl+right
+25:2.2 mark half
+25:2.5 key super+ctrl+n
+# --- 25 to 33: the island by day, one thing after the other and each long enough to be read; and another theme by a click
+25:3 key super+/
+25:4 mark today
+26:2.4 key tab
+26:3.6 mark calendar
+27:2 key super+shift+u
+27:3.2 mark clock
+27:4 key tab
+28:1 key space
+28:1.8 mark focus
+28:2.2 key space
+28:3 key super+u
+28:3.9 mark weather
+28:4.4 key right
+29:1 key right
+29:1.6 key right
+29:2 mark weather2
+29:2.6 key super+shift+i
+29:4.4 mark system
+# the hand goes in when the mixer rests and its keys have faded from the corner: together they came late
+30:2.6 key super+shift+s
+31:1.1 move 45% 25.5% 0.5
+31:2 mark mixer
+31:3 key super+i
+31:4 move 64.8% 24.4% 0.6
+32:1.2 mark control
+32:2-0.1 press left
+32:2 wall yoake day
+32:2.1 let left
+32:3-0.32 key c
+32:2.9 mark yoake-day
+32:3.4 mark splash1
+
+# --- 33 to 36: the song rests. Its player; the hand winds it to the loud part, on the bar, and back
+33:1 key super+shift+m
+33:2.2 mark player
+33:2.4 move 48.5% 36% 0.6
+33:3.8 press left
+33:4 move 56.1% 36% 0.5
+34:1 let left
+34:2.4 mark seek
+35:1 mark seek2
+35:3 press left
+35:3.1 move 48.2% 36% 0.6
+36:1 let left
+bars 33 112 from 36
+33:2 mark back
+33:2.6 key super+i
+
+# --- 32 to 36: the pointer becomes a drop, the colour falls once more, then a feather, a glass, and the arrow again. A window is a
+# drop, is carried, and lands on the bar; a message comes when it lies
+33:3.6 key super+ctrl+shift+p
+33:4.4 mark drop
+34:1-0.32 key c
+34:1.4 mark splash2
+34:1.5 move 40% 74% 1.1
+34:1.8 key super+ctrl+shift+p
+34:2.5 key super+ctrl+shift+p
+34:3.2 key super+ctrl+shift+p
+34:3.75 key esc
+34:4.05 key super+1
+34:4 move 74% 24% 0.35
+34:4.75 hold super
+35:1-0.09 press left
+35:1+0.05 move 66% 40% 0.35
+35:2 mark lifted
+35:2 move 60% 74% 0.6
+35:3.3 move 66% 52% 0.35
+35:4.1 throw 24% 40% 0.22
+35:4.6 let left
+35:4.7 let super
+36:1 mark lands
+36:1.2 run notify-send -a "Tea House" "Your table by the lake" "Is half past eight all right?" -A yes="Yes, please" -A later="Later"
+36:2.6 move 55% 14% 0.5
+36:3.7 press left
+36:3.85 let left
+36:4.5 mark answered
+
+# --- 37 to 44: the plan for the trip is shared: a picture of the note and of nothing else, an arrow at what is still to be done, what it
+# costs is hidden; kept and found again. What was copied before; and one window alone
+37:1 key super+ctrl+n
+37:2 mark note
+37:2.6 key print
+# from inside the frame that is there already: from its edge the hand would pull that
+37:3.6 move 95.6% 45% 0.5
+37:4.7 press left
+38:1 move 51.6% 8.6% 0.6
+# the pointer rests before it lets go: the tools come then
+38:2.7 let left
+38:3.6 key a
+38:4 move 80% 16% 0.4
+39:1 press left
+39:1.2 move 66.4% 24.7% 0.45
+39:2.4 let left
+39:2.8 mark arrow
+39:3.6 key h
+39:3.8 move 86% 28.6% 0.4
+39:4.8 press left
+40:1 move 95.4% 35.6% 0.45
+40:2.2 let left
+40:2.4 mark hidden
+40:3.6 key ctrl+s
+40:4.8 mark saved
+41:1 move 58.5% 17.7% 0.45
+41:2.2 press left
+41:2.35 let left
+41:3.6 mark shelf
+41:4.4 key esc
+42:1 key super+n
+42:1.6 key super+ctrl+n
+42:2.2 key super+y
+42:3.4 mark copied
+42:4 type tea
+43:1 mark copied2
+43:1.8 key esc
+43:2.8 key super+ctrl+f
+43:4.2 mark deep
+44:1 key super+ctrl+f
+
+# --- 44 to 47: the bar runs to the left, on the bare wallpaper; then the bubbles over the light
+44:2.4 key super+2
+44:4 key super+shift+b
+45:2 mark left
+45:4.5 key super+shift+w
+46:1.3 key left
+46:2-0.1 key space
+46:2 wall susuki day
+46:2.8 mark susuki-day
+46:3.2 key left
+46:4 key left
+47:1-0.1 key enter
+47:1 wall garyu day
+47:2.6 mark garyu-day
+
+# --- 47 to 52: all workspaces from afar, the light, the power, a to-do; and the bar goes back
+47:3.2 key super+o
+48:1.4 mark overview
+48:1.6 move 24% 24% 0.6
+48:3 press left
+48:3.1 move 78% 22% 0.7
+48:4.6 let left
+49:1.4 mark moved
+49:2 key esc
+49:2.7 key brightup
+49:3.2 key brightup
+49:4.2 mark light
+50:1.2 key super+esc
+50:2.4 mark power
+50:3.6 key esc
+50:4.2 key super+shift+d
+51:1.2 key a
+51:1.8 type Water the garden tomorrow | 0.05
+51:4.6 key enter
+52:1.3 mark todo
+# once out of the line, once out of the panel
+52:1.8 key esc
+52:2.6 key esc
+52:3.4 key super+shift+b
+
+# --- 52 to 55: what the song looks like; night falls over it
+52:4.4 key super+ctrl+r
+53:1.2 key super+shift+f
+53:2.6 mark uneri
+# the island may forget which side its bar was on, if something else is stored soon after: say it again while the music fills the screen
+53:3 run sed -i 's/"side": *"left"/"side":"top"/' ~/.local/state/island.json
+54:1-0.2 key super+ctrl+t
+54:1 wall yoake night
+54:2.4 mark uneri-night
+54:3-0.32 key super+ctrl+a
+54:4.4 mark uneri2
+55:2 key super+ctrl+r
+
+# --- 55 to 59: the desktop records itself, while a file is looked for, a key, a setting
+55:4 key super+print
+56:1 mark record
+56:2 key enter
+# Enter once more: now, and not after "3, 2, 1", which holds the keyboard
+56:3.4 key enter
+56:4.6 key super+v
+57:1.6 type nagisa
+57:3.2 mark files
+57:3.8 key esc
+57:4.4 key super+shift+/
+58:1.6 type layout
+58:2.8 mark keys
+58:3.2 key esc
+58:3.8 key super+alt+,
+59:1.2 mark settings
+59:1.8 key esc
+59:2.4 key super+print
+59:3.6 mark recorded
+59:4 key super+n
+# --- 58 to 68: Garyu by night; niri, really gone to, along its strip and from afar; and Hyprland, its layouts, a window drawn over
+# the others, and the slide to the next workspace. The windows come along
+59:4.5 key super+shift+w
+60:1.4 key home
+60:2 key right
+60:3-0.1 key enter
+60:3 wall garyu night
+# one after the other: the wallpaper pours, then the workspace slides, then a window opens, then the next
+60:4.2 key super+1
+# four bars of the full part once more, for the lock at the end. The player goes to the nearest place in time with the bar
+61:1-0.05 run busctl --user call org.mpris.MediaPlayer2.music /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player SetPosition ox /t/0 122142857
+bars 57 112 from 61
+57:1.4 key super+enter
+57:2.8 key super+enter
+57:3.8 key super+ctrl+2
+# a crossing takes 2 to 3 s with these windows (watari timeline): shorten this when it is mended
+59:1.8 mark niri
+59:2.8 key super+h
+59:3.8 key super+shift+o
+60:1.8 mark niri-over
+60:2.2 seek desk.folders
+60:3.8 mark niri-over2
+60:4.6 key super+shift+o
+61:1.8 mark niri-in
+61:2.8 key super+ctrl+3
+62:4.4 mark hyprland
+62:4.6 key super+space
+63:1.4 move @desk.folders 0.4
+63:2.3 mark hyprland2
+63:2.3 press left
+63:2.45 let left
+63:3 key super+space
+63:4.2 mark hyprland3
+63:4.6 key super+shift+space
+64:1.4 move @desk.folders 0.3
+64:2.4 hold super
+64:2.6 press left
+64:2.8 move 45% 55% 0.8
+64:4 mark hyprland4
+64:4.6 let left
+64:4.8 let super
+65:1.8 key super+down
+65:2.8 mark hyprland5
+65:3.2 key super+ctrl+1
+66:4.8 key super+4
+
+# --- 67 to 73: the lock and its bird (a play of it, door-demo.qml: it locks nothing): a wrong password, and the right one, which opens on
+# 72:1. That is 0.5 s to start, 9.4 s until "right", 0.48 s until its answer. Garyu by night stays to the end; the name comes over it
+72:1-10.38 run DOOR_DEMO="lock type wrong type right" qs -p "$HOME/.config/quickshell/island/door-demo.qml"
+72:1-8.2 mark lock
+72:1-4.7 mark lock-wrong
+72:1 run pkill -USR2 -f live/song.py
+72:1.2 mark lock2
+72:1.4 run rm -f "$XDG_RUNTIME_DIR/film-label"
+72:1.4 move 99.9% 99.9% 0.8
+72:3.2 run notify-send -a Kazahana "Kazahana" "xmonad, niri and Hyprland, moving like water"
+73:1.6 mark name
+73:4 end

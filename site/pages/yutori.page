@@ -1,0 +1,106 @@
+title: Yutori
+seek: Yutori, memory and CPU for the desktop first
+sign: ゆとり
+said: yu · to · ri
+group: The parts
+order: 250
+says: The resource manager. It prepares panels before you open them while there is memory for it, gives that memory back when there is not, and puts the desktop first at the CPU.
+what: resource manager: prepares ahead what fits, gives it back when memory gets short, and puts the desktop first at the CPU
+word: Leeway, i.e., having time, money or space to spare.
+why: A desktop competes with your programs for the same machine. This one should not stutter during a compile, nor hold memory that the compile needs.
+gives: onogoro which panels to prepare, and when; shabon the go-ahead to prepare its bubbles in advance; minato the word to simplify blur and to release buffers
+try: Pick how much memory is free.
+find: login start startup boot first memory performance ram processor cpu cgroup scope systemd compile stutter lag battery slow machine resources cache preload latency
+---
+::: stage levels
+Enough | 38 | usual, above 15% | Every panel and widget is prepared; The bubbles are drawn in advance; Glass shows the windows behind it
+Short | 11 | tight, under 15% | Only what you open often is prepared; The bubbles are released, 100 MB or more; Glass shows only the blurred wallpaper
+None | 4 | none, under 7% | Nothing is prepared any more; The bubbles stay released; Everything still opens, a little slower the first time
+:::
+
+! The first opening of a panel is the slow one: its code is compiled, its letters are rasterised and its shaders are built. Yutori has that done before you ask, for as long as the machine can spare it.
+
+## Inputs
+
+`watari run` measures and writes one line of JSON, and only when something has changed. The island and [Minato](minato) read it.
+
+| | |
+| --- | --- |
+| **Room** | memory, as a share of what the machine has. *Usual* is more than 15% free, *tight* is less, *none* is under 7%. Programs that wait for memory lower it as well. On a large machine 1.5 GB and 0.6 GB free are enough. *Ample* is 5 GB free out of 12 or more |
+| **Work** | CPU, only for work done in advance. *Free*; *little* on battery or while other programs are busy; *none* under full load, on a low battery or with a fullscreen window |
+
+The desktop's own CPU time is subtracted first. Otherwise its own animations would look like load, and it would back off from itself.
+
+It downgrades immediately and upgrades one level after a minute of calm. If it has to go down again soon after, that wait doubles, up to 16 minutes.
+
+To see the current state:
+
+```sh
+watari yutori
+```
+
+## First at Login
+
+At login everything starts at once: the desktop, your autostart programs, the browser with yesterday's tabs. The desktop is what you wait for, so it goes first.
+
+| | |
+| --- | --- |
+| **The CPU** | The desktop starts in its own scope. Autostart programs are moved out of it when their window opens, or within ten seconds. [Below](#first-at-the-cpu) is what that does |
+| **When preparing begins** | Once the bar has landed, the wallpaper is painted and nothing has moved for 0.3 s. After 8 s in any case |
+| **What is taken back** | Nothing until the first panels are ready, at most 20 s. Low memory alone does not count yet, since every start looks like that. Only if there is none left, Yutori gives back at once |
+| **If the start is busy** | The panels you open often are still prepared, the others wait |
+
+If you open a panel before it is ready, it is made at that moment and everything else waits.
+
+## First at the CPU
+
+- **The desktop has a systemd scope of its own,** next to `app.slice`, with a CPU weight of 10000. The default is 100.
+- **Every program you open gets a scope in `app.slice`.** A compile with sixteen processes therefore counts as one program, not as sixteen.
+- **If both want the CPU,** the kernel gives the desktop up to 99%. It takes that only while something is drawn, and the compile gets the rest.
+- **If the desktop is idle,** your programs have all of it. No priority has to be raised or lowered again.
+
+This uses your user's systemd, so it needs no root and no setting. Without it, everything runs as usual, only without this priority. Memory cannot be reserved the same way: those limits belong to root.
+
+## Prepared in Advance
+
+It does one piece every 250 ms, and while the desktop starts one every 100 ms, only while no panel is open and nothing moves. Each widget is drawn once into a single, nearly invisible dot. That is enough to have its letters and shaders ready.
+
+If memory or CPU is scarce, only what you are likely to open is prepared. Yutori counts how often you open a panel and in which quarter of the day, and a week-old count is worth half. These are names and numbers in `~/.local/state/island.json`, and they stay on your computer. *Forget which panels, programs and emoji I use* in the launcher deletes them.
+
+## Given Back
+
+| | |
+| --- | --- |
+| **The bubbles** and the window they are drawn in | when memory is tight. 100 MB or more |
+| **Blur buffers** | ten seconds after the last glass was visible |
+| **Pictures of hidden windows** | when memory is tight. They are made again from the program's own buffer |
+| **Screen buffers** | when the monitor turns off, and after five seconds of a fullscreen program that is shown directly |
+
+Widgets stay. They take 70 MB together, but releasing them returned only 2 to 8, which is not worth waiting for them again.
+
+## If Frames Are Late
+
+The island and Minato each time their own frames. If too many are late, they leave out effects in two steps:
+
+1. Glass blurs only the wallpaper, not the windows behind it. Panels lose their moving highlight.
+2. No shadows, and the wallpaper stands still.
+
+They come back once frames are on time again. The motion itself always stays as it is, since computing it costs next to nothing.
+
+## Measured
+
+At 1920×1080 in a virtual machine without a graphics card, i.e., the CPU renders everything. Each time is the longest wait for a frame; the first two rows are the median of six runs.
+
+| | Before | With Yutori |
+| --- | --- | --- |
+| Today, first opening | 494 ms | 126 ms |
+| Notifications, first opening | 1096 ms | 338 ms |
+| A scripted morning, 2 cores and 4 GB | 746 to 826 ms | 174 to 280 ms |
+| The same, 4 cores and 8 GB | 516 to 529 ms | 173 ms |
+| Memory ten seconds after a shortage, 4 cores and 8 GB | about 680 MB | 549 MB |
+
+The price is memory: on the machine with 4 GB the island holds about 605 MB instead of 450 while there is room.
+
+## On This Site
+
+The wallpaper behind this page lowers its resolution while it moves if your GPU cannot keep up, and renders at full resolution once it stops.

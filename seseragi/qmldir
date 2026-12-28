@@ -1,0 +1,24 @@
+module seseragi
+singleton Water 1.0 Water.qml
+Spring 1.0 Spring.qml
+Body 1.0 Body.qml
+Wave 1.0 Wave.qml
+Tint 1.0 Tint.qml
+Hand 1.0 Hand.qml
+Drop 1.0 Drop.qml
+Extent 1.0 Extent.qml
+Pond 1.0 Pond.qml
+Pool 1.0 Pool.qml
+Pour 1.0 Pour.qml
+Poured 1.0 Poured.qml
+Dipped 1.0 Dipped.qml
+Ripple 1.0 Ripple.qml
+Blur 1.0 Blur.qml
+Arrow 1.0 Arrow.qml
+Ooze 1.0 Ooze.qml
+Bead 1.0 Bead.qml
+Roll 1.0 Roll.qml
+Foam 1.0 Foam.qml
+Soap 1.0 Soap.qml
+Spout 1.0 Spout.qml
+LivingScene 1.0 LivingScene.qml

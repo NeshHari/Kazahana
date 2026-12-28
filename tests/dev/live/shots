@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""Takes the pictures of docs/shots again, on the desktop as it runs. Everything in them is made up, so the film's stage has to be set:
+
+    tests/dev/film/live/stage on 2560x1440 1.3333     the machine starts again; then, on xmonad:
+    tests/dev/film/live/stage ready
+    tests/dev/live/shots [-o FOLDER] [NAME...]        all of them, or only these: dark-desktop light-clock
+    tests/dev/live/shots --list
+    tests/dev/film/live/stage off
+
+2560x1440 at 1.3333 has the layout of 1920x1080 at 1, which the site's crops are made for. Start it over ssh, not in a terminal
+of the desktop, which would be in the pictures. They land in ~/film/shots; shots-pack makes docs/shots of them.
+A splash is over in a moment: the pictures just before and after it are in FOLDER/more, to choose from.
+"""
+import json, os, re, shutil, socket, subprocess, sys, textwrap, time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]; FILM = REPO / "tests/dev/film"; sys.path.insert(0, str(FILM))
+from hand import KEYS
+
+HOME = Path.home(); RUN = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}")
+STATE, WORK, WALLS = HOME / ".local/state", HOME / "kazahana", HOME / "wallpapers"
+OWN, NOTES = HOME / "film/shots-home", HOME / ".local/share/utakata/notes"
+AGENDA = HOME / ".local/share/xw/agenda.ics"
+out = HOME / "film/shots"
+
+
+# --- The desktop
+def env():
+    """That of the island: right over ssh too, and after a change of desktop."""
+    pid = subprocess.run(["pgrep", "-n", "-u", str(os.getuid()), "-f", "^qs -c island"], capture_output=True, text=True).stdout.strip()  # shell.sh's island/pid is missing after a change of desktop
+    if not pid: raise OSError("no island runs")
+    e = dict(p.split("=", 1) for p in Path(f"/proc/{pid}/environ").read_bytes().decode().split("\0") if "=" in p)
+    e.pop("MALLOC_CONF", None)
+    return e
+def run(*words, wait=True):
+    if not wait: return subprocess.Popen(words, env=env(), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return subprocess.run(words, env=env(), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60).stdout.strip()
+def until(what, true, long=15.0):
+    end = time.monotonic() + long
+    while time.monotonic() < end:
+        try:
+            if got := true(): return got
+        except (OSError, ValueError, KeyError, IndexError): pass  # in the middle of a change
+        time.sleep(0.1)
+    raise TimeoutError(what)
+def ask(target, *words): return run("qs", "ipc", "-c", "island", "call", target, *map(str, words))
+def kind(): return env().get("WATARI_DESK") or "xmonad"
+def place(xmonad, other):
+    e = env(); return RUN / (xmonad if (e.get("WATARI_DESK") or "xmonad") == "xmonad" else other).format(e["WAYLAND_DISPLAY"].replace("/", "_"))
+def desk(): return json.loads(place("xmonad/_DESK", "watari/desk-{}").read_text())
+def tell(words):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(5); s.connect(str(place("xmonad-river-{}.sock", "watari/bridge-{}.sock"))); s.sendall(f"command {words}\n".encode()); s.recv(100)
+def windows(n): return desk()["ws"][n - 1]["wins"]
+def go(n):
+    tell(f"_NET_CURRENT_DESKTOP {n - 1}")
+    until(f"workspace {n}", lambda: (d := desk())["screens"][d["focus"]]["ws"] == n - 1)
+def front(n, i=0): tell(f"_NET_ACTIVE_WINDOW {windows(n)[i]['id']} 2")
+def say(words):
+    """As xmonad tells the island of a key: a line with its moment (tests/check/desk does it too)."""
+    f = RUN / "xmonad/_ISLAND"; new = f.with_suffix(".shots")
+    new.write_text("\n".join([*(f.read_text().splitlines()[-7:] if f.exists() else []), f"{words} @{time.time_ns() // 10**6}"]) + "\n"); new.replace(f)
+
+class Hand:
+    """A keyboard and a pointer in the kernel (film/live/devices.py)."""
+    def __init__(self):
+        self.p = subprocess.Popen(["sudo", "-n", sys.executable, str(FILM / "live/devices.py")], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        if self.p.stdout.readline() != "ready\n": sys.exit("no keyboard can be made: this needs sudo without a password")
+        time.sleep(1.2); self.n = 0
+    def do(self, line): self.p.stdin.write(line + "\n"); self.p.stdin.flush(); time.sleep(0.03)
+    def down(self, k): self.do(f"k {KEYS[k]} 1")
+    def up(self, k): self.do(f"k {KEYS[k]} 0")
+    def key(self, chord, rest=0.35):
+        for k in chord.split("+"): self.down(k)
+        for k in reversed(chord.split("+")): self.up(k)
+        time.sleep(rest)
+    def away(self): self.n += 1; self.do(f"m {32700 - self.n % 2 * 9} 18000")  # in the gap at the right edge; it moves, so that the machine does not fall asleep
+
+
+# --- Looking
+def small(): return subprocess.run(["grim", "-s", "0.25", "-t", "ppm", "-"], env=env(), capture_output=True, check=True).stdout
+def still(long=12.0):
+    """Waits until three pictures in a row are as good as the same. A graph or a song may go on: that is small."""
+    before, same, end = small(), 0, time.monotonic() + long
+    while same < 3:
+        if time.monotonic() > end: print("   it did not come to rest: look at this one"); return
+        time.sleep(0.25); now = small()
+        other = sum(now[i:i + 24] != before[i:i + 24] for i in range(0, len(now), 24)) * 24 / len(now)
+        before, same = now, same + 1 if other < 0.015 else 0
+def grim(name): (out / name).parent.mkdir(parents=True, exist_ok=True); subprocess.run(["grim", "-l", "3", str(out / f"{name}.png")], env=env(), check=True)
+def look(name, wait=True):
+    if wait: still()
+    grim(name)
+
+
+# --- What is made up
+def day(n=0): return int((time.time() + time.localtime().tm_gmtoff) // 86400) + n
+def remember(**more):
+    """What the island knows (island.json). It reads the file again whenever it changes."""
+    now = int(time.time() * 1000); f = STATE / "island.json"
+    timer = lambda i, name, total, left, hue: dict(id=i, name=name, total=total, left=left, end=now + left * 1000, hue=hue)
+    base = dict(
+        accent="theme", side="top", quiet=False, session=None, calm=False, living=True, alarms=[], watch=dict(start=0, elapsed=0),
+        timers=[timer(1, "Bread", 5400, 3790, "peach")], focus=dict(work=25, rest=5, task="t2"),
+        used={n: dict(n=9 - i, at=now) for i, n in enumerate(("com.mitchellh.ghostty", "nvim", "yazi", "org.gnome.Nautilus", "btop", "uneri"))},
+        tasks=[dict(id="t1", name="Send the photos", done=True, day=day()), dict(id="t2", name="Book the train to Kanazawa", done=False, day=day()),
+               dict(id="t3", name="Water the plants", done=False, day=day()), dict(id="t4", name="Ask about the lease", done=False, day=day(2)),
+               dict(id="t5", name="Print the reading list", done=False, day=day(4)), dict(id="t6", name="Learn to bake rye bread", done=False, some=True)])
+    if "timers" in more: more["timers"] = [timer(*t) for t in more["timers"]]
+    new = f.with_suffix(".shots"); new.write_text(json.dumps({**json.loads(f.read_text()), **base, **more})); new.chmod(0o600); new.replace(f); time.sleep(0.6)
+def dates():
+    at = lambda n, clock: time.strftime("%Y%m%d", time.gmtime(day(n) * 86400)) + "T" + clock + "00"; monday = -((day() + 3) % 7)
+    all_ = [(0, "2030", "2230", "Dinner by the river", "Tea house", ""), (2, "1000", "1030", "Film lab, two rolls", "", ""),
+            (3, "1000", "1200", "Botanical garden, with Mika", "", ""), (monday - 27, "0930", "1000", "Stand-up", "", "FREQ=WEEKLY;BYDAY=TU,TH,FR"),
+            (monday - 26, "1830", "2000", "Pottery class", "Old school", "FREQ=WEEKLY"), (0, "0930", "0945", "Call the framer", "", "")]
+    text = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//shots//EN"]
+    for i, (n, a, b, name, where, rule) in enumerate(all_):
+        text += ["BEGIN:VEVENT", f"UID:shots-{i}", f"SUMMARY:{name}", *([f"LOCATION:{where}"] if where else []), f"DTSTART:{at(n, a)}", f"DTEND:{at(n, b)}", *([f"RRULE:{rule}"] if rule else []), "END:VEVENT"]
+    AGENDA.write_text("\n".join([*text, "END:VCALENDAR", ""]))
+def files():
+    """Code to look at, two more notes, and the settings of what runs in the terminals: nothing in them names this machine or who uses it."""
+    shutil.copy(REPO / "minato/src/spring.rs", WORK)
+    # half a screen is narrower than our lines may be: its remarks are broken anew
+    narrow = lambda m: textwrap.fill(" ".join(l[3:] for l in m[0].splitlines()), 80, initial_indent="// ", subsequent_indent="// ") + "\n"
+    (WORK / "water.mjs").write_text(re.sub(r"(?m)(^// .+\n)+", narrow, (REPO / "seseragi/water.mjs").read_text()))
+    subprocess.run(["git", "-C", WORK, "add", "."], check=True)
+    subprocess.run(["git", "-C", WORK, "-c", "user.name=ren", "-c", "user.email=ren@example.org", "commit", "-qm", "A spring"], stdout=subprocess.DEVNULL)
+    (NOTES / "packing.md").write_text("# Packing\n\nRain jacket, the good torch, two rolls of film\n")
+    (NOTES / "words.md").write_text("# Words to look up\n\nkazahana, utakata, shabon\n")
+    own = OWN / "btop"; own.mkdir(parents=True, exist_ok=True)
+    for f in (HOME / ".config/btop").iterdir():
+        if f.name != "btop.conf" and not (own / f.name).exists(): (own / f.name).symlink_to(f.resolve())
+    # btop's lists of programs and of the network say who runs what here, and at which address
+    text = re.sub(r"(?m)^(shown_boxes|save_config_on_exit|theme_background|show_uptime|update_ms|clock_format) *=.*\n?", "", (HOME / ".config/btop/btop.conf").read_text())
+    (own / "btop.conf").write_text(text + '\nshown_boxes = "cpu"\nsave_config_on_exit = False\ntheme_background = False\nshow_uptime = False\nupdate_ms = 500\nclock_format = ""\n')
+    (OWN / "fetch.jsonc").write_text("".join(l for l in (REPO / "fastfetch/.config/fastfetch/config.jsonc").open() if '"type": "title"' not in l and "───" not in l))
+def notices():
+    if "notices" in there: return
+    there["notices"] = True
+    send = lambda *w: (run("notify-send", "-a", *w), time.sleep(0.5))
+    for w in (("Files", "Copy finished", "first-sun.png is in Pictures"), ("Messages", "Mika", "The train is at 9:12")): send(*w); time.sleep(0.8); say("dismiss"); time.sleep(0.8)
+    send("Terminal", "The build is done", "minato, in 2 minutes 15 seconds")
+    send("Files", "Copy finished", "river.png is in Kanazawa", "-i", str(HOME / "Pictures/Kanazawa/river.png"))
+    send("Messages", "Mika", "The garden opens at nine"); send("Messages", "Mika", "Still on for 20:30, by the river?")
+    # once the list was open, none of them stands in the way any more
+    ask("island", "open", "notifications"); time.sleep(1.5); ask("island", "close"); time.sleep(0.8)
+def copied():
+    if "copied" in there: return
+    there["copied"] = True
+    with open(HOME / "Pictures/Kanazawa/river-raw.png", "rb") as f: subprocess.run(["wl-copy", "--type", "image/png"], stdin=f, env=env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1.5)
+    for words in ("#cba6f7", "tea house by the river, 20:30"): subprocess.run(["wl-copy", "--type", "text/plain"], input=words, text=True, env=env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(0.8)
+def song(second=45):
+    """Slow Honey plays, from the bars where all of it is there."""
+    at = ("busctl", "--user", "call", "org.mpris.MediaPlayer2.music", "/org/mpris/MediaPlayer2", "org.mpris.MediaPlayer2.Player")
+    run(*at, "Pause"); run(*at, "SetPosition", "ox", "/t/0", str(second * 10**6)); run(*at, "Play")
+
+# What stands on a workspace, the large one first: each a line for fish, which the next terminal takes as if it had been typed (film/live/stage).
+def code(file, top, line):
+    """From this line on, with the cursor on that one. The last line is the window's title too."""
+    return f"function nvim; ~/film/nvim '+set scrolloff=0 tabstop=4' '+normal! {top}Gzt{line - top}j' $argv; end\nnvim {file}"
+def pictures(file): return f"/usr/bin/yazi ~/Pictures/Kanazawa/{file}"  # with ~, as the line is the window's title too
+BTOP = "function btop; env XDG_CONFIG_HOME=$HOME/film/shots-home btop; end\nbtop"
+FETCH = "function hello; clear; fastfetch -c ~/film/shots-home/fetch.jsonc; end\nhello"
+UNERI, FILES = "uneri", "files"
+ROOMS = {1: (code("xmonad.hs", 46, 50), BTOP, pictures("old-pagoda.png")), 2: (code("water.mjs", 8, 17), FETCH, pictures("river.png")),
+         3: (UNERI, pictures("moonlit-grass.png"), FETCH), 4: (FILES,)}
+DAY = (UNERI, code("spring.rs", 17, 24), pictures("first-sun.png"))
+there = {}
+def empty(n):
+    for w in windows(n): tell(f"_NET_CLOSE_WINDOW {w['id']}")
+    until(f"workspace {n} is empty", lambda: not windows(n)); there.pop(n, None)
+def room(n, what=None):
+    what = what or ROOMS[n]; go(n)
+    if there.get(n) == what: return
+    empty(n); nexts = RUN / "film-next"; nexts.mkdir(exist_ok=True)
+    for i, line in enumerate(what):
+        if line == UNERI: run(str(HOME / "scripts/uneri.sh"), wait=False)
+        elif line == FILES: run("nautilus", "--new-window", str(HOME / "Pictures/Kanazawa"), wait=False)
+        else: (nexts / "1").write_text(line + "\n"); run(str(HOME / "scripts/terminal.sh"), wait=False)
+        until(f"window {i + 1} of workspace {n}", lambda: len(windows(n)) == i + 1 and not list(nexts.iterdir())); time.sleep(1.2)
+    there[n] = what
+def rooms():
+    for n in ROOMS:
+        if n not in there: room(n)
+def wall(look, name):
+    path = f"{WALLS}/{look}/{name}.png"
+    if (STATE / "xw/theme").read_text().strip() != look: run("watari", "theme", look); time.sleep(1); until("the theme", lambda: ask("island", "covered") == "0")
+    up = lambda: ask("island", "wallpaper").endswith(f"/{look}/{name}.png")
+    if not up(): run("watari", "wallpaper", path); until("the wallpaper", up); time.sleep(1)
+def work(long):
+    """Something to do for the processor, in waves as real work is."""
+    waves = f"end=$(($(date +%s) + {long})); while :; do for n in 1 2 4 7 9 7 4 2 3 6 8 5; do [ $(date +%s) -lt $end ] || exit 0; for _ in $(seq $(((n * $(nproc) + 11) / 12))); do timeout 1.8 gzip </dev/urandom >/dev/null & done; wait; done; done"
+    return subprocess.Popen(["sh", "-c", waves])
+def opened(name):
+    ask("island", "open", name); until(f"the panel {name}", lambda: ask("island", "panel") == name); time.sleep(0.6)
+
+
+# --- The pictures
+def windowed(n, what=None, load=0, live=False):
+    def take(name):
+        room(n, what); front(n); w = work(load) if load else None; song()
+        if w: time.sleep(load - 4)
+        if live: time.sleep(4)  # Uneri's ring moves as long as it hears something
+        look(name, not live)
+        if w: w.wait()
+    return take
+def panel(name, before=None, at=5, knows=dict):
+    def take(shot):
+        rooms(); go(at)
+        remember(**knows())
+        if before: before()
+        opened(name); look(shot)
+    return take
+def keys(shot):
+    rooms(); go(5); opened("keys"); groups = list(dict.fromkeys(k["group"] for k in json.loads((REPO / "quickshell/.config/quickshell/island/keys.json").read_text())["keys"] if "xmonad" in k["on"]))
+    for _ in range(groups.index("Windows")): hand.key("down")
+    look(shot)
+def system(shot): w = work(34); time.sleep(26); panel("monitor")(shot); w.wait()
+def deep(n):
+    def take(shot):
+        room(n); front(n); run("watari", "focus", "reset"); hand.key("super+ctrl+f"); until("deep focus", lambda: desk()["layout"].startswith("Focus"))
+        try: look(shot)
+        finally: hand.key("super+ctrl+f"); until("no deep focus", lambda: not desk()["layout"].startswith("Focus"))
+    return take
+def bubbles(name):
+    def take(shot):
+        go(5); own = HOME / "Pictures/Wallpapers"; aside = OWN / "Wallpapers"
+        if own.exists(): shutil.move(own, aside)  # the film's title is one's own picture, and no wallpaper of ours
+        try:
+            time.sleep(1); ask("island", "open", "wallpapers"); state = lambda: json.loads(ask("shabon", "state")); until("the bubbles", lambda: state().get("open")); time.sleep(1.5)
+            for _ in range(8):
+                if Path(state()["path"]).stem == name and look_of(state()["path"]) == shot.rsplit("-", 1)[0]: break
+                hand.key("right", 0.9)
+            else: raise TimeoutError(f"no bubble {name}")
+            look(shot); hand.key("esc", 1.5)
+        finally:
+            if aside.exists(): shutil.move(aside, own)
+    return take
+def look_of(path): return Path(path).parent.name
+def splash(colour, after, over=""):
+    """Twenty times slower than it is. `after`: seconds since it was let go, at its own pace: it falls for 0.26 and runs out for 0.72 (plunge.mjs)."""
+    def take(shot):
+        go(5)
+        if over: rooms(); go(5); opened(over)
+        still(); ask("island", "speed", 0.05)
+        try:
+            say(f"accent {colour}"); until("the splash", lambda: json.loads(ask("splash", "state"))["plays"], 5); begun = time.monotonic()
+            for i in range(-2, 3):
+                time.sleep(max(0, begun + (after + i * 0.03) * 20 - time.monotonic())); grim(shot if i == 0 else f"more/{shot}{i:+}")
+        finally: ask("island", "speed", 1); time.sleep(1.5)
+    return take
+def lock(checks):
+    """The lock's play (DoorShow.qml): what the lock draws, but nothing is locked and there is no password."""
+    def take(shot):
+        notices(); play = str(HOME / ".config/quickshell/island/door-demo.qml"); door = lambda *w: run("qs", "ipc", "-p", play, "call", "door", *w)
+        p = subprocess.Popen(["qs", "-p", play], env=env() | {"DOOR_DEMO": "lock wake type"}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        try:
+            until("the lock", lambda: door("phase") == "lock"); time.sleep(8)
+            # A password is checked for half a second; ten times slower there is time for a picture.
+            if checks: door("speed", "0.1"); door("play", "wrong"); time.sleep(3)
+            grim(shot)
+        finally: door("quit"); p.wait(10)
+    return take
+def hyper(shot):
+    room(1); front(1); hand.down("caps")
+    try: until("Hyper (is keyd stopped? \"stage ready\" does it)", lambda: ask("island", "hyper") == "true", 5); look(shot)
+    finally: hand.up("caps"); time.sleep(0.5)
+def niri(shot):
+    """The same windows on niri. It is the last one: from here on every window has another number."""
+    for n in (2, 3, 4): empty(n)
+    room(1); front(1); run("watari", "to", "niri", wait=False)
+    try:
+        until("niri", lambda: kind() == "niri" and len(windows(1)) == 3 and ask("island", "covered") == "0", 60); time.sleep(3); hand.away(); song(); front(1); time.sleep(3); look(shot)
+    finally:
+        if kind() == "niri": run("watari", "to", "xmonad", wait=False); until("xmonad again", lambda: kind() == "xmonad" and ask("island", "covered") == "0", 60); time.sleep(3)
+def tide(): now = int(time.time() * 1000); return dict(session=dict(kind="focus", end=now + 560000, left=1500, total=1500, extra=False, since=now - 940000, hushed=False, was=False))
+def timers(): return dict(timers=[(1, "Bread", 5400, 3790, "peach"), (2, "Tea", 240, 170, "sky"), (3, "Film in the bath", 660, 260, "green")])
+
+SHOTS = {  # name: (wallpaper, what is done)
+    "dark-desktop": ("nagisa", windowed(1, load=70)), "dark-hyper": ("nagisa", hyper), "dark-focus": ("nagisa", deep(1)),
+    "dark-launcher": ("nagisa", panel("launcher", copied)), "dark-control": ("nagisa", panel("control")), "dark-keys": ("nagisa", keys),
+    "dark-notices": ("nagisa", panel("notifications", notices)), "dark-session": ("nagisa", panel("session", knows=tide)),
+    "dark-splash": ("nagisa", splash("pink", 0.36)), "dark-lock": ("nagisa", lock(False)),
+    "dark-today": ("garyu", panel("today", notices)), "dark-calendar": ("garyu", panel("calendar")), "dark-overview": ("garyu", panel("overview")),
+    "dark-rail": ("garyu", lambda shot: (rooms(), go(5), remember(side="left"), time.sleep(2), look(shot))), "dark-bubbles": ("garyu", bubbles("nagisa")),
+    "light-desktop": ("nagisa", windowed(2)), "light-layouts": ("nagisa", panel("layouts", at=2)), "light-focus": ("nagisa", deep(2)),
+    "light-launcher": ("nagisa", panel("launcher", copied)), "light-control": ("nagisa", panel("control")), "light-keys": ("nagisa", keys),
+    "light-music": ("nagisa", panel("music")), "light-tasks": ("nagisa", panel("tasks")), "light-clock": ("nagisa", panel("clock", knows=timers)),
+    "light-splash": ("nagisa", splash("peach", 0.41, "control")), "light-system": ("garyu", system), "light-weather": ("garyu", panel("weather")),
+    "ukiyo-desktop": ("susuki", windowed(3, live=True)), "ukiyo-control": ("susuki", panel("control")), "ukiyo-bubbles": ("susuki", bubbles("susuki")),
+    "ukiyo-light-desktop": ("yoake", windowed(3, DAY, live=True)), "ukiyo-light-lock": ("yoake", lock(True)),
+    "dark-niri": ("nagisa", niri),
+}
+
+def main():
+    global hand, out
+    words = sys.argv[1:]
+    if words[:1] in (["-h"], ["--help"]): print(__doc__); return 0
+    if words[:1] == ["--list"]: print("\n".join(SHOTS)); return 0
+    if words[:1] == ["-o"]: out = Path(words[1]).resolve(); words = words[2:]
+    if strange := [w for w in words if w not in SHOTS]: sys.exit(f"no such picture: {', '.join(strange)} (--list)")
+    if not (HOME / "film/kept.tar").exists(): sys.exit("the stage is not set, so your own things would be in the pictures: tests/dev/film/live/stage on 2560x1440 1.3333")
+    if missing := [p for p in ("grim", "nautilus", "btop", "yazi", "fastfetch", "notify-send", "wl-copy", "qs", "watari", "utakata") if not shutil.which(p, path=env().get("PATH"))]: sys.exit(f"missing: {', '.join(missing)}")
+    if kind() != "xmonad": sys.exit("begin on xmonad: watari to xmonad")
+    if any(windows(n) for n in range(1, 6)): sys.exit("there are windows on the first five workspaces, which would be in the pictures: close them")
+    size = tuple(desk()["screens"][0][k] for k in "wh")
+    if abs(size[0] - 1920) + abs(size[1] - 1080) > 2: print(f"note: the desktop is {size[0]}x{size[1]} and not 1920x1080 in its own measure: the site's crops will not fit")
+    keep = [f for f in (STATE / "island.json", STATE / "xw/focus", AGENDA) if f.exists()]; was = {f: f.read_bytes() for f in keep}
+    look_, paper = (STATE / "xw/theme").read_text().strip(), ask("island", "wallpaper"); failed = []; out.mkdir(parents=True, exist_ok=True)
+    hand = Hand(); files(); dates()
+    try:
+        for name, (paper_, take) in SHOTS.items():
+            if words and name not in words: continue
+            print(name, flush=True)
+            try: hand.away(); remember(); wall(name.rsplit("-", 1)[0], paper_); song(); take(name)
+            except Exception as e: failed.append(name); print(f"   FAILED: {e!r}", flush=True)
+            finally: ask("island", "close"); time.sleep(0.6)
+    finally:
+        for n in range(1, 6):
+            try: empty(n)
+            except Exception as e: print(f"workspace {n}: {e!r}")
+        for f, text in was.items(): new = f.with_suffix(".shots"); new.write_bytes(text); new.chmod(f.stat().st_mode); new.replace(f)
+        for f in (NOTES / "packing.md", NOTES / "words.md", WORK / "spring.rs"): f.unlink(missing_ok=True)
+        shutil.rmtree(OWN, ignore_errors=True); run("watari", "theme", look_); run("watari", "wallpaper", paper); hand.do("q")
+    print(f"FAILED: {' '.join(failed)}" if failed else f"ok: they are in {out}"); return bool(failed)
+
+if __name__ == "__main__": sys.exit(main())

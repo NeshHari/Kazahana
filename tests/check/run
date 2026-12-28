@@ -1,0 +1,396 @@
+#!/usr/bin/env bash
+# Everything that can be checked without a screen, in one go:
+#
+#   tests/check/run            all of it
+#   tests/check/run keys ...   only those parts
+#   JOBS=2 tests/check/run     two at a time, each on its own desktop (about 1 GB of memory each)
+#
+# The tools come from PATH, or from tests/check/.tools after
+#   nix-build tests/check/tools.nix -o tests/check/.tools
+# A part whose tools are missing says so and is skipped, not passed.
+# starship's "timed out" is ignored: it means a slow cold start, not a mistake
+# in its config.
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+[ -d "$here/.tools/bin" ] && PATH="$here/.tools/bin:$PATH"
+out=${CHECK_OUT:-$(mktemp -d)}
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-$out/xdg}
+mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
+failed=() skipped=()
+# Under a locale that is not UTF-8 Qt prints a warning to stdout, which would end
+# up in every answer from `qs ipc`.
+case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in *UTF-8*|*utf8*|*UTF8*) ;; *) export LC_ALL=C.UTF-8 ;; esac
+
+part() { printf '\n== %s\n' "$1"; }
+has() { command -v "$1" >/dev/null 2>&1; }
+skip() { echo "skipped: $1"; skipped+=("$2"); }
+check() { # name, command...
+  local name=$1; shift
+  if "$@"; then echo "ok: $name"; else echo "FAILED: $name"; failed+=("$name"); fi
+}
+
+keys() {
+  part "One key list for every desktop"
+  check "keys/keys.toml is sound and every config is written from it" python3 "$repo/keys/build" --check
+  check "an own.toml with something wrong in it is named in clear lines, and nothing is written" "$here/odd-keys"
+  if has niri; then
+    check "niri reads its config" sh -c "niri validate -c '$repo/niri/.config/niri/config.kdl' >'$out/niri.log' 2>&1 || { cat '$out/niri.log'; exit 1; }"
+  else skip "niri is not installed" niri; fi
+  local hypr; hypr=$(command -v Hyprland || true)
+  if [ -n "$hypr" ]; then
+    check "Hyprland reads its config" sh -c "'$hypr' --i-am-really-stupid --verify-config -c '$repo/hypr/.config/hypr/hyprland.lua' >'$out/hypr.log' 2>&1; grep -q 'config ok' '$out/hypr.log' || { tail -5 '$out/hypr.log'; exit 1; }"
+  else skip "Hyprland is not installed" hyprland; fi
+  if has nvim; then
+    check "on Hyprland the keyboard stays with its window when the curtain goes" sh -c "nvim -l '$here/hypr-curtain.lua' '$repo' >'$out/hypr-curtain.log' 2>&1 || { cat '$out/hypr-curtain.log'; exit 1; }"
+    check "on Hyprland the laptop's screen goes and comes with the lid" sh -c "nvim -l '$here/hypr-lid.lua' '$repo' >'$out/hypr-lid.log' 2>&1 || { cat '$out/hypr-lid.log'; exit 1; }"
+  else skip "nvim is not installed" hypr-curtain; fi
+  if has ghc && ghc-pkg list xmonad-contrib 2>/dev/null | grep -q xmonad-contrib; then
+    local x="$repo/xmonad/.config/xmonad"
+    check "xmonad's config compiles" sh -c "ghc --make '$x/xmonad.hs' -i'$x/lib' -outputdir '$out/ghc' -o '$out/xmonad' -O0 >'$out/ghc.log' 2>&1 || { grep -A12 error '$out/ghc.log'; exit 1; }"
+    check "xmonad reads every key, none twice" sh -c "ghc --make '$here/XmonadKeys.hs' -i'$x/lib' -outputdir '$out/ghc' -o '$out/xmonadkeys' -O0 >>'$out/ghc.log' 2>&1 && '$out/xmonadkeys'"
+  else skip "ghc with the patched xmonad is not installed" xmonad; fi
+}
+
+watari() {
+  part "Watari"
+  if has cargo; then rust_tests suikin "$here/.tools"; check "cargo test" bash -o pipefail -c "cd '$repo/watari' && LD_LIBRARY_PATH='$here/.tools/lib' cargo test -q --workspace 2>&1 | tail -20"
+  else skip "cargo is not installed" watari; fi
+}
+
+# The Rust tests of Utakata and Minato, built like the programs themselves: with the libraries from .tools if they
+# are there, and for Utakata also those from UTAKATA_TOOLS, as in tests/check/w-utakata.
+rust_tests() { # folder, tools...
+  local folder=$1 t libs= pkg=; shift
+  for t; do
+    [ -d "$t" ] || continue
+    libs+=$t/lib:
+    for p in lib share; do [ ! -d "$t/$p/pkgconfig" ] || pkg+=$t/$p/pkgconfig:; done
+  done
+  check "cargo test in $folder" env PKG_CONFIG_PATH="$pkg${PKG_CONFIG_PATH:-}" LIBRARY_PATH="$libs${LIBRARY_PATH:-}" LD_LIBRARY_PATH="$libs${LD_LIBRARY_PATH:-}" \
+    bash -o pipefail -c 'cd "$1" && cargo test --locked -q 2>&1 | tail -30' _ "$repo/$folder"
+}
+utakata() {
+  part "Utakata"
+  if has cargo; then rust_tests utakata "${UTAKATA_TOOLS:-$HOME/utakata-tools}" "$here/.tools"
+  else skip "cargo is not installed" utakata; fi
+}
+minato() {
+  part "Minato"
+  if has cargo; then rust_tests minato "$here/.tools"
+  else skip "cargo is not installed" minato; fi
+}
+
+# First, because it takes seconds and needs no desktop.
+contracts() {
+  part "The rules for the source files"
+  check "tests/check/contracts: lists, keys, colours, sizes, motion, comments, unused files" bash -c '"$0" >"$1" 2>&1 || { grep -v "^ok" "$1"; exit 1; }; grep "^note" "$1" || true' "$here/contracts" "$out/contracts.log"
+  if ! has qs || ! has cargo; then skip "quickshell or cargo is not installed: no QML file was loaded" contracts-qml; fi
+}
+
+# The layout of the Rust code, and clippy where the libraries are there to build it.
+style() {
+  part "The Rust code"
+  if has rustfmt; then check "laid out as rustfmt.toml says" "$here/style" layout; else skip "rustfmt is not installed" style; fi
+  if has cargo-clippy; then check "clippy has nothing to say about suikin and watari" "$here/style" clippy suikin watari
+  else skip "clippy is not installed" clippy; fi
+}
+
+motion() {
+  part "The motion engine"
+  if has qs; then
+    check "Quickshell finishes interrupted and reduced motion" bash -c '
+      QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 10 qs -p "$1" --no-color >"$2" 2>&1 &&
+        grep -q "ALL OK" "$2" || { tail -20 "$2"; exit 1; }
+    ' motion "$repo/seseragi/lifetimes.qml" "$out/lifetimes.log"
+  else skip "quickshell is not installed" motion-qt; fi
+  if has node; then check "seseragi/build: the motion is the same in the island, xmonad, niri and Hyprland" node "$repo/seseragi/build" --check
+    check "node --test seseragi/tests/*.test.mjs" sh -c "cd '$repo' && node --test seseragi/tests/*.test.mjs 2>&1 | grep -E '^# (pass|fail)'; node --test seseragi/tests/*.test.mjs >/dev/null 2>&1"
+  else skip "node is not installed" motion; fi
+}
+
+every_theme() { for f in "$repo"/themes/*.toml; do basename "$f" .toml; done; }
+
+themes() {
+  part "The themes"
+  check "themes/*.toml are readable enough, and every file is written from them" python3 "$repo/themes/build" --check
+  check "a theme with something wrong in it is named in one clear line, and nothing is written" "$here/odd-themes"
+  for t in $(every_theme); do
+    if has niri; then
+      local n=$out/niri-$t; rm -rf "$n"; mkdir -p "$n"; cp -rL "$repo/niri/.config/niri/." "$n/"
+      cp "$n/themes/$t.kdl" "$n/theme.kdl"
+      check "niri takes the $t theme" sh -c "niri validate -c '$n/config.kdl' >'$out/niri-$t.log' 2>&1"
+    fi
+    if has Hyprland; then
+      mkdir -p "$out/state-$t/xw" && echo "$t" >"$out/state-$t/xw/theme"
+      check "Hyprland takes the $t theme" sh -c "XDG_STATE_HOME='$out/state-$t' Hyprland --i-am-really-stupid --verify-config -c '$repo/hypr/.config/hypr/hyprland.lua' 2>&1 | tee '$out/hypr-$t.log' | grep -q 'config ok'"
+    fi
+  done
+  if has fish; then check "fish takes every theme" fish --no-config "$here/colours.fish" "$repo"
+  else skip "fish is not installed" fish; fi
+  if has ghostty; then
+    for t in $(every_theme); do
+      check "Ghostty takes the $t theme" sh -c "printf 'theme = %s\\n' '$repo/ghostty/.config/ghostty/themes/xw-$t' >'$out/ghostty-$t' && ghostty +validate-config --config-file='$out/ghostty-$t' >'$out/ghostty-$t.log' 2>&1"
+    done
+  else skip "ghostty is not installed" ghostty; fi
+  if has starship; then
+    for t in $(every_theme); do
+      check "starship takes the $t theme" sh -c "TERM=xterm-256color STARSHIP_CONFIG='$repo/starship/.config/starship/$t.toml' starship prompt >/dev/null 2>'$out/starship-$t.log' && ! grep -i 'error\\|warn' '$out/starship-$t.log' | grep -qvi 'timed out'"
+    done
+  else skip "starship is not installed" starship; fi
+}
+
+wallpapers() {
+  part "Wallpapers"
+  if has node; then check "every theme's terminal stays readable over its wallpapers" sh -c "node '$repo/wallpapers/contrast.mjs' --check >'$out/wallpapers.log' 2>&1"
+  else skip "node is not installed" wallpapers; fi
+}
+
+island() {
+  part "The island"
+  if has cargo && has qs && has grim && has magick && has vinput && has ghc; then
+    check "every panel opens, and Escape closes it" "$here/escape"
+  else skip "cargo (for Minato), quickshell, grim, imagemagick, vinput or ghc is not installed" island; fi
+}
+
+palette() {
+  part "The palette"
+  if has node; then check "node --test island/tests: matching, prefixes, sums, emoji, the second press" sh -c "cd '$repo/quickshell/.config/quickshell/island' && node --test tests/*.test.mjs >'$out/palette-node.log' 2>&1"
+  else skip "node is not installed" palette; fi
+  if has cargo && has qs && has vinput && has ghc && has grim && has wl-paste; then
+    check "sums, emoji, a second Return, and menu.sh, on the desktop" "$here/palette"
+  else skip "cargo (for Minato), quickshell, vinput, ghc, grim or wl-clipboard is not installed" palette-desk; fi
+}
+
+shell() {
+  part "One shell"
+  if has cargo && has qs && has vinput && has ghc && has wtype && has inotifywait; then
+    check "layouts in one step, the island and the lock come back, idle locks" "$here/shell"
+  else skip "cargo (for Minato), quickshell, vinput, ghc, wtype or inotify-tools is not installed" shell; fi
+}
+
+lock() {
+  part "The lock and the plain bar"
+  check "a lock that fails is started again, one that never locks says so" "$here/lock"
+  check "the scripts cope with odd names, two runs at once, and missing programs" "$here/scripts"
+  if has cargo && has jq; then check "the packages of Minato and Utakata include the licence notices of everything built into them" "$here/package"
+  else skip "cargo or jq is not installed" package; fi
+  check "an island that keeps ending brings up the plain bar until it stays up" "$here/fallback"
+}
+
+focus() {
+  part "Deep focus"
+  if has cargo && has qs && has vinput && has ghc && has wtype && has python3 && has magick && has grim; then
+    check "in and out of deep focus, its size, and back to the tiles" "$here/focus"
+  else skip "cargo (for Minato), quickshell, vinput, ghc, wtype, python3, magick or grim is not installed" focus; fi
+}
+
+clipboard() {
+  part "Clipboard history"
+  if has niri && has cliphist && has wl-copy && has wl-paste && has magick && has cargo && has qs && has ghc && has wtype && has grim && has vinput; then
+    check "sensitive offers, text and picture previews in both themes and nested niri" "$here/clipboard" niri
+  else skip "clipboard or headless desktop tools are missing" clipboard; fi
+}
+
+drag() {
+  part "Tile gestures"
+  if has cargo && has qs && has grim && has magick && has vinput && has ghc && has wtype && has python3; then
+    check "bubble, cancellation, tile exchange and keyboard direction" "$here/drag"
+    check "a drop keeps its size until it touches, then spreads into its window" "$here/landing"
+  else skip "gesture test tools are missing" drag; fi
+}
+
+room() {
+  part "Room for the plain bar"
+  if has cargo && has qs && has grim && has magick && has ghc && has wtype && has python3; then
+    check "every layout keeps clear of the plain bar, moving and settled" "$here/room"
+  else skip "desktop test tools are missing" room; fi
+}
+
+notices() {
+  part "Notification centre"
+  if has cargo && has qs && has grim && has ghc && has wtype && has busctl; then
+    check "grouped by app, dismissed by key, cleared only when asked twice" "$here/notices"
+  else skip "desktop test tools are missing" notices; fi
+}
+
+picks() {
+  part "Accent and wallpaper"
+  if has cargo && has qs && has ghc && has wtype; then
+    check "the chosen accent and wallpaper are the ones that take effect" "$here/picks"
+  else skip "desktop test tools are missing" picks; fi
+}
+
+programs() {
+  part "GTK programs"
+  if has cargo && has qs && has ghc && has grim && has magick && has zenity && has yad && has gsettings && has dconf; then
+    check "GTK 4 and 3 take every theme, an open one follows day and night" "$here/programs"
+  else skip "zenity, yad, gsettings, dconf or the desktop test tools are missing" programs; fi
+}
+
+accents() {
+  part "The accent in open programs"
+  if has cargo && has qs && has ghc && has grim && has magick && has ghostty && has btop && has lazygit && has yazi && has atuin && has tv && has fzf && has nvim && has zenity && has yad; then
+    check "prompt, fish, fzf, fastfetch, yazi, atuin and television follow in an open terminal" "$here/accents" prompt fish fzf fastfetch yazi atuin television
+    check "open btop, lazygit, Neovim, GTK 4 and GTK 3 windows follow" "$here/accents" btop lazygit nvim gtk4 gtk3
+  else skip "one of the programs or the desktop test tools is missing" accents; fi
+}
+
+curtain() {
+  part "Between desktops"
+  if has cargo && has qs && has grim && has magick && has ghc && has wtype; then
+    check "nothing is seen to close on the way to another desktop" "$here/curtain"
+  else skip "desktop test tools are missing" curtain; fi
+  if has cargo && has niri && has ghostty && has ghc; then
+    check "xmonad to niri and back, with every window" "$here/hop"
+  else skip "niri, Ghostty or the desktop test tools are missing" hop; fi
+}
+
+browse() {
+  part "File and window search"
+  if has fd && has cargo && has qs && has grim && has vinput && has ghc && has wtype && has python3 && has wl-copy && has wl-paste; then
+    check "find a file and switch windows in both themes" "$here/browse"
+  else skip "file or desktop test tools are missing" browse; fi
+}
+
+smaller() {
+  part "Smaller copies"
+  if has ffmpeg && has ffprobe && has magick && has fd && has cargo && has qs && has grim && has vinput && has ghc && has wtype; then
+    check "keep originals, save smaller images and videos" "$here/smaller"
+  else skip "media or desktop tools are missing" smaller; fi
+}
+
+flow() {
+  part "Liquid workspace and panel motion"
+  if has cargo && has qs && has grim && has ghc && has wtype && has vinput; then
+    check "workspace jumps and interrupted panels settle in both themes" "$here/flow"
+  else skip "desktop test tools are missing" flow; fi
+}
+
+smooth() {
+  part "Smooth, step by step"
+  if has cargo && has qs && has grim && has ghc && has wtype && has busctl && has python3; then
+    check "no movement jumps, even when reversed halfway" "$here/smooth"
+  else skip "desktop test tools are missing" smooth; fi
+}
+
+weather() {
+  part "Weather from Open-Meteo"
+  if has cargo && has qs && has grim && has vinput && has ghc && has wtype && has curl; then
+    check "choose a city, change units and cancel a search" "$here/weather"
+  else skip "weather or desktop tools are missing" weather; fi
+}
+
+widgets() {
+  part "Network and daily tools"
+  if has cargo && has qs && has grim && has vinput && has ghc && has wtype; then
+    check "local counters, stopwatch, checklist and timer" "$here/widgets"
+  else skip "desktop test tools are missing" widgets; fi
+}
+
+collect() {
+  part "File selections and batch copies"
+  if has cargo && has qs && has fd && has wl-copy && has grim && has ghc && has wtype && has magick; then
+    check "collect files, preview and convert copies" "$here/collect"
+  else skip "desktop or media tools are missing" collect; fi
+}
+
+living() {
+  part "Living wallpapers"
+  if has cargo && has qs && has ghc && has wtype && has python3; then
+    check "the still pictures match their scenes at rest, and terminals stay readable in motion" "$here/stills"
+    check "a scene does not jump as it takes over, and gets the wind of the chosen place" "$here/seams"
+    check "each living scene moves on events and draws 0 frames at rest" "$here/living" scenes
+  else skip "desktop test tools are missing" living; fi
+}
+living_still() {
+  part "Living wallpapers hold still"
+  if has cargo && has qs && has ghc && has wtype && has python3; then
+    check "a scene holds still when hidden and under Less motion" "$here/living" still
+    check "a key switches them off and on, and the choice is remembered" "$here/living" switch
+  else skip "desktop test tools are missing" living_still; fi
+}
+
+glimpse() {
+  part "Workspace previews"
+  if has cargo && has qs && has grim && has magick && has vinput && has ghc && has wtype && has python3; then
+    check "the preview of a workspace shows its windows as they are" "$here/glimpse"
+  else skip "desktop test tools are missing" glimpse; fi
+}
+
+shot() {
+  part "Screenshots"
+  if has cargo && has qs && has grim && has magick && has vinput && has ghc && has wtype && has python3 && has wl-paste; then
+    check "choose, draw, hide, copy and save, by keys and by pointer" "$here/shot"
+  else skip "desktop test tools are missing" shot; fi
+}
+
+follow() {
+  part "Qt programs"
+  if has cargo && has qs && has ghc && has grim && has magick && has vinput && has gsettings && has dconf && has qt6ct; then
+    check "an open Qt program follows the theme and the accent" "$here/follow"
+  else skip "qt6ct, gsettings, dconf or the desktop test tools are missing" follow; fi
+}
+
+away() {
+  part "Previous window, free workspace, minimised window"
+  if has cargo && has qs && has ghc && has grim && has magick && has vinput && has wtype && has niri; then
+    check "by their keys in xmonad, by the matching commands in niri" "$here/away"
+  else skip "niri or the desktop test tools are missing" away; fi
+}
+
+stream() {
+  part "From one widget to the next"
+  if has cargo && has qs && has grim && has ghc && has wtype && has python3; then
+    check "every widget is reached by Tab, by key and by name, reversed and in a hurry, and the middle is never blank" "$here/stream"
+  else skip "desktop test tools are missing" stream; fi
+}
+# Every tests/check/w-NAME is a part by that name: tests/check/run w-weather. Each widget
+# has one; the others test Watari, the lock, the login and more.
+own=()
+for f in "$here"/w-*; do
+  n=${f##*/}; case $n in *.*) continue ;; esac # a helper file of one of them
+  own+=("$n")
+  eval "$n() { part '$n'; if has cargo && has qs && has grim && has ghc && has wtype && has python3; then check \"\$(sed -n '2s/^# //p' '$f')\" '$f'; else skip 'desktop test tools are missing' $n; fi; }"
+done
+
+all=(contracts style keys themes wallpapers watari utakata minato motion island palette shell lock focus clipboard drag room notices picks programs accents curtain browse smaller flow smooth weather widgets collect living living_still glimpse shot follow away stream "${own[@]}")
+for p in "$@"; do [ "$(type -t "$p")" = function ] || { echo "there is no part called $p. There are: ${all[*]}"; exit 2; }; done
+[ $# -gt 0 ] && all=("$@")
+took=()
+if [ "${JOBS:-1}" -gt 1 ] && [ ${#all[@]} -gt 1 ]; then
+  # Each part runs this script again with its own desktop and folder. The output
+  # is printed part by part, in the order of the list. Parts that measure timing
+  # run last, one at a time, with the machine to themselves.
+  export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-2}
+  desk=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+  one() { local s=$SECONDS r=0; mkdir -p "$out/$1"; JOBS=1 RUN_PART=1 CHECK_OUT=$out/$1 DESK_DIR=$desk-$2 DESK_BUILT=$desk-$2-built "$here/run" "$1" >"$out/$1/said" 2>&1 || r=$?; echo "$r $((SECONDS - s))" >"$out/$1/end"; }
+  alone=" flow smooth living living_still stream curtain w-lock-out w-lock-calm " together=() last=()
+  for p in "${all[@]}"; do rm -f "$out/$p/end"; rmdir "$out/$p.taken" 2>/dev/null; case $alone in *" $p "*) last+=("$p") ;; *) together+=("$p") ;; esac; done
+  # Built here once, or two parts would build it at the same time.
+  has cargo && { (cd "$repo/watari" && cargo build -q --release); "$here/build-minato" >/dev/null; } || true
+  for w in $(seq "$JOBS"); do
+    (for p in "${together[@]}"; do mkdir "$out/$p.taken" 2>/dev/null || continue; one "$p" "$w"; done) &
+  done
+  wait
+  for p in "${last[@]}"; do one "$p" 1; done
+  for p in "${all[@]}"; do
+    rmdir "$out/$p.taken" 2>/dev/null
+    cat "$out/$p/said"
+    read -r r s <"$out/$p/end" || { r=1 s=0; echo "FAILED: $p did not finish"; }
+    [ "$r" = 0 ] || failed+=("$p")
+    [ ! -s "$out/$p/skipped" ] || skipped+=($(cat "$out/$p/skipped"))
+    took+=("$s $p")
+  done
+else
+  for p in "${all[@]}"; do s=$SECONDS; "$p"; took+=("$((SECONDS - s)) $p"); done
+fi
+
+# One part of a run with JOBS: the parent prints the summary.
+if [ -n "${RUN_PART:-}" ]; then echo "${skipped[*]:-}" >"$out/skipped"; exit $((${#failed[@]} > 0)); fi
+
+printf '\n'
+[ ${#took[@]} -lt 2 ] || echo "$SECONDS s; the longest: $(printf '%s\n' "${took[@]}" | sort -rn | head -6 | awk '{printf "%s%s %s s", (NR > 1 ? ", " : ""), $2, $1}')"
+[ ${#skipped[@]} -gt 0 ] && echo "skipped: ${skipped[*]}"
+if [ ${#failed[@]} -gt 0 ]; then echo "failed: ${failed[*]}"; exit 1; fi
+echo "all passed (results in $out)"

@@ -1,0 +1,26 @@
+#!/bin/sh
+# What hie.yaml names, so that a language server compiles the config as `build` does: with the same
+# compiler and packages, and with the modules in lib and recipes.
+#
+# Asked for the options (HIE_BIOS_OUTPUT is set then), it writes them there, one a line. Otherwise it
+# is the compiler. XMONAD_GHC names one to use instead of stack's, as in `build`.
+set -eu
+cd "$(dirname "$0")"
+here=$(pwd)
+
+if [ -z "${HIE_BIOS_OUTPUT:-}" ]; then
+	[ -z "${XMONAD_GHC:-}" ] || exec "$XMONAD_GHC" "$@"
+	exec stack ghc -- "$@"
+fi
+{
+	printf '%s\n' "-i$here" "-i$here/lib" "-i$here/recipes" -Wall
+	if [ -z "${XMONAD_GHC:-}" ]; then
+		# xmonad and contrib, which `build` has compiled, and the snapshot they need
+		printf '%s\n' -clear-package-db -global-package-db
+		stack path --snapshot-pkg-db --local-pkg-db | sed 's/^[a-z-]*: /-package-db=/'
+	fi
+	# Every module, not only xmonad.hs. For one that is not named the server starts over, and then
+	# reports instances as missing that are there.
+	find "$here/xmonad.hs" "$here/lib" "$here/recipes" -name '*.hs' 2>/dev/null || :
+} >"$HIE_BIOS_OUTPUT"
+[ -z "${HIE_BIOS_DEPS:-}" ] || printf '%s\n' hie.yaml for-editors stack.yaml >"$HIE_BIOS_DEPS"

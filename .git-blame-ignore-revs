@@ -1,0 +1,5 @@
+# Commits that only change how the code is laid out. To leave them out:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# GitHub does it by itself.
+5128c24a443e72ef8019f54419f46f86aeb33767 # all Rust, rustfmt
+1510e7278755ae454df9b7901427c134beaf3adf # all QML and JavaScript, long lines

@@ -1,0 +1,905 @@
+#!/usr/bin/env python3
+"""Every theme's colours, from themes/NAME.toml, into each program's own format.
+
+    themes/build          write them all
+    themes/build --check  only say whether they are up to date and readable
+
+Each theme is one file. This writes, for every theme:
+
+  quickshell/.config/quickshell/island/themes/NAME.json   the island, lock screen
+  ghostty/.config/ghostty/themes/xw-NAME                  Ghostty's palette
+  niri/.config/niri/themes/NAME.kdl                       niri's borders and tabs
+  starship/.config/starship/NAME.toml                     the prompt
+  gtk/.config/xw-gtk/NAME-4.css, NAME-3.css               GTK programs
+  btop/.config/btop/xw/NAME.theme                         btop
+  television/.config/television/xw/NAME.toml              television
+  bat/.config/bat/themes/xw-NAME.tmTheme                  bat and delta
+
+and, for all of them together:
+
+  hypr/.config/hypr/themes.lua                            Hyprland
+  xmonad/.config/xmonad/lib/Custom/MyCatppuccin.hs        xmonad
+  fish/.config/fish/conf.d/colours.fish                   fish and fzf
+  starship/.config/starship.toml                          its palettes, in place
+  quickshell/.../island/themes/index.json, faces.json     the lists of themes and of fonts
+  themes/THEMES.md                                        the contrast of each
+
+`watari theme NAME` then switches between them while everything runs. The accent
+chosen on top of a theme is not here: watari/src/accent.rs adds it. Programs in
+the terminal take it as colour 13, which Ghostty sets, and its companion as 14.
+This also measures the contrast of what has to stay readable, and stops if a theme
+has too little.
+"""
+import colorsys
+import json
+import math
+import os
+import re
+import sys
+import tomllib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+# The order in the control centre and for `watari theme next`. Each dark one is
+# followed by its light pair.
+ORDER = ["dark", "light", "ukiyo", "ukiyo-light", "rose-pine", "rose-pine-light", "gruvbox", "gruvbox-light"]
+# The accents one can ask for, in every theme. A theme that has fewer wears the nearest of its own.
+ACCENTS = ["pink", "mauve", "red", "maroon", "peach", "yellow", "green", "teal", "sky", "sapphire", "blue", "lavender"]
+NAMES = ["rosewater", "flamingo", "pink", "mauve", "red", "maroon", "peach", "yellow", "green", "teal", "sky",
+         "sapphire", "blue", "lavender", "text", "subtext1", "subtext0", "overlay2", "overlay1", "overlay0",
+         "surface2", "surface1", "surface0", "base", "mantle", "crust"]
+ROLES = ["ground", "terminal", "raised", "surface", "hover", "line", "text", "soft", "faint", "focus", "unfocus", "tab",
+         "tab_rest", "urgent", "error", "warning", "success"]
+HEADER = "Written by themes/build from themes/{}. Change that, not this."
+
+
+def fail(msg):
+    sys.exit(f"themes/build: {msg}")
+
+
+def hexok(h):
+    return isinstance(h, str) and re.fullmatch(r"#[0-9a-f]{6}", h) is not None
+
+
+def read(file):
+    """What a TOML file holds. If something is wrong with it, stop and say so in one line."""
+    where = file.relative_to(ROOT)
+    try:
+        return tomllib.loads(file.read_text(encoding="utf-8"))
+    except OSError as e:
+        fail(f"{where} cannot be read: {e.strerror}")
+    except UnicodeDecodeError as e:
+        fail(f"{where} is not UTF-8: look at byte {e.start}")
+    except tomllib.TOMLDecodeError as e:
+        fail(f"{where} is not valid TOML: {e}")
+
+
+def is_a(v, kind):
+    """isinstance(), except that true and nan are not numbers."""
+    return isinstance(v, kind) and (not isinstance(v, bool) or kind is bool) and (not isinstance(v, float) or math.isfinite(v))
+
+
+def plain(v):
+    """Whether these are words that can stand between quotes in every file they go into."""
+    return is_a(v, str) and v.strip() != "" and not re.search(r'["\\\x00-\x1f\x7f]', v)
+
+
+def table_of(t, key, where):
+    v = t.get(key, {})
+    if not is_a(v, dict):
+        fail(f"{where}: {key} has to be a table, [{key}]")
+    return v
+
+
+# The keys of a set of fonts, and the type of each.
+FONTS = {"label": str, "about": str, "text": str, "text_axes": dict, "text_weight": int, "display": str, "axes": dict, "weight": int,
+         "figures": str, "figure_axes": dict, "figure_weight": int, "clock": str, "clock_axes": dict, "clock_weight": int,
+         "features": dict, "mono": str, "spacing": (int, float), "text_spacing": (int, float), "text_more": int, "grow": (int, float), "figure_grow": (int, float)}
+
+
+def fonts(theme, own):
+    """The theme's own set, and the list of all it offers with that one first. The defaults are filled in."""
+    kept = read(ROOT / "themes/fonts/sets.toml")
+    faces = table_of(read(ROOT / "themes/fonts/faces.toml"), "text", "themes/fonts/faces.toml")
+    offers = own.pop("sets", [])
+    if not is_a(offers, list) or not all(is_a(n, str) for n in offers):
+        fail(f"{theme}.toml, fonts: sets is a list of names")
+
+    def whole(name, s, where):
+        if not is_a(s, dict) or not plain(name):
+            fail(f"{where}: a set of fonts is a table, with a name")
+        for k, v in s.items():
+            if k not in FONTS or not is_a(v, FONTS[k]) or FONTS[k] is str and not plain(v):
+                fail(f"{where}: {k} is not a setting for fonts, or has the wrong type")
+            if FONTS[k] is dict and not all(plain(a) and is_a(n, (int, float)) for a, n in v.items()):
+                fail(f"{where}: {k} has to be a table of names, each with a number")
+        s = {"name": name, "label": s.get("display", "Inter Display"), "text": "Inter", "display": "Inter Display", "weight": 500, **s}
+        s.setdefault("features", {"cv05": 1, "cv08": 1} if s["text"] == "Inter" else {})
+        # Figures are like headings unless a set names another font for them, and the clock is like figures.
+        for part, face, axes, weight, of in (("figures", "figures", "figure_axes", "figure_weight", ("display", "axes", "weight")),
+                                             ("clock", "clock", "clock_axes", "clock_weight", ("figures", "figure_axes", "figure_weight"))):
+            s.setdefault(face, s[of[0]])
+            same = s[face] == s[of[0]]
+            if axes not in s and same and of[1] in s:
+                s[axes] = s[of[1]]
+            s.setdefault(weight, s[of[2]])
+        return s
+
+    first = whole(own.pop("name", "own"), own, f"{theme}.toml, fonts")
+    all_ = [first]
+    for n in offers:
+        if n not in kept or n == first["name"]:
+            fail(f"{theme}.toml: there is no set of fonts {n} in themes/fonts/sets.toml")
+        s = whole(n, kept[n], f"themes/fonts/sets.toml, {n}")
+        for part in ("text", "display", "figures", "clock"):
+            if s[part] not in {*faces, "Inter", "Inter Display"}:
+                fail(f"themes/fonts/sets.toml: {n} asks for {s[part]}, which is not in faces.toml")
+        all_.append(s)
+    return first, all_
+
+
+def load(name):
+    where = f"{name}.toml"
+    t = read(ROOT / "themes" / where)
+    if t.get("name") != name:
+        fail(f'{where}: name has to be "{name}", as the file is called')
+    for k in ("title", *(k for k in ("label", "family", "wallpaper", "walls") if k in t)):
+        if not plain(t.get(k)):
+            fail(f"{where}: {k} is missing, or not words without a quote or a backslash")
+    if not is_a(t.get("light"), bool):
+        fail(f"{where}: light has to be true or false")
+    if not is_a(t.get("opacity"), (int, float)) or not 0 <= t["opacity"] <= 1:
+        fail(f"{where}: opacity has to be a number from 0 to 1")
+    c = table_of(t, "colours", where)
+    for n in NAMES:
+        if not hexok(c.get(n)):
+            fail(f"{where}: colours.{n} is missing or not #rrggbb in lower case")
+    for n in c:
+        if n not in NAMES:
+            fail(f"{where}: colours.{n} is none of the colours a theme has: {', '.join(NAMES)}")
+
+    def colour(n):
+        return is_a(n, str) and n in c
+    r = table_of(t, "roles", where)
+    for n in ROLES:
+        if not colour(r.get(n)) and not hexok(r.get(n)):
+            fail(f"{where}: roles.{n} is neither a colour's name nor #rrggbb")
+    accents = r.get("accents")
+    if not is_a(accents, list) or not accents:
+        fail(f"{where}: roles.accents has to be a list of colours' names")
+    for a in accents:
+        if a not in ACCENTS:
+            fail(f"{where}: accent {a} is none of {', '.join(ACCENTS)}")
+    if len(set(accents)) < len(accents):
+        fail(f"{where}: roles.accents has a colour twice")
+    if t.get("accent") not in accents:
+        fail(f"{where}: accent has to be one of roles.accents")
+    called = table_of(t, "names", where)
+    for a, n in called.items():
+        if a not in accents or not plain(n):
+            fail(f"{where}: names.{a} has to be what one of roles.accents is called")
+    t["names"] = [called.get(a, a.capitalize()) for a in accents]
+    t["wears"] = {a: worn(c, accents, a) for a in ACCENTS}
+    pairs = table_of(t, "companions", where)
+    if list(pairs) != accents:
+        fail(f"{where}: companions needs each accent once, in the order of roles.accents")
+    for a, b in pairs.items():
+        b, part = b if is_a(b, list) and len(b) == 2 else (b, 1)
+        if not colour(b) or b == a or not is_a(part, (int, float)) or not 0 < part <= 1:
+            fail(f"{where}: companions.{a} has to be another colour's name, or [name, share] with a share up to 1")
+        pairs[a] = mix(c[a], c[b], part)
+    t["role"] = {n: c.get(r[n], r[n]) for n in ROLES}
+    # Its name in the control centre, its light or dark counterpart, its own wallpaper and its fonts.
+    t.setdefault("label", t["title"])
+    if not is_a(t.get("pair"), str):
+        fail(f"{where}: pair names no theme")
+    t.setdefault("wallpaper", "nagisa.png")
+    t.setdefault("walls", name)
+    t["fonts"], t["sets"] = fonts(name, table_of(t, "fonts", where))
+    sh = table_of(t, "shadow", where)
+    if not (hexok(sh.get("colour")) and all(is_a(sh.get(k), int) for k in ("radius", "x", "y")) and sh["radius"] >= 0
+            and is_a(sh.get("opacity"), (int, float)) and 0 <= sh["opacity"] <= 1):
+        fail(f"{where}: shadow needs radius (not below 0), x, y as whole numbers, colour as #rrggbb and opacity from 0 to 1")
+    return t
+
+
+def worn(c, accents, name):
+    """The theme's own accent for one it may not have: of the same colour, or else the nearest in hue."""
+    def off(a):
+        d = abs(hue(c[a]) - hue(c[name]))
+        return (a != name, c[a] != c[name], min(d, 360 - d))
+    return min(accents, key=off)
+
+
+def shadow_rgba(sh):
+    """The shadow's colour with its opacity, as #rrggbbaa."""
+    return f"{sh['colour']}{round(sh['opacity'] * 255):02x}"
+
+
+# Contrast as WCAG 2 measures it.
+def lum(h):
+    def ch(v):
+        v /= 255
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (int(h[i:i + 2], 16) for i in (1, 3, 5))
+    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+
+
+def contrast(a, b):
+    x, y = sorted((lum(a), lum(b)), reverse=True)
+    return (x + 0.05) / (y + 0.05)
+
+
+def hue(h):
+    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    return colorsys.rgb_to_hls(r, g, b)[0] * 360
+
+
+# What has to stay readable, and how much. 7 and 4.5 are WCAG's AAA and AA for text; 3 is
+# what it asks of icons and the parts of a control. Errors, warnings and successes are
+# also written in their colours, so those count as text.
+NEEDS = [("text", "ground", 7), ("text", "terminal", 7), ("text", "surface", 7), ("soft", "ground", 4.5), ("soft", "surface", 4.5),
+         ("error", "ground", 4.5), ("warning", "ground", 4.5), ("success", "ground", 4.5), ("focus", "ground", 3),
+         ("faint", "ground", 2.5)]
+
+
+def measure(t):
+    rows, bad = [], []
+    for a, b, need in NEEDS:
+        got = contrast(t["role"][a], t["role"][b])
+        rows.append((a, b, need, got))
+        if got < need:
+            bad.append(f"{t['name']}: {a} on {b} is {got:.2f}:1, needs {need}")
+    fill = t["colours"][t["accent"]]
+    got = contrast(on(t, fill), fill)
+    rows.append(("text on it", "accent", 4.5, got))
+    if got < 4.5:
+        bad.append(f"{t['name']}: text on the accent is {got:.2f}:1, needs 4.5")
+    status = [hue(t["role"][n]) for n in ("error", "warning", "success")]
+    for i in range(3):
+        for j in range(i + 1, 3):
+            d = abs(status[i] - status[j])
+            if min(d, 360 - d) < 25:
+                bad.append(f"{t['name']}: error, warning and success are too close in hue")
+    return rows, bad
+
+
+def written(t, fill):
+    """The colour for text on an accent, the same as overAccent in the island's Theme.qml."""
+    ground = t["role"]["ground"]
+    return ground if contrast(ground, fill) >= 4.5 else max((ground, t["role"]["surface"], "#11111b"), key=lambda c: contrast(c, fill))
+
+
+def companion(t, accent):
+    """The companion of an accent, made darker or lighter until text that reads on the accent reads on it too."""
+    c = t["colours"]
+    ink, own = written(t, c[accent]), t["companions"][accent]
+    to, out, part = "#000000" if lum(ink) > 0.3 else "#ffffff", own, 0
+    while contrast(ink, out) < 4.5:
+        part += 0.02
+        out = mix(own, to, part)
+    return out
+
+
+def companion_mark(t, accent):
+    """The companion for text and lines: made to read on the terminal and on what is raised in it."""
+    out, part = companion(t, accent), 0
+    while min(contrast(out, t["role"][r]) for r in ("terminal", "surface", "hover")) < 4.5:
+        part += 0.02
+        out = mix(companion(t, accent), "#000000" if t["light"] else "#ffffff", part)
+    return out
+
+
+def island(t):
+    c = t["colours"]
+    return json.dumps({
+        "note": HEADER.format(t["name"] + ".toml"),
+        "name": t["name"], "title": t["title"], "light": t["light"], "opacity": t["opacity"],
+        "colours": c, "roles": t["role"], "accent": c[t["accent"]],
+        "accents": [c[a] for a in t["roles"]["accents"]],
+        "accentNames": t["roles"]["accents"], "accentLabels": t["names"], "wears": t["wears"],
+        "companions": [companion(t, a) for a in t["roles"]["accents"]],
+        "companionMarks": [companion_mark(t, a) for a in t["roles"]["accents"]],
+        "inTerminal": {n: c for n, c in in_terminal(t).items() if n in HUES}
+        | {"faint": numbers(t)},
+        "shadow": t["shadow"],
+        "label": t["label"], "pair": t["pair"], "wallpaper": t["wallpaper"], "walls": t["walls"], "fonts": t["fonts"],
+        "fontSets": t["sets"],
+    }, indent=1) + "\n"
+
+
+def index(themes):
+    """Every theme, in order, for the island's control centre and palette."""
+    of = {t["name"]: t for t in themes}
+    # A pair is called as its dark half says.
+    family = lambda t: (lambda d: d.get("family", d["label"]))(of[t["pair"]] if t["light"] else t)
+    return json.dumps({"note": HEADER.format("*.toml"),
+                       "themes": [{"name": t["name"], "title": t["title"], "label": t["label"], "family": family(t), "light": t["light"], "pair": t["pair"],
+                                   "wallpaper": t["wallpaper"], "walls": t["walls"], "ground": t["role"]["ground"],
+                                   "line": t["role"]["line"], "text": t["role"]["text"], "accent": t["colours"][t["accent"]],
+                                   "accents": [t["colours"][a] for a in t["roles"]["accents"]]}
+                                  for t in themes]}, indent=1) + "\n"
+
+
+def faces():
+    """Where to get each font, and the fonts for code, for `watari fonts` and the island."""
+    f = read(ROOT / "themes/fonts/faces.toml")
+    for where, need in (("text", ("licence", "from")), ("code", ("label", "family", "licence", "from"))):
+        for n, face in table_of(f, where, "themes/fonts/faces.toml").items():
+            if not is_a(face, dict) or not all(is_a(face.get(k), str) for k in need):
+                fail(f"themes/fonts/faces.toml: {n} needs {', '.join(need)}")
+    return json.dumps({"note": HEADER.format("fonts/faces.toml"), "faces": f["text"],
+                       "code": [{"name": n, **c} for n, c in f["code"].items()]}, indent=1, ensure_ascii=False) + "\n"
+
+
+# These four keep the colours they have in the terminal, also the few of Latte's that are pale there.
+KEPT = ("dark", "light", "ukiyo", "ukiyo-light")
+HUES = NAMES[:NAMES.index("text")]
+# The least contrast of a line number.
+NUMBERS = 3
+
+
+def times(rows, v):
+    return [sum(m * x for m, x in zip(row, v)) for row in rows]
+
+
+def roots(h):
+    """A colour as Oklab has it before its last step: one number added to all three changes its light alone."""
+    rgb = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    rgb = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in rgb]
+    return [v ** (1 / 3) for v in times(((0.4122214708, 0.5363325363, 0.0514459929), (0.2119034982, 0.6806995451, 0.1073969566),
+                                         (0.0883024619, 0.2817188376, 0.6299787005)), rgb)]
+
+
+LAB = ((0.2104542553, 0.7936177850, -0.0040720468), (1.9779984951, -2.4285922050, 0.4505937099), (0.0259040371, 0.7827717662, -0.8086757660))
+
+
+def lit(h, by, strength=1):
+    """The colour with that much more or less light, of the same hue, and as strong or stronger. Mixed with
+    black Dawn's rose is brown, and in HLS it is the red of an error."""
+    v = roots(h)
+    light = times(LAB[:1], v)[0]
+    rgb = times(((4.0767416621, -3.3077115913, 0.2309699292), (-1.2684380046, 2.6097574011, -0.3413193965),
+                 (-0.0041960863, -0.7034186147, 1.7076147010)), [max(0, light + by + (n - light) * strength) ** 3 for n in v])
+    rgb = [min(1, max(0, v)) for v in rgb]
+    return "#" + "".join(f"{round(255 * (12.92 * v if v <= 0.0031308 else 1.055 * v ** (1 / 2.4) - 0.055)):02x}" for v in rgb)
+
+
+def apart(a, b):
+    """How different two colours look, in Oklab: 0.02 can just be seen."""
+    return math.dist(times(LAB, roots(a)), times(LAB, roots(b)))
+
+
+def legible(t, colour, need=4.5, beside=None, kept=KEPT):
+    """A colour as text in the terminal: deeper by day and lighter by night until it can be read. Dawn's
+    gold, made for a mark or a fill, is only 2.2:1 on its paper. One that could be taken for `beside`, as its iris for a comment, is made stronger."""
+    if t["name"] in kept:
+        return colour
+    out, by, strength = colour, 0, 1
+    while (pale := contrast(out, t["role"]["terminal"]) < need) or beside and strength < 2 and apart(out, beside) < 0.06:
+        if pale:
+            by += -0.004 if t["light"] else 0.004
+        else:
+            strength += 0.04
+        out = lit(colour, by, strength)
+    return out
+
+
+def numbers(t):
+    """The line numbers in Neovim and bat, and what is off in btop: the theme's faintest grey that can still be read, also in the themes that keep their colours."""
+    return legible(t, t["role"]["faint"], NUMBERS, kept=())
+
+
+def in_terminal(t):
+    """The theme's colours, with the hues as they are written in the terminal, none of them like a comment."""
+    return t["colours"] | {n: legible(t, t["colours"][n], beside=aside(t)) for n in HUES}
+
+
+def ghostty(t):
+    c, r = in_terminal(t), t["role"]
+    if t["light"] and t["name"] not in KEPT:
+        # As the palettes' own authors have it: black is the pale one, so that white can be read on the paper.
+        black, grey, white, bright = c["surface0"], c["subtext0"], c["subtext1"], c["text"]
+    elif t["light"]:
+        black, grey, white, bright = c["subtext1"], c["subtext0"], c["surface2"], c["surface1"]
+    else:
+        black, grey, white, bright = c["surface1"], legible(t, c["surface2"], 3), c["subtext1"], c["subtext0"]
+    hues = [c["red"], c["green"], c["yellow"], c["blue"], c["pink"], c["teal"]]
+    pal = [black, *hues, white, grey, *hues, bright]
+    out = [f"# {HEADER.format(t['name'] + '.toml')}"]
+    pal[ACCENT], pal[COMPANION] = c[t["accent"]], companion_mark(t, t["accent"])
+    out += [f"palette = {i}={h}" for i, h in enumerate(pal)]
+    out += [f"palette = {ON_ACCENT}={on(t, pal[ACCENT])}"]
+    out += [f"background = {r['terminal'][1:]}", f"foreground = {r['text'][1:]}", f"cursor-color = {t['colours']['rosewater'][1:]}",
+            f"cursor-text = {r['terminal'][1:]}", f"selection-background = {mix(r['terminal'], t['colours'][t['accent']], SELECTED)[1:]}",
+            f"selection-foreground = {r['text'][1:]}", f"split-divider-color = {r['line'][1:]}"]
+    return "\n".join(out) + "\n"
+
+
+def niri(t):
+    r, sh = t["role"], t["shadow"]
+    return f"""// {HEADER.format(t['name'] + '.toml')}
+// watari theme copies this to theme.kdl, which config.kdl includes.
+layout {{
+    border {{
+        active-color "{r['focus']}"
+        inactive-color "{r['unfocus']}"
+        urgent-color "{r['urgent']}"
+    }}
+    insert-hint {{
+        color "{r['tab']}60"
+    }}
+    tab-indicator {{
+        active-color "{r['tab']}"
+        inactive-color "{r['tab_rest']}"
+    }}
+    shadow {{
+        on
+        softness {sh['radius']}
+        spread 0
+        offset x={sh['x']} y={sh['y']}
+        color "{shadow_rgba(sh)}"
+    }}
+}}
+overview {{
+    backdrop-color "{r['ground']}"
+}}
+"""
+
+
+def mix(a, b, share):
+    """a with a share of b, in sRGB as terminals mix."""
+    pa, pb = [int(a[i:i + 2], 16) for i in (1, 3, 5)], [int(b[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * share):02x}" for x, y in zip(pa, pb))
+
+
+def aside(t):
+    """For secondary text in the terminal, such as comments in code or fish's descriptions of
+    completions: the faintest of the theme's greys that is still readable."""
+    c = t["colours"]
+    return next((c[n] for n in ("overlay0", "overlay1", "overlay2", "subtext0", "subtext1") if contrast(c[n], t["role"]["terminal"]) >= 4.5), t["role"]["soft"])
+
+
+def bat(t):
+    """A TextMate theme for bat and delta, from the theme's own colours."""
+    c, r = in_terminal(t), t["role"]
+    scopes = [
+        ("Comment", "comment", aside(t), "italic"),
+        ("String", "string, markup.inline.raw", c["green"], ""),
+        ("Number", "constant.numeric, constant.character", c["peach"], ""),
+        ("Constant", "constant.language, support.constant, variable.other.constant", c["peach"], ""),
+        ("Keyword", "keyword, storage.modifier, keyword.control", c["mauve"], ""),
+        ("Operator", "keyword.operator, punctuation.separator, punctuation.accessor", c["sky"], ""),
+        ("Storage", "storage.type", c["mauve"], ""),
+        ("Function", "entity.name.function, support.function, meta.function-call variable.function", c["blue"], ""),
+        ("Type", "entity.name.type, entity.name.class, support.type, support.class, entity.other.inherited-class", c["yellow"], ""),
+        ("Parameter", "variable.parameter", c["maroon"], "italic"),
+        ("Variable", "variable, variable.other", r["text"], ""),
+        ("Tag", "entity.name.tag", c["blue"], ""),
+        ("Attribute", "entity.other.attribute-name, support.type.property-name", c["teal"], ""),
+        ("Escape", "constant.character.escape, string.regexp", c["pink"], ""),
+        ("Heading", "markup.heading, entity.name.section", c["red"], "bold"),
+        ("Bold", "markup.bold", c["red"], "bold"),
+        ("Italic", "markup.italic", c["maroon"], "italic"),
+        ("Link", "markup.underline.link, string.other.link", c["blue"], "underline"),
+        ("Quote", "markup.quote", c["pink"], ""),
+        ("List", "markup.list punctuation.definition.list", c["teal"], ""),
+        ("Inserted", "markup.inserted", r["success"], ""),
+        ("Deleted", "markup.deleted", r["error"], ""),
+        ("Changed", "markup.changed", r["warning"], ""),
+        ("Diff header", "meta.diff.header, meta.diff.range", c["blue"], ""),
+        ("Invalid", "invalid", r["error"], "underline"),
+    ]
+    def entry(name, scope, fg, style):
+        st = f"<key>fontStyle</key><string>{style}</string>" if style else ""
+        return (f"\t\t<dict><key>name</key><string>{name}</string><key>scope</key><string>{scope}</string>"
+                f"<key>settings</key><dict><key>foreground</key><string>{fg}</string>{st}</dict></dict>\n")
+    ground = r["terminal"]
+    base = (f"<key>background</key><string>{ground}</string><key>foreground</key><string>{r['text']}</string>"
+            f"<key>caret</key><string>{c['rosewater']}</string><key>lineHighlight</key><string>{r['hover']}</string>"
+            f"<key>selection</key><string>{r['line']}</string><key>gutterForeground</key><string>{numbers(t)}</string>"
+            f"<key>gutter</key><string>{ground}</string>")
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+            f"<!-- {HEADER.format(t['name'] + '.toml')} -->\n"
+            f"<plist version=\"1.0\">\n<dict>\n\t<key>name</key><string>xw-{t['name']}</string>\n\t<key>settings</key>\n\t<array>\n"
+            f"\t\t<dict><key>settings</key><dict>{base}</dict></dict>\n"
+            + "".join(entry(*s) for s in scopes) + "\t</array>\n</dict>\n</plist>\n")
+
+
+def btop(t):
+    """All in greys, except that the graphs of what is in use run from the accent to its
+    companion. Watari writes those again when another accent is chosen."""
+    c, r = in_terminal(t), t["role"]
+    lead, second = c[t["accent"]], companion_mark(t, t["accent"])
+    keys = {
+        "main_bg": r["terminal"], "main_fg": r["text"], "title": r["text"], "hi_fg": lead,
+        "selected_bg": r["hover"], "selected_fg": r["text"], "inactive_fg": numbers(t), "graph_text": r["soft"],
+        "meter_bg": r["hover"], "proc_misc": r["soft"], "cpu_box": r["line"], "mem_box": r["line"],
+        "net_box": r["line"], "proc_box": r["line"], "div_line": r["line"],
+        "temp_start": c["yellow"], "temp_mid": c["peach"], "temp_end": c["red"],
+        "cpu_start": lead, "cpu_mid": "", "cpu_end": second, "used_start": lead, "used_mid": "", "used_end": second,
+        "free_start": r["faint"], "free_mid": "", "free_end": r["soft"], "cached_start": r["faint"], "cached_mid": "", "cached_end": r["soft"],
+        "available_start": r["faint"], "available_mid": "", "available_end": r["soft"],
+        "download_start": lead, "download_mid": "", "download_end": lead, "upload_start": second, "upload_mid": "", "upload_end": second,
+        "process_start": lead, "process_mid": "", "process_end": second,
+    }
+    return f"# {HEADER.format(t['name'] + '.toml')}\n" + "".join(f'theme[{k}]="{v}"\n' for k, v in keys.items())
+
+
+def television(t):
+    """The accent and its companion are the terminal's colours, which change while it is open. Text
+    has the theme's own: none of the terminal's greys is readable in both dark and light themes.
+    Watari copies this to themes/xw.toml, with the text colour that suits the chosen accent."""
+    r = t["role"]
+    # Its frames are also the words in them, such as the key for another order of the list.
+    keys = {"border_fg": numbers(t), "text_fg": r["text"], "dimmed_text_fg": aside(t), "input_text_fg": r["text"],
+            "result_count_fg": aside(t), "result_name_fg": r["text"], "result_line_number_fg": aside(t), "result_value_fg": r["text"],
+            "selection_fg": r["text"], "selection_bg": r["hover"], "match_fg": "bright-cyan", "preview_title_fg": "bright-cyan",
+            "channel_mode_fg": on(t, in_terminal(t)[t["accent"]]), "channel_mode_bg": "bright-magenta",
+            "remote_control_mode_fg": on(t, r["success"]), "remote_control_mode_bg": r["success"],
+            "action_picker_mode_fg": on(t, r["warning"]), "action_picker_mode_bg": r["warning"]}
+    return f"# {HEADER.format(t['name'] + '.toml')}\n" + "".join(f'{k} = "{v}"\n' for k, v in keys.items())
+
+
+# The names libadwaita and adw-gtk3 use, and the role each one has here. Windows are the
+# ground, and what is read or raised in them the surface: the pairs that NEEDS measures.
+GTK = {"window": "ground", "headerbar": "ground", "sidebar": "ground", "secondary_sidebar": "ground",
+       "view": "surface", "card": "surface", "dialog": "surface", "popover": "surface"}
+
+
+def on(t, colour):
+    """For text on a filled colour: the ground or the text colour, whichever reads better, or a dark ink
+    on a colour in the middle, where neither can be read."""
+    best = max((t["role"]["ground"], t["role"]["text"]), key=lambda c: contrast(c, colour))
+    return best if contrast(best, colour) >= 4.5 else max((best, t["role"]["surface"], "#11111b"), key=lambda c: contrast(c, colour))
+
+
+def gtk_colours(t):
+    r = t["role"]
+    out = {}
+    for name, role in GTK.items():
+        out[f"{name}_bg_color"], out[f"{name}_fg_color"] = r[role], r["text"]
+        if role == "ground" and name != "window":
+            out[f"{name}_backdrop_color"] = r[role]
+    for name, colour in (("destructive", r["error"]), ("error", r["error"]),
+                         ("warning", r["warning"]), ("success", r["success"])):
+        out[f"{name}_bg_color"], out[f"{name}_fg_color"], out[f"{name}_color"] = colour, on(t, colour), colour
+    return out
+
+
+# Colour 13 of the terminal, bright magenta, is the accent. Nothing is lost: the other bright
+# colours are the same as their plain ones.
+ACCENT = 13
+# Colour 14, bright cyan, is its companion, never used without the accent.
+COMPANION = 14
+# How much of the accent is in Ghostty's selection.
+SELECTED = 0.28
+# The colour for text on the accent: a dark blue of the 256 that hardly anything uses.
+ON_ACCENT = 17
+
+
+def gtk_headings(t, axes=""):
+    """Titles in the theme's display font. All other text keeps the font it has."""
+    where = ".large-title, .title-1, .title-2, .title-3, .title-4, headerbar .title, windowtitle .title, preferencesgroup .heading"
+    return f'{where} {{\n  font-family: "{t["fonts"]["display"]}";\n  font-weight: {t["fonts"].get("weight", 500)};\n{axes}}}\n'
+
+
+def dim_opacity(t):
+    """Opacity for GTK's dimmed labels, lifted from libadwaita's 0.55 so they stay at 4.5:1."""
+    fg, papers = t["role"]["text"], (t["role"]["ground"], t["role"]["surface"])
+    for step in range(55, 101):
+        p = step / 100
+        if all(contrast(mix(bg, fg, p), bg) >= 4.5 for bg in papers):
+            return p
+    return 1.0
+
+
+def gtk4(t, pair):
+    """GTK 4: an open program follows dark and light by itself, so each file holds the theme
+    and its pair. For another pair it has to be opened again."""
+    dark, light = (pair, t) if t["light"] else (t, pair)
+    def root(u, space):
+        return "".join(f"{space}  --{k.replace('_', '-')}: {v};\n" for k, v in gtk_colours(u).items())
+    return (f"/* {HEADER.format(t['name'] + '.toml')} */\n:root {{\n{root(light, '')}}}\n"
+            f".dim-label, .dimmed {{\n  opacity: {dim_opacity(light):.2f};\n}}\n"
+            f"@media (prefers-color-scheme: dark) {{\n  :root {{\n{root(dark, '  ')}  }}\n"
+            f"  .dim-label, .dimmed {{\n    opacity: {dim_opacity(dark):.2f};\n  }}\n}}\n"
+            + gtk_headings(t, "  font-variation-settings: " + ", ".join(f'"{k}" {v}' for k, v in axes.items()) + ";\n" if (axes := t["fonts"].get("axes")) else ""))
+
+
+def gtk3(t):
+    """GTK 3, through adw-gtk3."""
+    return (f"/* {HEADER.format(t['name'] + '.toml')} */\n"
+            + "".join(f"@define-color {k} {v};\n" for k, v in gtk_colours(t).items())
+            + f".dim-label, .dimmed {{\n  opacity: {dim_opacity(t):.2f};\n}}\n"
+            + gtk_headings(t))
+
+
+def delta(t):
+    """The command git shows a diff with, in the theme's colours."""
+    r = t["role"]
+    g = r["terminal"]
+    # Its own numbers are a grey and a deep red and green, which only a light theme lets one read.
+    numbers = "" if t["light"] and t["name"] in KEPT else (
+        f" --line-numbers-zero-style='{legible(t, r['faint'], 3)}' --line-numbers-minus-style='{r['error']}' --line-numbers-plus-style='{r['success']}'")
+    return (f"delta --line-numbers --navigate --hyperlinks"
+            f" --minus-style='syntax {mix(g, r['error'], 0.16)}' --minus-emph-style='syntax {mix(g, r['error'], 0.32)}'"
+            f" --plus-style='syntax {mix(g, r['success'], 0.14)}' --plus-emph-style='syntax {mix(g, r['success'], 0.28)}'{numbers}"
+            f" --file-style='{ACCENT} bold' --file-decoration-style='{r['line']} ul'"
+            f" --hunk-header-style='file line-number syntax' --hunk-header-decoration-style='{r['hover']} box'")
+
+
+def starship_palette(t):
+    c, r = in_terminal(t), t["role"]
+    keys = {"ground": r["ground"], "surface": r["line"], "accent": ACCENT, "companion": COMPANION, "on_accent": ON_ACCENT, "text": r["text"], "soft": r["soft"], "lavender": c["lavender"],
+            "mauve": c["mauve"], "pink": c["pink"], "flamingo": c["flamingo"], "peach": c["peach"],
+            "yellow": r["warning"], "green": r["success"], "teal": c["teal"], "sky": c["sky"], "red": r["error"]}
+    return f"[palettes.{t['name']}]\n" + "".join(f"{k} = '{v}'\n" for k, v in keys.items())
+
+
+MARK = "# --- The palettes, written by themes/build from themes/*.toml ---\n"
+
+
+def starship(themes):
+    src = (ROOT / "starship/.config/starship.toml").read_text()
+    if MARK not in src:
+        fail("starship.toml has lost the line that marks where the palettes go")
+    head = src[:src.index(MARK)]
+    if not re.search(r"^palette = '\w+'$", head, re.M):
+        fail("starship.toml needs a palette = '...' line")
+    tail = MARK + "\n".join(starship_palette(t) for t in themes)
+    out = {"starship/.config/starship.toml": head + tail}
+    for t in themes:
+        out[f"starship/.config/starship/{t['name']}.toml"] = (
+            f"# {HEADER.format('*.toml and starship.toml')}\n"
+            + re.sub(r"^palette = '\w+'$", f"palette = '{t['name']}'", head, count=1, flags=re.M) + tail)
+    return out
+
+
+def fish(themes):
+    def body(t):
+        c, r = in_terminal(t), t["role"]
+        faint = legible(t, r["faint"], 3)
+        pairs = dict(normal=r["text"], command=c["blue"], param=c["flamingo"], keyword=c["mauve"], quote=c["green"],
+                     redirection=c["pink"], end=c["peach"], error=r["error"], gray=faint, comment=aside(t),
+                     operator=c["pink"], escape=c["flamingo"], autosuggestion=faint, cancel=r["error"],
+                     cwd=r["warning"], user=c["teal"], host=c["blue"], option=c["teal"])
+        line = " ".join(f"{k}={v[1:]}" for k, v in pairs.items())
+        fzf = (f"--height 40% --color=bg+:{c['surface0']},spinner:{COMPANION},hl:{COMPANION},fg:{r['text']},"
+               f"header:{r['soft']},info:{aside(t)},pointer:{ACCENT},marker:{COMPANION},fg+:{r['text']},"
+               f"prompt:{ACCENT},hl+:{ACCENT},border:{r['faint']},label:{r['text']}")
+        return (f"        set colours {line}\n"
+                f"        set hover {c['surface0'][1:]}; set soft {aside(t)[1:]}; set text {r['text'][1:]}\n"
+                f"        set fzf \"{fzf}\"\n"
+                f"        set bat xw-{t['name']}\n"
+                f"        set pager \"{delta(t)}\"\n")
+    cases = "".join(f"    case {t['name']}\n{body(t)}" for t in themes[1:])
+    return f"""# {HEADER.format('*.toml')}
+# An open fish changes with the rest when watari theme sets xw_theme.
+status is-interactive; or exit
+
+function xw_colours --on-variable xw_theme --description 'The colours of the theme in xw_theme'
+    switch "$xw_theme"
+{cases}    case '*'
+{body(themes[0])}    end
+    for pair in $colours
+        set -l p (string split = $pair)
+        set -g fish_color_$p[1] $p[2]
+    end
+    set -g fish_color_valid_path --underline
+    set -g fish_color_selection --background=$hover
+    set -g fish_color_search_match --background=$hover
+    set -g fish_pager_color_progress $soft
+    set -g fish_pager_color_prefix brmagenta
+    set -g fish_pager_color_completion $text
+    set -g fish_pager_color_description $soft
+    set -g fish_pager_color_selected_background --background=$hover
+    set -gx FZF_DEFAULT_OPTS $fzf
+    # Folders in ls, eza and fd are in the accent's companion, as in yazi, unless you have set LS_COLORS yourself.
+    set -q LS_COLORS; or set -gx LS_COLORS 'di=1;96'
+    # These are linked by "./setup.sh demo". Without them bat and delta would warn about a theme they do not know.
+    if test -e ~/.config/bat/themes/$bat.tmTheme
+        set -gx BAT_THEME $bat
+        set pager "$pager --syntax-theme=$bat"
+    end
+    # Without delta, git shows its diffs itself.
+    command -q delta; and set -gx GIT_PAGER $pager
+    # starship reads this before every prompt.
+    set -l prompt ~/.config/starship/$xw_theme.toml
+    if test -f $prompt
+        set -gx STARSHIP_CONFIG $prompt
+    else
+        set -e STARSHIP_CONFIG
+    end
+    # The prompt you are at was written in the last theme's colours: again, or it cannot be read by day.
+    test "$argv[1]" = VARIABLE; and commandline -f repaint
+end
+
+# lazygit's settings and the colours from Watari. It reads both again when its window gets the focus.
+set -l lazygit ~/.config/lazygit/config.yml ~/.config/lazygit/xw.yml
+if test -f $lazygit[1]; and test -f $lazygit[2]
+    set -gx LG_CONFIG_FILE (string join , $lazygit)
+end
+
+# The theme that watari theme wrote last, in case it changed while no fish was running.
+set -l state $HOME/.local/state
+set -q XDG_STATE_HOME; and set state $XDG_STATE_HOME
+if test -r $state/xw/theme
+    read -l chosen < $state/xw/theme
+    if test -n "$chosen"; and test "$chosen" != "$xw_theme"
+        set -U xw_theme $chosen
+    end
+end
+xw_colours
+"""
+
+
+def lua(themes):
+    def rgba(h):
+        return f"rgba({h[1:]}ff)"
+    rows = []
+    for t in themes:
+        r = t["role"]
+        rows.append(f"  [\"{t['name']}\"] = {{ focus = \"{rgba(r['focus'])}\", unfocus = \"{rgba(r['unfocus'])}\", "
+                    f"tab = \"{rgba(r['tab'])}\", tab_rest = \"{rgba(r['tab_rest'])}\", "
+                    f"ground = \"{rgba(r['ground'])}\", urgent = \"{rgba(r['urgent'])}\", text = \"{rgba(r['text'])}\", "
+                    f"shadow = {{ range = {t['shadow']['radius']}, offset = {{ {t['shadow']['x']}, {t['shadow']['y']} }}, "
+                    f"color = \"rgba({shadow_rgba(t['shadow'])[1:]})\" }} }},")
+    return f"-- {HEADER.format('*.toml')}\nreturn {{\n" + "\n".join(rows) + "\n}\n"
+
+
+def haskell(themes):
+    cap = lambda s: s[0].upper() + s[1:]
+    rolecap = lambda s: "".join(cap(p) for p in s.split("_"))
+    blocks = []
+    for t in themes:
+        sh = t["shadow"]
+        pairs = ([(n, t["colours"][n]) for n in NAMES] + [("role:" + n, t["role"][n]) for n in ROLES]
+                 + [("shadow:" + k, str(sh[k])) for k in ("radius", "x", "y", "colour", "opacity")])
+        inner = "\n    , ".join(f'("{k}", "{v}")' for k, v in pairs)
+        blocks.append(f'  , ("{t["name"]}",\n    [ {inner}\n    ])')
+    cats = "\n".join(f'cat{cap(n)} = colour "{n}"' for n in NAMES)
+    roles = "\n".join(f'xw{rolecap(n)} = colour "role:{n}"' for n in ROLES)
+    sig_cat = ", ".join(f"cat{cap(n)}" for n in NAMES)
+    sig_role = ", ".join(f"xw{rolecap(n)}" for n in ROLES)
+    return f"""{{-# OPTIONS_GHC -fno-cse -fno-full-laziness #-}}
+-- | The colours of the theme that watari theme chose last. xmonad reads it once,
+-- when it starts; watari theme restarts xmonad, which keeps every window.
+--
+-- {HEADER.format('*.toml')}
+module Custom.MyCatppuccin where
+
+import Control.Exception (IOException, try)
+import Data.Char (isSpace)
+import Data.Maybe (fromMaybe)
+import System.Environment (lookupEnv)
+import System.IO.Unsafe (unsafePerformIO)
+
+themeName :: String
+themeName = unsafePerformIO $ do
+  state <- lookupEnv "XDG_STATE_HOME"
+  home <- fromMaybe "" <$> lookupEnv "HOME"
+  let file = fromMaybe (home ++ "/.local/state") state ++ "/xw/theme"
+  got <- try (readFile file >>= \\s -> length s `seq` pure s) :: IO (Either IOException String)
+  pure $ either (const "dark") (filter (not . isSpace)) got
+{{-# NOINLINE themeName #-}}
+
+themes :: [(String, [(String, String)])]
+themes =
+  [ ("", [])
+{chr(10).join(blocks)}
+  ]
+
+colour :: String -> String
+colour n = fromMaybe "#ff00ff" (lookup n palette)
+  where
+    palette = fromMaybe [] (lookup themeName themes `orElse` lookup "dark" themes)
+    orElse (Just x) _ = Just x
+    orElse Nothing y = y
+
+{sig_cat} :: String
+{cats}
+
+-- The colour of each part: see [roles] in themes/dark.toml.
+{sig_role} :: String
+{roles}
+
+-- The windows' shadow: see [shadow] in themes/dark.toml. Radius, x, y, the
+-- colour as #rrggbb, and its opacity.
+xwShadow :: (Int, Int, Int, String, Double)
+xwShadow = (read (colour "shadow:radius"), read (colour "shadow:x"), read (colour "shadow:y"), colour "shadow:colour", read (colour "shadow:opacity"))
+"""
+
+
+def shown(t, what):
+    fill = t["colours"][t["accent"]]
+    return {"accent": fill, "text on it": on(t, fill)}.get(what) or t["role"][what]
+
+
+def table(themes, measured):
+    out = [f"# Themes\n\n{HEADER.format('*.toml')}\n",
+           "The WCAG 2 contrast of each theme, measured by `themes/build`, which stops if one is too low."]
+    for t in themes:
+        out.append(f"\n## {t['title']} (`{t['name']}`)\n\n| Colour | On | Needs | Has |\n|---|---|---|---|")
+        for a, b, need, got in measured[t["name"]]:
+            out.append(f"| {a} `{shown(t, a)}` | {b} `{shown(t, b)}` | {need}:1 | {got:.2f}:1 |")
+    return "\n".join(out) + "\n"
+
+
+def write(files):
+    """Write all of them beside their places first, then swap: on a full disk every file stays as it was."""
+    try:
+        for to, beside, text in files:
+            to.parent.mkdir(parents=True, exist_ok=True)
+            beside.write_text(text, encoding="utf-8")
+            if to.exists():
+                beside.chmod(to.stat().st_mode & 0o777)
+        for to, beside, _ in files:
+            os.replace(beside, to)
+    except OSError as e:
+        fail(f"{to.relative_to(ROOT)} could not be written: {e.strerror}. Look at the disk, then run it again")
+    finally:
+        for _, beside, _ in files:
+            beside.unlink(missing_ok=True)
+
+
+def main():
+    if sys.argv[1:] not in ([], ["--check"]):
+        sys.exit(__doc__.split("Each theme")[0].strip())
+    check = sys.argv[1:] == ["--check"]
+    unlisted = {p.stem for p in (ROOT / "themes").glob("*.toml")} ^ set(ORDER)
+    if unlisted:
+        fail(f"{', '.join(sorted(unlisted))}: a theme is themes/NAME.toml and its place in ORDER, here at the top")
+    themes = [load(n) for n in ORDER]
+    measured, bad = {}, []
+    for t in themes:
+        rows, b = measure(t)
+        measured[t["name"]] = rows
+        bad += b
+    if bad:
+        fail("not readable enough:\n  " + "\n  ".join(bad))
+    # By day an accent stands for the same one as by night, though the nearest hue may be another there.
+    by_name = {t["name"]: t for t in themes}
+    for t in themes:
+        night = by_name.get(t["pair"], t)
+        if t["light"] and night["roles"]["accents"] == t["roles"]["accents"]:
+            t["wears"] = night["wears"]
+    files = {}
+    for t in themes:
+        n = t["name"]
+        files[f"quickshell/.config/quickshell/island/themes/{n}.json"] = island(t)
+        files[f"ghostty/.config/ghostty/themes/xw-{n}"] = ghostty(t)
+        files[f"niri/.config/niri/themes/{n}.kdl"] = niri(t)
+        files[f"bat/.config/bat/themes/xw-{n}.tmTheme"] = bat(t)
+        files[f"gtk/.config/xw-gtk/{n}-4.css"] = gtk4(t, next((u for u in themes if u["name"] == t["pair"]), t))
+        files[f"gtk/.config/xw-gtk/{n}-3.css"] = gtk3(t)
+        files[f"btop/.config/btop/xw/{n}.theme"] = btop(t)
+        files[f"television/.config/television/xw/{n}.toml"] = television(t)
+    names = {t["name"] for t in themes}
+    for t in themes:
+        if t["pair"] not in names or t["light"] == next(u for u in themes if u["name"] == t["pair"])["light"]:
+            fail(f"{t['name']}.toml: pair must name a theme of the other kind, dark or light")
+    files["quickshell/.config/quickshell/island/themes/index.json"] = index(themes)
+    files["quickshell/.config/quickshell/island/themes/faces.json"] = faces()
+    files.update(starship(themes))
+    files["hypr/.config/hypr/themes.lua"] = lua(themes)
+    files["xmonad/.config/xmonad/lib/Custom/MyCatppuccin.hs"] = haskell(themes)
+    files["fish/.config/fish/conf.d/colours.fish"] = fish(themes)
+    files["themes/THEMES.md"] = table(themes, measured)
+    stale, new = [], []
+    for rel, text in files.items():
+        p = ROOT / rel
+        if p.exists() and p.read_text() == text:
+            continue
+        stale.append(rel)
+        if not check:
+            new.append((p, p.with_name(f".{p.name}.new"), text))
+    write(new)
+    if check and stale:
+        fail("out of date, run themes/build: " + ", ".join(stale))
+    print(f"themes: {len(themes)} themes, {len(files)} files" + (", all up to date" if check else f", {len(stale)} written"))
+
+
+if __name__ == "__main__":
+    main()

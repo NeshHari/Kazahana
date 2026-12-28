@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""Shows that the site grows by itself: a page, a key, a theme, a wallpaper, a command, a character,
+a widget, a layout, a picture, and for the Starter Kit a module, a recipe and a version are added to a copy of the repository, and each has to turn up in
+the built pages, their lists and the search.
+
+    site/grow              the test
+    site/grow --pages 288  builds with that many more pages, and says how long it took and how large they are
+
+The copy is made of links; only what is changed is real."""
+import gzip
+import json
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+TOP = Path(tempfile.mkdtemp(prefix="kazahana-grow-")).resolve()
+ISLAND = "quickshell/.config/quickshell/island"
+
+
+def real(path):
+    """A file or folder of the copy that may be changed: the folders above it become real ones, full of links."""
+    at = Path()
+    for part in Path(path).parent.parts:
+        at /= part
+        if (TOP / at).is_symlink():
+            (TOP / at).unlink()
+            (TOP / at).mkdir()
+            for f in (REPO / at).iterdir():
+                (TOP / at / f.name).symlink_to(f)
+    file = TOP / path
+    if file.is_symlink():
+        file.unlink()
+        (shutil.copytree if (REPO / path).is_dir() else shutil.copy)(REPO / path, file)
+    return file
+
+
+def change(path, old, new):
+    file = real(path)
+    text = file.read_text()
+    assert text.count(old) >= 1, f"{path} has no {old!r}"
+    file.write_text(text.replace(old, new, 1))
+
+
+def build():
+    return subprocess.run([sys.executable, str(TOP / "site/build"), "--out", str(TOP / "out")], capture_output=True, text=True)
+
+
+def page(name, group, order, body):
+    (TOP / f"site/pages/{name}.page").write_text(f"title: {name.capitalize()}\ngroup: {group}\norder: {order}\nsays: All about {name}.\nfind: ebb\n---\n{body}\n")
+
+
+def many(n):
+    base = [p for p in (REPO / "site/pages").glob("*.page") if p.stem not in ("404", "index", "keys") and "\ngroup: The parts\n" not in p.read_text()]
+    for i in range(n):
+        head, _, body = base[i % len(base)].read_text().partition("\n---\n")
+        head = re.sub(r"^title: (.*)$", rf"title: \1 {i}", re.sub(r"^order: .*$", f"order: {500 + i}", re.sub(r"^(short|what|first): .*\n?", "", head, flags=re.M), flags=re.M), flags=re.M)
+        (TOP / f"site/pages/more-{i}.page").write_text(f"{head.strip()}\n---\n{body}")
+    began = time.perf_counter()
+    got = build()
+    took = time.perf_counter() - began
+    if got.returncode:
+        sys.exit(got.stderr)
+    print(got.stdout, end="")
+    small = lambda f: len(gzip.compress((TOP / "out" / f).read_bytes(), 9))
+    print(f"built in {took:.1f} s; " + ", ".join(f"{f} {(TOP / 'out' / f).stat().st_size / 1000:.0f} KB, {small(f) / 1000:.0f} KB packed" for f in ("index.html", "minato.html", "site.js", "find.js")))
+
+
+def test():
+    wrong = []
+
+    def should(what, ok):
+        print(("ok    " if ok else "WRONG ") + what)
+        ok or wrong.append(what)
+
+    page("neap", "The parts", 295, "::: stage all\n:::\n\nWater that goes out.")
+    change("site/pages/neap.page", "find: ebb", "sign: 風\nsaid: ne · ap\nwhat: tide engine: the sea goes out\nword: Falling water.\nwhy: It falls.\ntry: Wait six hours.\ngives: onogoro shells")
+    change("site/parts.py", "PLACES = {", 'PLACES = {\n    "neap": ((250, 640, 1), (330, 600), (60, 800, 0.8), (20, 770)),')
+    change("site/parts.py", "DRAWN = {", """DRAWN = {\n    "neap": '<circle class="body" r="30"/>',""")
+    page("tide", "Every day", 399, "::widgets\n\n::layouts\n\n::themes\n\n::wallpapers\n\n::feels\n\n::watari Looks\n\n::shot tide | The sea | The sea.")
+    real("keys/build")   # it looks for keys.toml beside itself, wherever the link leads
+    change("keys/keys.toml", "[[key]]", '[[key]]\nkeys = "M-M1-y"\ngroup = "Programs"\ndoes = "Tide tables"\nisland = "tides"\n\n[[key]]')
+    change("watari/src/main.rs", '        mod wallpaper: "wallpaper"', '        "tides", "", "when the water is high" => tides::run;\n        mod wallpaper: "wallpaper"')
+    change("seseragi/water.mjs", "export const FEELS = {", "export const FEELS = {\n\ttide: [0.7, 0.02],       // the sea")
+    change(f"{ISLAND}/Stream.qml", "var ours: [", 'var ours: [\n\t\t{ name: "tides", file: "Tides", title: "Tides", symbol: "waves", about: "High and low water" },')
+    change("xmonad/.config/xmonad/lib/Custom/MyLayouts.hs", "choice = tiles Tall", "choice = tiles Dishes ||| tiles Tall")
+    change("xmonad/.config/xmonad/lib/Custom/MyLayouts.hs", "--   Tall ", "--   Dishes  one on the other\n--   Tall ")
+    change("parts.toml", 'name = "widget-convert"', 'name = "widget-tides"\ntitle = "Tides"\nabout = "High and low water"\nkind = "widget"\n\n[[part]]\nname = "widget-convert"')
+    change("suikin/src/score.rs", '("done", 1.0),', '("done", 1.0),\n    ("ebb", 0.5),')
+    shutil.copy(REPO / "docs/shots/dark-lock.webp", real("docs/shots/dark-lock.webp").with_name("dark-tide.webp"))
+    # A theme: themes/build writes its entry in index.json.
+    theme = real("themes/dark.toml").read_text()
+    for k, v in {"name": "tide", "title": "Low Water", "label": "Tide", "wallpaper": "ebb.png"}.items():
+        theme = re.sub(rf'^{k} = ".*"$', f'{k} = "{v}"', theme, flags=re.M) if re.search(rf"^{k} = ", theme, re.M) else f'{k} = "{v}"\n' + theme
+    (TOP / "themes/tide.toml").write_text(theme)
+    # And one that shares the wallpapers of another.
+    (TOP / "themes/slack.toml").write_text(re.sub(r'^name = "tide"$', 'name = "slack"\nwalls = "dark"', theme, flags=re.M))
+    index = real(f"{ISLAND}/themes/index.json")
+    all_ = json.loads(index.read_text())
+    all_["themes"].append({"name": "tide", "label": "Tide", "light": False, "pair": "tide", "wallpaper": "ebb.png", "walls": "tide"})
+    all_["themes"].append({"name": "slack", "label": "Slack", "light": False, "pair": "slack", "wallpaper": "garyu.png", "walls": "dark"})
+    index.write_text(json.dumps(all_))
+    walls = real("wallpapers/wallpapers/dark").parent / "tide"
+    walls.mkdir()
+    (walls / "ebb.png").touch()
+    (walls / "flood.png").touch()
+    shutil.copy(REPO / "seseragi/shaders/yoake.frag", real("seseragi/shaders/yoake.frag").with_name("ebb.frag"))
+
+    # The Starter Kit: another version, a module of contrib, a recipe that uses it, and a module of the config.
+    text = real("versions.toml").read_text()
+    text, n = re.subn(r'(name = "xmonad-extras"\nversion = )"[^"]+"', r'\1"7.6.5"', text)
+    assert n == 1, "versions.toml has no xmonad-extras"
+    (TOP / "versions.toml").write_text(text)
+    file = real("xmonad/modules.toml")
+    file.write_text(file.read_text() + '\n[[module]]\nname = "XMonad.Layout.TideTable"\npackage = "contrib"\nstate = "differs"\nabout = "Windows that come and go with the sea"\nnote = "Wayland has no moon"\n')
+    kit = "xmonad/.config/xmonad"
+    real(f"{kit}/recipes").joinpath("LowWater.hs").write_text("""-- | Low water: windows go out with the sea.
+--
+-- In xmonad.hs, with the other imports and in the list `parts`:
+--
+-- > import LowWater (lowPart)
+-- > lowPart,
+--
+-- Keys: M-M1-z calls them back
+module LowWater (lowPart) where
+
+import XMonad.Layout.TideTable
+""")
+    real(f"{kit}/lib/Custom/MyLayouts.hs").with_name("MyTide.hs").write_text("-- | The sea, as a part.\nmodule Custom.MyTide where\n")
+
+    (TOP / "VERSION").write_text("7.8.9\n")
+    # What is not out yet has no date. Right after a release there is no such file, so the copy gets one.
+    if all("\ndate: " in f.read_text().partition("\n---\n")[0] for f in (TOP / "site/releases").glob("*.page")):
+        (TOP / "site/releases/next.page").write_text("title: Next\n---\nThe water rises.\n")
+    (TOP / "site/releases/tide.page").write_text("title: Tide 2\ndate: 2031-05-04\n---\nThe sea came in.\n")
+
+    said = build()
+    should("a wallpaper without small copies: the build says what to do", said.returncode == 1 and "tide/ebb" in said.stderr and "run site/prepare walls" in said.stderr and "Traceback" not in said.stderr)
+    for scene in ("ebb", "flood"):
+        for w in (512, 1280, 2560):
+            shutil.copy(REPO / f"site/assets/walls/dark-garyu-{w}.webp", TOP / f"site/assets/walls/tide-{scene}-{w}.webp")
+    said = build()
+    if said.returncode:
+        sys.exit(said.stdout + said.stderr)
+    read = lambda f: (TOP / "out" / f).read_text()
+    tide, home, keys, css, js, find, bubbles = (read(f) for f in ("tide.html", "index.html", "keys.html", "site.css", "site.js", "find.js", "bubbles.js"))
+    plain = re.sub(r"<[^>]+>", " ", tide)
+    should("a page: in every list of pages, in the script and in the search", home.count('href="tide.html"') == 2 and '"u":"tide.html"' in js and '"u":"tide.html"' in find)
+    should("a page: before and after its neighbours", 'href="tide.html" rel="next"' in read("commands.html"))
+    should("a part: drawn, in every row, joined to the others, and counted", 'class="p p-neap"' in home and "from-neap to-onogoro" in home and re.search(r'href="neap\.html" title="[^"]+"><b>Neap</b>', read("minato.html")) and "has twelve parts" in home and "twelve parts" in read("kazahana.html"))
+    should("a key: in the table and in the search", "Tide tables" in keys and '"t":"Tide tables"' in find)
+    should("a widget: in the list, with its key", re.search(r"Tides.*?High and low water", plain) and "<kbd>Y</kbd>" in tide)
+    should("a part one can do without: with its name for the commands", 'data-part="widget-tides"' in read("leave-out.html"))
+    should("a sound: in Suikin's score for the browser", re.search(r'"ebb": ?0\.5', read("sounds.js")))
+    should("a layout", re.search(r"Dishes\s+one on the other", plain))
+    should("a character: in the list, in the styles and in the script", "the sea" in plain and "--tide-way:" in css and "tide: [0.7" in js)
+    should("a command", "watari tides" in plain and "when the water is high" in plain.lower())
+    should("a picture", 'src="shots/dark-tide.webp"' in tide and (TOP / "out/shots/dark-tide.webp").exists())
+    should("a theme: in the list, the styles and the script", "Low Water, with" in plain and "[data-look=tide]" in css and '"tide":{"label":"Tide"' in js)
+    should("a theme with the wallpapers of another: each picture is there once", re.search(r'\[data-look=slack\]\[data-scene=garyu\]\{--still:url\(walls/dark-garyu-', css) and '"dark-garyu"' in bubbles and '"slack-garyu"' not in bubbles)
+    should("a living wallpaper: listed, drawn and among the bubbles", re.search(r"Ebb\s+with Tide", plain) and (TOP / "out/shaders/ebb.js").exists() and '"tide-ebb"' in bubbles)
+    should("a wallpaper without a shader: a still picture", "with Tide; a still picture" in plain and not (TOP / "out/shaders/flood.js").exists() and '"flood"' in js)
+    modules, recipes = read("modules.html"), read("recipes.html")
+    row = (re.findall(r'<li id="XMonad\.Layout\.TideTable".*?</li>', modules) or [""])[0]
+    should("a module: with its state, what is different, its documentation and in the search", all(x in row for x in ('data-s="differs"', "come and go with the sea", "Wayland has no moon.", "/docs/XMonad-Layout-TideTable.html")) and "modules.html#XMonad.Layout.TideTable" in find)
+    should("a recipe: a card with its two lines, and named by the module it uses", 'id="low-water"' in recipes and "Windows go out with the sea." in recipes and "lowPart" in recipes and 'href="recipes.html#low-water"' in row)
+    should("a version: on the page of the kit, and wherever it is named", "7.6.5" in read("starter-kit.html") and "xmonad-extras 7.6.5" in modules and "xmonad-extras-7.6.5/docs/" in modules)
+    should("a module of the config: with its first comment, though no page names it", re.search(r'MyTide\.hs</code></td><td role="cell">The sea, as a part\.', read("config.html")))
+    log = read("changelog.html")
+    should("a release: with its date, after what is not out yet, and in the search", "4 May 2031" in log and log.index("The sea came in.") > log.index("Unreleased") and "The sea came in." in find)
+    should("the version: at the top, on the install page, under every page and over what is not out yet", all("Version 7.8.9</a>, unreleased" in read(f) for f in ("index.html", "install.html")) and "Kazahana 7.8.9 is" in tide and 'id="7-8-9"' in log and 'changelog.html#7-8-9' in home)
+    checked = subprocess.run([sys.executable, str(TOP / "site/check"), str(TOP / "out")], capture_output=True, text=True)
+    should("site/check has nothing to say", checked.returncode == 0)
+    print(checked.stdout if checked.returncode else "", end="")
+
+    page("tide", "Every day", 399, "::nothing")
+    should("a mistake in a page is named with its file", "pages/tide.page" in build().stderr)
+    (TOP / "site/pages/tide.page").write_text("title: Tide\nsays: Nothing.\n---\nNothing.\n")
+    should("a page without a group is told so", 'no line "group' in build().stderr)
+    (TOP / "site/pages/tide.page").unlink()
+    for file in ("versions.toml", "xmonad/modules.toml"):
+        away = (TOP / file).rename(TOP / "away")
+        said = build()
+        should(f"without {file} the build says so in a sentence", said.returncode == 1 and f"{file} is not there" in said.stderr and "Traceback" not in said.stderr)
+        away.rename(TOP / file)
+    return wrong
+
+
+try:
+    for f in REPO.iterdir():
+        if f.name not in ("site", ".git", "VERSION"):
+            (TOP / f.name).symlink_to(f)
+    shutil.copytree(REPO / "site", TOP / "site", ignore=shutil.ignore_patterns("out", "__pycache__"))
+    if "--pages" in sys.argv:
+        many(int(sys.argv[sys.argv.index("--pages") + 1]))
+    elif bad := test():
+        sys.exit(f"{len(bad)} wrong")
+finally:
+    shutil.rmtree(TOP)

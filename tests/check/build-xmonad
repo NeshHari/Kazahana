@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# build-xmonad DIR: builds this repo's xmonad for the checks, as DIR/xmonad. The object files stay in
+# DIR/ghc, so that the next build only compiles what has changed.
+# ghc does not relink when the xmonad library changes but its interface stays the same, so a change
+# of tools starts a clean build.
+set -eu
+x=$(cd "$(dirname "$0")/../../xmonad/.config/xmonad" && pwd)
+mkdir -p "$1/ghc"
+with=$(readlink -f "$(command -v ghc)")
+if [ "$(cat "$1/ghc/with" 2>/dev/null)" != "$with" ]; then rm -rf "$1/ghc" "$1/xmonad"; mkdir "$1/ghc"; echo "$with" >"$1/ghc/with"; fi
+ghc --make "$x/xmonad.hs" -i"$x/lib" -outputdir "$1/ghc" -o "$1/xmonad" -threaded -rtsopts -O0 >"$1/ghc.log" 2>&1 || { tail -20 "$1/ghc.log"; exit 1; }

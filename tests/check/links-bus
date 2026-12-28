@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# A private system bus with a made-up NetworkManager, BlueZ and UPower (links.py), for
+# the connections widget. It never touches the real ones.
+#
+#   tests/check/links-bus start DIR      LINKS=full, empty or wired: see links.py
+#   tests/check/links-bus address DIR    the value for DBUS_SYSTEM_BUS_ADDRESS
+#   tests/check/links-bus stop DIR
+#
+# DIR has to be a short path, because it holds the bus's socket. DIR/asked gets a
+# line for each request ("nm connect Lighthouse"), never a password; DIR/log gets
+# whatever was refused or unknown. The island finds the bus with
+# DESK_ENV="DBUS_SYSTEM_BUS_ADDRESS=$(tests/check/links-bus address DIR)".
+#
+# DIR/bin/nmcli wraps the real nmcli and has to come first in PATH: "connection up"
+# waits for ever for a NetworkManager that does not run as root, except on a session
+# bus, so the wrapper calls this bus one. The real nmcli is $NMCLI, or the one in
+# PATH, or one in the nix store.
+#
+# DIR/bin/bluetoothctl is the real one too: $BLUETOOTHCTL, or from PATH, or the nix store.
+#
+# dbus-daemon and desk-python come from PATH or from tests/check/.tools.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+PATH="$here/.tools/bin:$PATH:/run/current-system/sw/bin"
+[ $# = 2 ] || { sed -n '2,/^set/s/^# \{0,1\}//p' "$0"; exit 2; }
+w=$(realpath -m "$2")
+
+stop() {
+  local name pid
+  for name in links daemon; do
+    pid=$(cat "$w/$name.pid" 2>/dev/null) || continue
+    # Only if it is still ours: the pid may have been reused by now.
+    if tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -qF "$w"; then
+      kill "$pid" 2>/dev/null || true
+      for _ in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; sleep 0.05; done
+    fi
+    rm -f "$w/$name.pid"
+  done
+  rm -f "$w/bus" "$w/ready"
+}
+
+case $1 in
+  address) echo "unix:path=$w/bus" ;;
+  stop) stop ;;
+  start)
+    for t in dbus-daemon desk-python; do command -v $t >/dev/null || { echo "missing: $t"; exit 3; }; done
+    mkdir -p "$w/bin"; stop; : >"$w/asked"; : >"$w/log"; rm -f "$w/bin/nmcli" "$w/bluez"
+    real=${NMCLI:-$(command -v nmcli || ls -d /nix/store/*-networkmanager-*/bin/nmcli 2>/dev/null | tail -1 || true)}
+    [ -z "$real" ] || printf '#!/bin/sh\nexport LIBNM_USE_SESSION_BUS=1 DBUS_SESSION_BUS_ADDRESS="unix:path=%s"\nexec "%s" "$@"\n' "$w/bus" "$(realpath "$real")" >"$w/bin/nmcli"
+    [ -z "$real" ] || chmod +x "$w/bin/nmcli"
+    real=${BLUETOOTHCTL:-$(command -v bluetoothctl || ls -d /nix/store/*-bluez-*/bin/bluetoothctl 2>/dev/null | tail -1 || true)}
+    rm -f "$w/bin/bluetoothctl"; [ -z "$real" ] || ln -s "$(realpath "$real")" "$w/bin/bluetoothctl"
+    cat >"$w/bus.conf" <<CONF
+<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN" "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">
+<busconfig>
+  <type>system</type>
+  <listen>unix:path=$w/bus</listen>
+  <policy context="default">
+    <allow user="*"/><allow own="*"/>
+    <allow send_destination="*" eavesdrop="true"/><allow eavesdrop="true"/>
+  </policy>
+</busconfig>
+CONF
+    setsid dbus-daemon --config-file="$w/bus.conf" --nofork --nopidfile >>"$w/log" 2>&1 </dev/null & echo $! >"$w/daemon.pid"
+    for _ in $(seq 50); do [ -S "$w/bus" ] && break; sleep 0.1; done
+    setsid desk-python "$here/links.py" "$w" >>"$w/log" 2>&1 </dev/null & echo $! >"$w/links.pid"
+    for _ in $(seq 100); do [ -e "$w/ready" ] && exit 0; sleep 0.1; done
+    tail -20 "$w/log"; stop; exit 1 ;;
+  *) sed -n '2,/^set/s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac

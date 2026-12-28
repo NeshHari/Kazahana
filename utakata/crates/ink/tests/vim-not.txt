@@ -1,0 +1,61 @@
+# Cases of vim.txt where our answer differs on purpose. Everything else has to be the same.
+# Copying nothing: Vim empties the clipboard, here what was copied stays.
+	0	ywP
+	0	3ywP
+	0	guabywP
+	0	d2h2ywPj.
+	0	ywPj.g~2jguFX
+	0	<2wywPaq\rr\e2.
+# Changing case with a movement that goes nowhere (gU0 at the beginning): Vim changes a letter or the whole line, here nothing happens.
+  if (x) {\n    call(a, b);\n    more\n  }\nend	42	gU^.
+x	0	2gU0
+n 7 and -12 007	1	2gUge
+n 7 and -12 007	13	yBgUUg~2h
+one\ntwo two\n  three\nfour	20	gU2hj.yyp
+x	0	2gU0gUib^
+foo(bar, [baz qux]) + {a: 1}	24	yypgU02guTX
+x	0	vW>rZw.gU$w.
+a\n\nb b\nb\n\n\nc d	4	>aw2.3Yj.g~3w
+foo(bar, [baz qux]) + {a: 1}	15	g~a[2.gu5|>a`
+a\n\nb b\nb\n\n\nc d	11	y?o\r2gU^oline\e
+n 7 and -12 007	1	Ixy\b\ew.g~Egu02.
+# Pasting over a selection, repeated with a dot: Vim takes away and puts nothing in, here it pastes again.
+say "hello there" and 'x' "y"	14	V3lp.
+über gröste 你好 word	0	Vbp2.
+a_b-c d.e  f\nlast one	19	Vlpkj.
+n 7 and -12 007	6	rZVlp.
+one\ntwo two\n  three\nfour	8	V2fXpw.
+word   \n  next line\n\n	5	v2fXp2.
+n 7 and -12 007	14	v0p.>2wgE
+word   \n  next line\n\n	17	3guugu^v_p.
+say "hello there" and 'x' "y"	28	eVBpw.2gU3ww.
+# The text is the same and only the caret stands elsewhere: Vim goes by a column it remembered from before.
+über gröste 你好 word	17	>2h
+one\ntwo two\n  three\nfour	18	>Bj.
+word   \n  next line\n\n	10	dej.
+n 7 and -12 007	8	2D>3e
+one\ntwo two\n  three\nfour	21	<iw2.
+aXbXcXd	0	{3Y<fX
+aXbXcXd	3	3C\e>^
+a_b-c d.e  f\nlast one	6	W.>apj.
+über gröste 你好 word	17	g~i'>iw
+  if (x) {\n    call(a, b);\n    more\n  }\nend	30	vGycc\eG
+n 7 and -12 007	9	2jw.3D<E
+word   \n  next line\n\n	15	>aWvge>.
+a_b-c d.e  f\nlast one	9	g_3yy>Bj.
+  if (x) {\n    call(a, b);\n    more\n  }\nend	29	2>>Gg~aW2.
+a\n\nb b\nb\n\n\nc d	13	2ww.S\eyiw
+a_b-c d.e  f\nlast one	5	3J.<tX2C\e
+über gröste 你好 word	22	guiWgu2fX2.
+a_b-c d.e  f\nlast one	18	lw.VggUd?o\r
+one two  three.four, five	11	3Axy\b\e>iW2.
+a_b-c d.e  f\nlast one	11	<apV+Jw.gugEj.
+one two  three.four, five	19	oline\e2.V-Jw.
+foo(bar, [baz qux]) + {a: 1}	13	oline\ej.gEVggu
+# Several of these at once, or two at a time of what is empty.
+a\n\nb b\nb\n\n\nc d	0	daw2.
+n 7 and -12 007	2	y3wVgEd2ywP
+x	0	c^a b\e3DG.
+über gröste 你好 word	2	yip.v2wUw.>>
+one\ntwo two\n  three\nfour	20	Vgeyv3e~aa b\e
+  if (x) {\n    call(a, b);\n    more\n  }\nend	23	cTXa b\ecabnew\eyip2.

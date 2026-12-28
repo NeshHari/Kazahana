@@ -1,0 +1,25 @@
+# https://editorconfig.org: editors read this by themselves.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+
+[*.{rs,py,hs}]
+indent_style = space
+indent_size = 4
+
+[*.{qml,js,mjs,frag,vert,sh}]
+indent_style = tab
+
+[*.md]
+trim_trailing_whitespace = false
+
+# Other people's files stay as they came.
+[minato/vendor/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+indent_style = unset
+indent_size = unset

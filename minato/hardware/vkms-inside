@@ -1,0 +1,82 @@
+# Runs in the virtual machine of minato/hardware/vkms. Each setup is its own card, made through
+# configfs, with Minato on it.
+export PATH=$VM/path
+here=$(dirname "$0"); try=$here/../try; tools=$(readlink -f "$here/../../tests/check/.tools")
+export PATH=$VM/path:$tools/bin XMONAD=/mnt/xmonad MINATO=/mnt/minato SCREEN=1
+export LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe __EGL_VENDOR_LIBRARY_DIRS=$tools/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$tools/lib GBM_BACKENDS_PATH=$tools/lib/gbm
+# the seat without a console, as there is none
+cp /mnt/libplayed_card.so /tmp/ 2>/dev/null; export CARGO_TARGET_DIR=/tmp/target; mkdir -p /tmp/target/release; mv /tmp/libplayed_card.so /tmp/target/release/ 2>/dev/null
+export LIBSEAT_BACKEND=builtin SEATD_VTBOUND=0
+"$VM/systemd/lib/systemd/systemd-udevd" --daemon 2>/dev/null
+D=/config/vkms/card
+ok() { if [ "$2" = "$3" ]; then echo "ok: $setup: $1"; else echo "NOT ok: $setup: $1 (wanted $3, got $2)"; fi; }
+# card CRTCS OVERLAYS CURSORS: a primary plane and a connector for each crtc, only the first with a screen
+card() {
+  mkdir $D; local n k
+  for n in $(seq "$1"); do
+    mkdir $D/crtcs/c$n $D/encoders/e$n $D/connectors/s$n $D/planes/p$n
+    echo 1 >$D/planes/p$n/type; ln -s $D/crtcs/c$n $D/planes/p$n/possible_crtcs/; ln -s $D/crtcs/c$n $D/encoders/e$n/possible_crtcs/
+    ln -s $D/encoders/e$n $D/connectors/s$n/possible_encoders/; [ "$n" = 1 ] || echo 2 >$D/connectors/s$n/status
+    for k in $(seq "$2"); do mkdir $D/planes/o$n$k; echo 0 >$D/planes/o$n$k/type; ln -s $D/crtcs/c$n $D/planes/o$n$k/possible_crtcs/; done
+    [ "$3" = 0 ] || { mkdir $D/planes/m$n; echo 2 >$D/planes/m$n/type; ln -s $D/crtcs/c$n $D/planes/m$n/possible_crtcs/; }
+  done
+  echo 1 >$D/enabled
+  for n in $(seq 50); do ls /dev/dri/card* >/dev/null 2>&1 && break; sleep 0.1; done
+  node=$(ls /dev/dri/card* | tail -1); export MINATO_CARD=$node; minor=${node#/dev/dri/card}
+}
+away() {
+  [ -e $D ] || return; echo 0 >$D/enabled
+  find $D -type l -exec unlink {} \;
+  for l in $D/planes/* $D/crtcs/* $D/encoders/* $D/connectors/* $D; do rmdir $l 2>/dev/null; done
+}
+log() { cat "$TRY_DIR/minato.log"; }
+until_() { local n; for n in $(seq 100); do eval "$1" >/dev/null 2>&1 && return; sleep 0.2; done; return 1; }
+start() { "$try" start; until_ 'log | grep -q "^minato: screen" || [ "$(alive)" = no ]'; [ "$(alive)" = yes ] || { ok "Minato starts" no yes; log | tail -5; return 1; }; }
+alive() { kill -0 "$(cat "$TRY_DIR/pid")" 2>/dev/null && echo yes || echo no; }
+order() { timeout 5 "$try" order "$@"; }
+answers() { local w=here-$RANDOM; order echo $w; until_ "log | grep -q ^$w" && echo yes || echo no; }
+came() { log | grep -c "^minato: screen"; }
+# what the screen gets: the card's checksum of the frame after planes, cursor and gamma table
+crc() { # each read gives one line; a program that asks for more at once waits too long
+  local f=/sys/kernel/debug/dri/$minor/crtc-0/crc n r
+  for n in 1 2 3; do echo auto >$f/control; r=$(timeout 5 dd if=$f/data bs=64 count=3 status=none | tr -d '\0' | tail -1 | awk '{print $NF}'); [ -n "$r" ] && break; done; echo "${r:-none, at $(date +%N)}"
+}
+bad='panicked|failed|could not|not taken'
+basic() {
+  ok "Minato runs" "$(alive)" yes; ok "it answers" "$(answers)" yes; ok "nothing went wrong" "$(log | grep -cE "$bad")" 0
+  log | grep -E "$bad" | sort | uniq -c | sort -rn | head -4 | sed "s/^/   it said: /"
+}
+moves() { local a b; a=$(crc); order pointer "$1" "$1"; sleep 1; b=$(crc); ok "the pointer is seen to move" "$([[ $a = 0x* && $b = 0x* && $a != "$b" ]] && echo yes)" yes; }
+end() { "$try" stop; cp "$TRY_DIR/minato.log" "/mnt/$setup.log"; away; }
+for setup in "$@"; do
+  [ -e $D ] && end # one that did not start left its card
+  export TRY_DIR=/tmp/$setup; mkdir -p $TRY_DIR; began=$(date +%s)
+  case $setup in
+  plain) card 1 0 1; start || continue; basic; moves 200 ;;
+  bare) card 1 0 0; start || continue; basic; moves 200 ;;
+  overlays) card 1 4 1; start || continue; basic; moves 200 ;;
+  two) card 2 1 1; start || continue; basic
+    echo 1 >$D/connectors/s2/status; until_ '[ $(came) -ge 2 ]'; ok "a second screen comes" "$(came)" 2
+    echo 2 >$D/connectors/s2/status; sleep 2; basic ;;
+  storm) card 2 1 1; start || continue
+    for n in $(seq 40); do echo $((n % 2 + 1)) >$D/connectors/s2/status; [ $((n % 5)) = 0 ] && sleep 0.3; done
+    for n in $(seq 9); do echo $((n % 2 + 1)) >$D/connectors/s1/status; done
+    echo 1 >$D/connectors/s1/status; echo 2 >$D/connectors/s2/status; sleep 2; basic; moves 300 ;;
+  night) card 1 0 1; start || continue; basic
+    order pointer 400 400; sleep 1; a=$(crc); sleep 1; ok "a still picture keeps its checksum" "$(crc)" "$a"
+    timeout 25 "$try" run gammastep -m wayland -P -O 3000 >$TRY_DIR/night.log 2>&1 & sleep 5; b=$(crc)
+    ok "night light changes what the screen gets" "$([[ $a = 0x* && $b = 0x* && $a != "$b" ]] && echo yes)" yes
+    pkill gammastep; sleep 2; ok "and goes away again" "$(crc)" "$a" ;;
+  gone) card 1 0 1; start || continue; basic; echo 0 >$D/enabled; sleep 3; echo "   the card is gone; Minato runs: $(alive)"; log | tail -5 | sed 's/^/   it said: /' ;;
+  igt|igt-played) card 1 0 1; T=$(readlink -f "$here/.igt")/libexec/igt-gpu-tools # the kernel's own tests, on vkms and on a stand-in
+    on=vkms; [ $setup = igt ] || on=played; for t in kms_addfb_basic kms_prop_blob kms_atomic kms_plane_cursor kms_flip; do
+      only=; [ $t = kms_flip ] && only="--run-subtest basic*"; [ $t = kms_plane_cursor ] && only="--run-subtest primary"
+      if [ $on = vkms ]; then IGT_FORCE_DRIVER=vkms timeout 30 $T/$t $only; else timeout 30 "$here/card" run amd-rdna2 $T/$t $only; fi >/mnt/igt-$on-$t.log 2>&1 </dev/null
+      echo "   $on $t: $(grep -oE '^(  )?(Subtest|Dynamic subtest) .*: (SUCCESS|FAIL|SKIP|CRASH)' /mnt/igt-$on-$t.log | sed 's/.*: //' | sort | uniq -c | tr '\n' ' ')"
+    done; "$try" stop; away; continue ;;
+  *) echo "NOT ok: no such setup: $setup" ;;
+  esac
+  end
+  echo "   $setup took $(($(date +%s) - began)) s"
+done
+dmesg | grep -E "WARNING|BUG|Oops|Call trace|Unable to handle|hung" | head -5 | sed 's/^/   the kernel: /'

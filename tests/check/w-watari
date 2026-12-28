@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# A new theme changes the island, the wallpaper and a terminal in one movement, also halfway through another.
+#
+# The old picture stays on the screen until everything has changed, and then opens from the
+# island outwards. So no place shows a half-changed theme: the new one comes first near the
+# island and last in the far corner.
+# Changed again halfway, a theme or a wallpaper goes on from what is on the screen.
+# A terminal that is slow to change is waited for.
+#   FILM=1 keeps every screenshot, SCALE=1 in full size. SIZE=1920x1080 is another screen size,
+#   THEMES='light ukiyo' the themes to go through, starting from dark, PANEL=control opens that panel.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+desk=$here/desk tools=$here/.tools
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+PATH="$tools/bin:$PATH"
+mkdir -p "$out"
+trap '"$desk" stop' EXIT
+"$desk" start "${SIZE:-1280x800}" >"$out/turn.log" 2>&1 || { tail -20 "$out/turn.log"; exit 1; }
+mkdir -p "$dir/home/.config/ghostty"; cp -rL "$repo/ghostty/.config/ghostty/." "$dir/home/.config/ghostty/"
+on() { "$desk" run env XDG_STATE_HOME="$dir/home/.local/state" XDG_DATA_HOME="$dir/home/.local/share" LD_LIBRARY_PATH="$tools/lib" __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe "$@"; }
+on watari theme dark >/dev/null 2>&1; sleep 1
+# Another wallpaper while one still spreads: the first finishes, faster, the second follows it, and the
+# screen never jumps from one to the other. In slow motion, so that there are enough screenshots.
+for c in red lime blue; do magick -size 640x400 xc:$c "$out/$c.png"; done
+cat >"$out/walls.py" <<'P'
+# FOLDER [SPEED]: the red, green and blue share of the newest screenshot, or whether a film is in order.
+import glob, os, re, sys
+def shares(p):
+    b = open(p, "rb").read(); w, h = map(int, b.split(b"\n", 3)[1].split()); b = b[-w*h*3:]; n = [0, 0, 0]
+    for i in range(0, w * h, 13): q = b[3*i:3*i+3]; n[q.index(max(q))] += 1
+    return [a / sum(n) for a in n]
+films = sorted(glob.glob(sys.argv[1] + "/*.ppm"))
+if len(sys.argv) == 2: sys.exit(0 if len(films) > 1 and shares(films[-2])[1] > .03 else 1)
+part, speed = [shares(f) for f in films], float(sys.argv[2])
+# Each was taken between its begin, in its name, and its end, so the wave was at least this fast: the share
+# of the screen that it took in 40 ms at normal speed. However slow the machine is, that is never too much.
+begun = [int(re.search(r"-(\d+)\.ppm", f)[1]) for f in films]; ended = [os.path.getmtime(f) * 1000 - float(open(sys.argv[1] + "/began").read()) for f in films]
+pace, at = 0, 0
+for i in range(len(films)):
+    for j in range(i + 1, min(i + 8, len(films))):
+        d = max(abs(a - b) for a, b in zip(part[i], part[j]))
+        if d > .1 and d / ((ended[j] - begun[i]) * speed) * 40 > pace: pace, at = d / ((ended[j] - begun[i]) * speed) * 40, begun[i]
+green = max(p[1] for p in part)
+print(f"   red, green, blue: green took {green:.0%} of the screen, at most {pace:.0%} of it changed in 40 ms (at {at} ms), it ends with {part[-1][2]:.0%} blue, {len(films)} pictures")
+if part[-1][2] < .9: sys.exit("FAILED: it did not end with the wallpaper chosen last")
+if pace > .2: sys.exit("FAILED: the wallpaper jumps")
+if len(sys.argv) > 3 and green > .03: sys.exit("FAILED: a wallpaper that nobody had seen yet comes all the same")
+if len(sys.argv) == 3 and green < .9: sys.exit("FAILED: the first wallpaper did not finish")
+P
+film() { # folder, milliseconds
+  rm -rf "$out/$1"; mkdir -p "$out/$1"; a=$(date +%s%3N); echo "$a" >"$out/$1/began"; n=0
+  while [ $(($(date +%s%3N) - a)) -lt "$2" ]; do "$desk" run grim -s 0.25 -t ppm "$out/$1/$(printf %03d $n)-$(($(date +%s%3N) - a)).ppm"; n=$((n + 1)); done
+}
+island() { "$desk" run qs ipc -c island call island "$@"; }
+on watari wallpaper "$out/red.png" >/dev/null 2>&1; sleep 2.5
+island speed 0.2
+{ sleep 0.3; on watari wallpaper "$out/lime.png"; for _ in $(seq 40); do python3 "$out/walls.py" "$out/film-walls" && break; sleep 0.1; done; on watari wallpaper "$out/blue.png"; } >/dev/null 2>&1 & p=$!
+film film-walls 13000; wait $p; island speed 1
+python3 "$out/walls.py" "$out/film-walls" 0.2
+echo "ok: another wallpaper while one still spreads follows it"
+# Chosen before anything of the last one is seen, it comes instead of it.
+on watari wallpaper "$out/red.png" >/dev/null 2>&1; sleep 2.5
+island speed 0.01
+on watari wallpaper "$out/lime.png" >/dev/null 2>&1; sleep 1.5; on watari wallpaper "$out/blue.png" >/dev/null 2>&1; sleep 0.3
+island speed 0.3; film film-unseen 6000; island speed 1
+python3 "$out/walls.py" "$out/film-unseen" 0.3 unseen
+[ -n "${FILM:-}" ] || rm -rf "$out/film-walls" "$out/film-unseen"
+echo "ok: one that nobody has seen yet is left out"
+on watari theme dark >/dev/null 2>&1; on watari wallpaper "$dir/home/wallpapers/dark/nagisa.png" >/dev/null 2>&1; sleep 1.5
+on setsid ghostty --gtk-single-instance=false --title=one -e sh -c 'printf "\033[?25l"; exec sleep 600' >"$out/ghostty.log" 2>&1 &
+for _ in $(seq 60); do grep -q '"title":"one"' "$dir/run/xmonad/_DESK" && break; sleep 0.25; done
+sleep 1.5
+# Changes the theme and takes screenshots meanwhile, each named by its time. Then it compares three places in them.
+turn() { # the new theme
+  local a n=0; rm -f "$out"/turn-*.ppm; a=$(date +%s%3N)
+  on watari theme "$1" >/dev/null 2>"$out/turn-$1.err" & local p=$!
+  while [ $(($(date +%s%3N) - a)) -lt 3500 ]; do "$desk" run grim -s "${SCALE:-0.25}" -t ppm "$out/turn-$(printf %03d $n)-$(($(date +%s%3N) - a)).ppm"; n=$((n + 1)); done
+  wait $p || { echo "FAILED: watari theme $1: $(cat "$out/turn-$1.err")"; exit 1; }
+  python3 - "$out" "$1" <<'P'
+import glob, re, sys
+def read(p):
+    b = open(p, "rb").read(); w, h = map(int, b.split(b"\n", 3)[1].split()); return w, h, b[-w*h*3:]
+films = sorted(glob.glob(sys.argv[1] + "/turn-*.ppm")); ms = [int(re.search(r"-(\d+)\.ppm", f)[1]) for f in films]
+all_ = [read(f) for f in films]; w, h, _ = all_[0]
+def at(p, x, y):
+    q = []
+    for j in range(-3, 4):
+        for i in range(-3, 4):
+            k = (int(y*h)+j)*w + int(x*w)+i; q += p[2][3*k:3*k+3]
+    return sum(q) / len(q)
+bad = 0
+for name, x, y in (("near the island", .5, .14), ("in the middle", .3, .5), ("in the corner", .96, .96)):
+    v = [at(p, x, y) for p in all_]; first, last = v[0], v[-1]
+    span = last - first; part = [(a - first) / span if abs(span) > 8 else None for a in v]
+    if part[0] is None: print(f"   {name}: no difference to see ({first:.0f}, {last:.0f})"); continue
+    begun = next(m for m, q in zip(ms, part) if q > .1); done = next(m for i, (m, q) in enumerate(zip(ms, part)) if all(r > .9 for r in part[i:]))
+    back = max((a - b for a, b in zip(part, part[1:])), default=0)
+    beyond = max(max(part) - 1, -min(part))
+    print(f"   {name}: begins after {begun} ms, done after {done} ms")
+    if back > .15 or beyond > .15: bad = 1; print(f"FAILED: {name} the colour flickers: back by {back:.2f}, beyond by {beyond:.2f}")
+    if done > 3000: bad = 1; print(f"FAILED: {name} it takes {done} ms")
+sys.exit(bad)
+P
+  [ -n "${FILM:-}" ] || rm -f "$out"/turn-*.ppm
+  tail -1 "$dir/home/.local/state/watari/timeline" 2>/dev/null | sed 's/^/   /' || true
+}
+was=dark
+[ -z "${PANEL:-}" ] || { "$desk" say "$PANEL"; sleep 1.5; }
+for t in ${THEMES-light dark}; do
+  turn "$t"; echo "ok: from $was to $t in one movement"
+  if [ -n "${FILM:-}" ]; then mkdir -p "$out/film-$t"; rm -f "$out/film-$t"/*; mv "$out"/turn-*.ppm "$out/film-$t/"; fi
+  was=$t
+done
+
+# A terminal takes a while to draw its new colours, and longer on a busy machine: here it is held still for
+# a moment. The curtain waits for it. The new wallpaper is never seen around a terminal in the old colours.
+terminal=$(for p in $(pgrep ghostty); do ! grep -qzx "XDG_RUNTIME_DIR=$dir/run" "/proc/$p/environ" || echo "$p"; done 2>/dev/null)
+[ -n "$terminal" ] || { echo "FAILED: the terminal is not there"; exit 1; }
+"$desk" run qs ipc -c island call island speed 0.3
+rm -f "$out"/turn-*.ppm; a=$(date +%s%3N); kill -STOP $terminal
+on env WATARI_SLOW=4 watari theme light >/dev/null 2>"$out/turn-late.err" & p=$!
+{ for _ in $(seq 100); do grep -qx light "$dir/home/.local/state/xw/theme" && break; sleep 0.05; done; sleep 0.8; kill -CONT $terminal; } & q=$!
+n=0; while [ $(($(date +%s%3N) - a)) -lt 5000 ]; do "$desk" run grim -s 0.25 -t ppm "$out/turn-$(printf %03d $n)-$(($(date +%s%3N) - a)).ppm"; n=$((n + 1)); done
+wait $q; wait $p || { echo "FAILED: with a slow terminal: $(cat "$out/turn-late.err")"; exit 1; }
+"$desk" run qs ipc -c island call island speed 1
+mkdir -p "$out/film-late"; rm -f "$out/film-late"/*; mv "$out"/turn-*.ppm "$out/film-late/"
+python3 - "$out/film-late" <<'P'
+import glob, sys
+def read(p):
+    b = open(p, "rb").read(); w, h = map(int, b.split(b"\n", 3)[1].split()); return w, h, b[-w*h*3:]
+def at(p, x, y):
+    w, h, b = p; k = int(y*h)*w + int(x*w); return sum(b[3*k-6:3*k+9]) / 15
+all_ = [read(f) for f in sorted(glob.glob(sys.argv[1] + "/turn-*.ppm"))]
+# How far a place is on its way from the old colour to the new one. The terminal's is nearer to the island.
+def way(x, y):
+    v = [at(p, x, y) for p in all_]
+    if abs(v[-1] - v[0]) < 40: sys.exit(f"FAILED: there is no change to see at {x}, {y} ({v[0]:.0f}, {v[-1]:.0f})")
+    return [(q - v[0]) / (v[-1] - v[0]) for q in v]
+wall, term = way(.42, .03), way(.5, .14)
+late = sum(1 for a, b in zip(wall, term) if a > .8 and b < .5)
+print(f"   {len(all_)} pictures, in {late} of them the terminal is late")
+if late: sys.exit("FAILED: the new wallpaper is seen around a terminal in the old colours")
+P
+[ -n "${FILM:-}" ] || rm -rf "$out/film-late"
+on watari theme dark >/dev/null 2>&1; sleep 1.5
+echo "ok: the curtain waits for a slow terminal"
+
+# Changed again halfway: a place that the first theme has not reached must never show
+# it. The second opens from what is on the screen, and nothing jumps. It is asked for once the first is seen.
+cat >"$out/light.py" <<'P'
+import glob, sys
+p = sorted(glob.glob(sys.argv[1] + "/turn-*.ppm"))[-2]; b = open(p, "rb").read(); w, h = map(int, b.split(b"\n", 3)[1].split())
+part = b[-w*h*3+1::3*97]; sys.exit(0 if sum(1 for v in part if v > 128) > .1 * len(part) else 1)
+P
+"$desk" run qs ipc -c island call island speed 0.1
+rm -f "$out"/turn-*.ppm; a=$(date +%s%3N)
+{ on watari theme light && for _ in $(seq 60); do python3 "$out/light.py" "$out" 2>/dev/null && break; sleep 0.1; done && date +%s%3N >"$out/again" && on watari theme dark; } >/dev/null 2>"$out/turn-again.err" & p=$!
+n=0; while [ $(($(date +%s%3N) - a)) -lt 9500 ]; do "$desk" run grim -s "${SCALE:-0.25}" -t ppm "$out/turn-$(printf %03d $n)-$(($(date +%s%3N) - a)).ppm"; n=$((n + 1)); done
+wait $p || { echo "FAILED: changing again halfway: $(cat "$out/turn-again.err")"; exit 1; }
+tail -2 "$dir/home/.local/state/watari/timeline" 2>/dev/null | sed 's/^/   /' || true
+"$desk" run qs ipc -c island call island speed 1
+mkdir -p "$out/film-again"; rm -f "$out/film-again"/*; mv "$out"/turn-*.ppm "$out/film-again/"
+python3 - "$out/film-again" $(($(cat "$out/again") - a)) <<'P'
+import glob, re, sys
+def read(p):
+    b = open(p, "rb").read(); w, h = map(int, b.split(b"\n", 3)[1].split()); return w, h, b[-w*h*3:]
+films = sorted(glob.glob(sys.argv[1] + "/turn-*.ppm")); ms = [int(re.search(r"-(\d+)\.ppm", f)[1]) for f in films]
+# The share of the screen that is light, and the brightness of the far corner.
+def light(p): return sum(1 for i in range(0, len(p[2]), 3 * 97) if p[2][i+1] > 128) / len(range(0, len(p[2]), 3 * 97))
+# Of the whole corner, and its middle value: the bright edge of the drop's ring may pass over it.
+def corner(p): w, h, b = p; v = sorted(b[3*(y*w+x)+1] for y in range(int(.88*h), int(.98*h)) for x in range(int(.88*w), int(.98*w))); return v[len(v) // 2]
+all_ = [read(f) for f in films]; part = [light(p) for p in all_]; again = int(sys.argv[2])
+most = max(part); step = max(abs(b - a) for a, b in zip(part, part[1:])); far = max(map(corner, all_))
+print(f"   again after {again} ms: at most {most:.0%} was light, the biggest step {step:.0%}, the far corner at most {far}")
+if most < .03: sys.exit("FAILED: the first change was not seen at all")
+if part[-1] > .05: sys.exit("FAILED: it did not end with the theme chosen last")
+if most < .9 and far > 100: sys.exit("FAILED: the corner showed a theme that had not reached it")
+if step > .3: sys.exit("FAILED: it jumps")
+P
+[ -n "${FILM:-}" ] || rm -rf "$out/film-again"
+echo "ok: changed again halfway, it goes on from there"
+
+# Whatever fails, the theme changes soon and no curtain (the held old picture) stays.
+theme_is() { grep -qx "$1" "$dir/home/.local/state/xw/theme"; }
+lifted() { for _ in $(seq 40); do [ "$("$desk" run qs ipc -c island call island covered 2>/dev/null)" = 0 ] && return; sleep 0.1; done; echo "FAILED: $1: the curtain stays"; exit 1; }
+# No screenshot can be taken.
+rm -rf "$out/stub"; mkdir -p "$out/stub"; printf '#!/bin/sh\n: >"%s"\nexit 1\n' "$out/stub/asked" >"$out/stub/grim"; chmod +x "$out/stub/grim"
+on sh -c 'PATH=$0:$PATH; exec timeout 5 watari theme light' "$out/stub" >/dev/null 2>&1 && theme_is light && [ -f "$out/stub/asked" ] || { echo "FAILED: without a screenshot the theme did not change"; exit 1; }
+lifted "without a screenshot"
+# The island does not answer for a while.
+island=$(cat "$dir/run/island/pid"); kill -STOP "$island"
+r=0; a=$(date +%s%3N); on timeout 8 watari theme dark >/dev/null 2>&1 || r=1; took=$(($(date +%s%3N) - a)); kill -CONT "$island"
+[ $r = 0 ] && theme_is dark || { echo "FAILED: with an island that does not answer the theme did not change"; exit 1; }
+[ "$took" -lt 4000 ] || { echo "FAILED: Watari waited $took ms for an island that does not answer"; exit 1; }
+lifted "after the island did not answer"
+echo "ok: without a screenshot, or without an answer from the island, the theme still changes ($took ms), and no curtain stays"

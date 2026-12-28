@@ -1,0 +1,113 @@
+title: Architecture
+group: Further in
+order: 410
+says: The processes, how they communicate, what is generated, and how to add your own widgets, bindings, themes and layouts.
+find: architecture develop contribute add widget theme key effect layout check tests files folders inside internals source how it works
+---
+## Processes
+
+| | |
+| --- | --- |
+| **Minato** | the compositor. xmonad decides where windows go, Minato renders and animates them. niri and Hyprland do both themselves |
+| **The island** | one Quickshell process: bar, panels, notifications, wallpaper. The lock screen runs in a process of its own |
+| **`watari run`** | the session. Starts a desktop, supervises its processes and restarts any that exit early |
+| **`watari bridge`** | niri and Hyprland only: publishes the state of the desktop to the island |
+| **`watari sounds`** | [Suikin](suikin). Plays what the island asks for, and closes its stream when it is quiet |
+| **`watari hear`** | only while the song is visible: hands the sound to the liquid in the bar and to Uneri |
+
+## Communication
+
+- **Desktop to island:** monitors, workspaces and windows, as one line of JSON in a file, written only on change. The island does not know which desktop it runs on.
+- **Bindings to island:** a word in a file the island watches, e.g. `today` or `volume +1`.
+- **Island to desktop:** a socket that speaks xmonad's command names on every desktop.
+- **Watari to island:** JSON for anything QML has no access to, i.e., weather, calendars and system statistics.
+- **Scripts to island:** Quickshell's IPC, e.g. `qs ipc -c island call island open weather`.
+
+## Generated Files
+
+Edit the source on the left, then run the command in the middle.
+
+::table docs/ARCHITECTURE.md | By hand, and generated
+
+The commands on the rest of this page are run in the cloned folder.
+
+## Adding a Widget {#add-a-widget}
+
+```sh
+tests/dev/new widget tides --title Tides \
+    --symbol waves --about "High and low water"
+tests/check/run w-tides stream
+```
+
+This registers the widget in the island, the launcher and the key list, and generates a passing check for it. The widget itself goes into `stream/Tides.qml`:
+
+```qml
+Widget {
+    insideWidth: 640; insideHeight: 380
+    keys: [["Space", "Play"], ["← →", "Seek"]]
+    Keys.onSpacePressed: Music.toggle()
+    Card { width: 315; title: "Now"; symbol: "music_note"; tone: Theme.accent }
+    Card { x: 325; width: 315; wave: 1; title: "Next" }
+}
+```
+
+With `--own` it is created in your home folder instead of the repository. `docs/WIDGETS.md` has the guidelines: complete on the first frame, nothing drawn at idle, and a key for everything the mouse can do.
+
+## Adding a Key Binding {#add-a-key}
+
+```sh
+tests/dev/new key M-M1-y tasks
+tests/dev/new key M-M1-y --run "watari theme toggle" --about "Dark or light"
+```
+
+The first opens something in the island, the second runs a command. Both write to `keys/keys.toml`, which covers every desktop.
+
+## Adding a Theme {#add-a-theme}
+
+1. Themes come in pairs: `themes/NAME.toml` for dark and `themes/NAME-light.toml` for light. Copy `dark.toml` and `light.toml` to start, or `rose-pine.toml` and `rose-pine-light.toml` for a palette with few accents.
+2. Add both names to `ORDER` in `themes/build` and to `ALL` in `watari/src/theme.rs`.
+3. List the accents your palette has under `accents`, the same in both files and in the order of `dark.toml`. Each needs an entry in `[companions]`. For an accent you leave out, the theme uses the nearest one it has.
+4. If the palette has its own names for them, add those under `[names]`. The control centre shows them, and `watari theme accent` accepts them.
+5. Set `walls` to share the wallpapers of another theme, or create the folders `NAME` and `NAME-light` in `wallpapers/wallpapers`, each with the image that `wallpaper` names.
+6. Run `python3 themes/build`. It aborts on insufficient contrast and tells you where.
+7. Run `./setup.sh again`, since Watari has the list of themes built in. After the next login the theme is in the control centre.
+
+A theme with few accents that uses Catppuccin's wallpapers has these keys:
+
+```toml
+wallpaper = "nagisa.png"
+walls = "dark"             # the wallpapers of Catppuccin Mocha
+
+[roles]
+accents = ["pink", "mauve", "red", "yellow", "teal", "blue"]
+
+[names]
+pink = "Rose"
+mauve = "Iris"
+```
+
+## Adding a Layout {#add-a-layout}
+
+1. Import it in `MyLayouts.hs` and add it to `choice`. Gaps, sublayout tabs and resizing are already applied there.
+2. The picker shows it by itself. For the small drawing in the bar, add its name to `parts/Shape.qml`: until then the bar draws the windows side by side.
+
+## Adding a Watari Command {#add-a-command-to-watari}
+
+```sh
+tests/dev/new command tides --about "When the water is high"
+```
+
+This creates one file in `watari/src` and one line in the table in `main.rs`. Both `watari help` and the [command list on this site](commands) are generated from that line.
+
+## Running the Checks
+
+```sh
+tests/check/run contracts keys palette
+minato/check
+```
+
+The first runs three of the desktop's checks, or all of them if you leave out the names. They run headless. `contracts` takes a few seconds and catches the most common mistakes: a key without a binding, an unreadable colour, or a generated file that was edited by hand.
+
+## File Locations
+
+::table docs/ARCHITECTURE.md | Where things are

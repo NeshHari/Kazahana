@@ -1,0 +1,41 @@
+title: Shibuki
+seek: Shibuki, one drop that recolours the desktop
+sign: 飛沫
+said: shi · bu · ki
+group: The parts
+order: 235
+says: A liquid engine. One drop of the new accent falls out of the island and bursts, and its ring recolours the desktop and the programs that are open.
+what: liquid engine: one drop recolours the desktop and the programs that are open
+word: Spray, as from a breaking wave.
+why: The new colour falls as a drop and bursts, and the ring spreads it to the corners.
+gives: onogoro its new colour, at the moment the ring passes it
+try: Pick a colour, and one drop recolours this site. Press the pool for more: pressing quickly merges the drops into a larger one.
+find: accent colour splash drop change color
+---
+::: stage splash
+The accents are those of the [theme](themes#accents) you chose. This demo needs JavaScript.
+:::
+
+! Choose another accent in the control centre or with a key, and this is what you see. Switching the theme of this site plays the same animation.
+
+## On the Desktop
+
+::keys M-C-a M-C-t
+
+- It takes about a second and does not block the mouse or the keyboard.
+- Window borders, the prompt, fzf, yazi, btop, Neovim and GTK windows are recoloured while they are open.
+- With less motion enabled, or over a fullscreen window while the island is closed, the colour changes without the animation.
+
+From a terminal:
+
+```sh
+watari theme accent peach
+```
+
+::shot splash | A glossy drop of the new accent bursting in the middle of the screen | Captured in slow motion. | all
+
+## Default Accents
+
+Mauve for Catppuccin, gold for Ukiyo, vermilion for Ukiyo light, Rose for Rosé Pine and Orange for Gruvbox Material. The control centre lists all that the theme has, along with an option that picks the accent closest to your wallpaper.
+
+Some elements also use a **companion** colour, a neighbour of the accent on the colour wheel (e.g. for the end of a gradient or the second line in a graph). [All colours](themes)

@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Your own keys and settings: a key that works on xmonad and niri and loads on Hyprland, and mistakes that are reported and do no harm.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+tools=$here/.tools
+
+# Notices and started programs are only logged.
+bin=$(mktemp -d) did=$bin/did; : >"$did"
+for p in notify-send gtk-launch; do printf '#!/bin/sh\necho %s "$@" >>"%s"\n' "$p" "$did" >"$bin/$p"; chmod +x "$bin/$p"; done
+printf '#!/bin/sh\necho web.desktop\n' >"$bin/xdg-mime"; chmod +x "$bin/xdg-mime"
+export DESK_PATH=$bin
+begin 1600x1000
+trap '"$desk" stop; rm -rf "$bin"' EXIT
+conf=$dir/home/.config
+for p in niri hypr; do cp -rL "$repo/$p/.config/$p" "$conf/$p"; done # copies, because your own files go beside these
+mkdir -p "$conf/keys"
+own() { "$desk" run python3 "$repo/keys/build" --own >"$out/own.log" 2>&1; }
+has_() { grep -q "$1" "$did"; }
+did_() { wait_ has_ "$1" || fail "$2: $(cat "$did")"; : >"$did"; }
+super() { key -M logo -k "$1" -m logo; }
+
+super b; did_ "^gtk-launch web.desktop" "Super+B is not the browser to begin with"
+
+cat >"$conf/keys/own.toml" <<TOML
+[[key]]
+keys = "M-b"
+does = "Mine"
+run = "echo 'mine: ü' >>$did"
+[[key]]
+keys = "M-M1-y"
+does = "The weather of mine"
+island = "weather"
+TOML
+own || fail "own.toml was not taken: $(cat "$out/own.log")"
+grep -q "M-b is now “Mine”. It was “Browser” in xmonad, niri, hyprland" "$out/own.log" || fail "it does not report the key that is replaced: $(cat "$out/own.log")"
+python3 "$repo/keys/build" --check || fail "the repo's own files changed"
+ok "a key that is replaced is reported, and nothing in the repo changed"
+
+"$desk" run "$dir/xmonad-$(uname -m)-linux" --restart; sleep 1.5
+: >"$did"; super b; did_ "^mine: ü" "Super+B is not mine on xmonad"
+key -M logo -M alt -k y -m alt -m logo; shown weather; key -k Escape; opened ""
+super 2; super 1
+ok "on xmonad both keys work after a restart, and the others still do"
+
+ask open keys; opened keys; key mine; sleep 0.4; shot keys; key -k Escape; sleep 0.3; key -k Escape; opened ""
+if command -v node >/dev/null; then
+  node --input-type=module - "$repo/quickshell/.config/quickshell/island" "$conf/keys/island.json" <<'JS' || fail "the list of keys is wrong"
+import assert from "node:assert"; import { readFileSync } from "node:fs";
+const { replaced } = await import(process.argv[2] + "/panels/keylist.mjs");
+const read = f => JSON.parse(readFileSync(f)).keys, all = read(process.argv[2] + "/keys.json"), own = read(process.argv[3]);
+for (const kind of ["xmonad", "niri", "hyprland"]) {
+	const b = replaced(all, own, kind).filter(k => k.keys.join() === "Super,B");
+	assert.deepEqual(b.map(k => [k.does, k.group]), [["Mine", "Your own"]]);
+	assert.equal(replaced(all, [], kind).length, all.filter(k => k.on.includes(kind)).length);
+}
+JS
+  ok "the island lists them in place of the ones they replace"
+fi
+
+# Mistakes: each is reported, and the keys stay as they were.
+cp "$conf/keys/xmonad" "$out/xmonad-before"
+wrong() { # what own.toml says, what must be said
+  printf '%b' "$1" >"$conf/keys/own.toml"
+  ! own || fail "this was taken: $1"
+  grep -q "$2" "$out/own.log" && grep -q "Nothing was changed" "$out/own.log" || fail "instead of '$2': $(cat "$out/own.log")"
+  cmp -s "$out/xmonad-before" "$conf/keys/xmonad" && ! ls "$conf"/keys/*.new >/dev/null 2>&1 || fail "it changed something: $1"
+}
+wrong '[[key]\n' "no TOML.*line 1"
+wrong '[[key]]\nkeys = "M-ü"\ndoes = "x"\nrun = "x"\n' "M-ü: not a key"
+wrong '[[key]]\nkeys = "M-b"\ndoes = "x"\nxmonad = "kill"\n' "xmonad is Haskell"
+wrong '[[key]]\nkeys = "M-b"\ndoes = "x"\n[[key]]\nkeys = "M-n"\nrun = 3\n' "M-b: it does nothing"
+wrong '[[key]]\nkeys = "M-b"\ndoes = "x"\nrun = "x"\n[[key]]\nkeys = "M-b"\ndoes = "y"\nrun = "y"\n' "M-b: bound twice"
+if command -v niri >/dev/null; then wrong '[[key]]\nkeys = "M-b"\ndoes = "x"\nniri = "no-such-thing;"\n' "niri does not take these"; fi
+ok "a mistake in own.toml is reported, and the keys are as they were"
+
+if command -v fish >/dev/null; then
+  cp -rL "$repo/fish/.config/fish" "$conf/fish"
+  in_fish() { "$desk" run fish -i -c 'abbr --query gs; and echo "ours, $mine"' >"$out/fish.log" 2>&1 || true; }
+  printf 'no_such_command\nset -g mine mine\n' >"$conf/fish/own.fish"; in_fish
+  grep -q "^ours, mine" "$out/fish.log" && grep -q "own.fish (line 1)" "$out/fish.log" || fail "fish does not read own.fish, or does not report the mistake in it: $(cat "$out/fish.log")"
+  rm "$conf/fish/own.fish"; in_fish; grep -q "^ours, $" "$out/fish.log" && ! grep -q "own.fish" "$out/fish.log" || fail "fish without own.fish: $(cat "$out/fish.log")"
+  ok "fish reads own.fish, reports a mistake in it and goes on"
+fi
+
+if command -v Hyprland >/dev/null; then
+  hypr() { XDG_RUNTIME_DIR=$dir/run HOME=$dir/home Hyprland --i-am-really-stupid --verify-config -c "$conf/hypr/hyprland.lua" >"$out/hypr.log" 2>&1; grep -q "config ok" "$out/hypr.log" || fail "Hyprland does not accept its config: $(tail -5 "$out/hypr.log")"; }
+  echo 'print("own.lua was read")' >"$conf/hypr/own.lua"
+  hypr; grep -q "own.lua was read" "$out/hypr.log" && ! grep -q "own settings:" "$out/hypr.log" || fail "Hyprland did not read own.lua: $(grep hlPrint "$out/hypr.log")"
+  echo 'hl.no_such_thing()' >"$conf/hypr/own.lua"
+  hypr; grep -q "own settings: .*own.lua:1:" "$out/hypr.log" || fail "Hyprland does not say where the mistake is: $(tail -5 "$out/hypr.log")"
+  ok "Hyprland takes them, and reports a mistake in own.lua while the rest still loads"
+fi
+
+command -v niri >/dev/null || { clean; exit 0; }
+# niri as Watari starts it, in a window of this desktop, where it gets every key.
+in_env=(LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$tools/lib" WATARI_DESK=xmonad XDG_CURRENT_DESKTOP=river XDG_STATE_HOME="$dir/home/.local/state")
+echo 'nonsense' >"$conf/niri/own.kdl"
+"$desk" run env "${in_env[@]}" setsid watari live niri >"$out/niri.log" 2>&1 &
+there() { sock=$(ls "$dir"/run/niri.*.sock 2>/dev/null | head -1); [ -S "${sock:-}" ]; }
+for _ in $(seq 5); do ! wait_ there || break; done
+there || fail "niri did not start: $(tail -3 "$out/niri.log")"
+trap 'NIRI_SOCKET=$sock niri msg action quit --skip-confirmation >/dev/null 2>&1 || true; "$desk" stop; rm -rf "$bin"' EXIT
+for _ in $(seq 5); do ! wait_ has_ "without your own.kdl.*unexpected node.*own.kdl:1:1" || break; done
+did_ "without your own.kdl" "the mistake in own.kdl is not reported"
+# With a real keyboard's key codes: wtype makes up its own, which a desktop in a window cannot read.
+sleep 1; printf 'd 125\ns 80\nd 48\ns 80\nu 48\nu 125\n' >"$dir/kin"; did_ "^mine: ü" "Super+B is not mine on niri"
+ok "niri starts without a broken own.kdl, says so, and has the repo's keys and mine"
+clean

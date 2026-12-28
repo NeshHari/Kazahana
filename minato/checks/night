@@ -1,0 +1,18 @@
+# Night light: a program gives the screens their colours, and takes them back.
+. "$MINATO_HERE/checks/common"
+"$try" start 1280x800,1280x800
+colours() { ask colours | sed 's/.*: //' | tr '\n' ' '; }
+warm() { ask colours | grep -c 'Some(\[6[0-9]*, [2-5][0-9]*, [1-4][0-9]*\])' || true; }
+is "at first no program has set them" "$(colours)" "None None "
+"$try" run gammastep -r -m wayland -P -l 50:0 -t 3500:3500 >"$TRY_DIR/gamma.log" 2>&1 & night=$!
+sleep 1.5
+is "gammastep is here" "$(command -v gammastep >/dev/null && echo yes)" yes
+is "gammastep makes both warmer" "$(warm)" 2
+is "a second one is turned away" "$(run timeout 3 gammastep -m wayland -P -O 5000 2>&1 | grep -ciE 'fail|exclusive|support' | sed 's/^[1-9].*/some/')" some
+is "and the first one keeps them" "$(warm)" 2
+o plug 1280x800; for _ in $(seq 40); do sleep 0.2; [ "$(warm)" != 3 ] || break; done
+is "a new screen gets them too" "$(warm)" 3
+o unplug HEADLESS-3; sleep 0.5
+kill $night; wait $night 2>/dev/null || true; sleep 0.5
+is "it ends, and they are as they were" "$(colours)" "None None "
+clean

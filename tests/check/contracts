@@ -1,0 +1,906 @@
+#!/usr/bin/env python3
+# The rules for the source files, checked in seconds and without a desktop.
+"""The rules of docs/WIDGETS.md and docs/ARCHITECTURE.md that a program can check.
+
+    tests/check/contracts               all of them
+    tests/check/contracts WORD...       only rules with one of these words in their name
+    tests/check/contracts --names widgets|panels|picks|themes
+                                        what the island can open, one a line, for other checks
+
+Each rule is one function below. Its docstring says what must hold; it returns
+one line for each violation. MAY lists the exceptions with their reasons, and
+exceptions that are no longer needed are reported. If Quickshell is installed,
+every QML file is also loaded and every widget created, without a screen.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+from collections import Counter
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+ISLAND = ROOT / "quickshell/.config/quickshell/island"
+CHECKS = ROOT / "tests/check"
+
+# Exceptions: the rule, the file (a folder ends in /), the reason.
+MAY = [
+    ("colours", "Look.qml", "the source of all colours: these are the defaults until a theme is read"),
+    ("colours", "seseragi/", "a separate library that knows no themes: these are only defaults"),
+    ("colours", "Bar.qml", "a shade over what lies behind, black or white in every theme"),
+    ("colours", "Bubble.qml", "the shine on a drop of water"),
+    ("colours", "parts/Press.qml", "the light of a ring on water, white by night in every theme"),
+    ("colours", "Curtain.qml", "a mask: white means visible, it is not a colour on the screen"),
+    ("colours", "bar/Liquid.qml", "only a default, as in seseragi"),
+    ("colours", "bar/Peek.qml", "a shade over a picture"),
+    ("colours", "parts/SkyScene.qml", "it draws the light of the sky, which includes white and black"),
+    ("colours", "shabon/Strand.qml", "the light of the moon or sun painted on the wall, as it falls on the bubbles"),
+    ("animations", "Theme.qml", "the colours of one theme fade to the next; nothing moves"),
+    ("animations", "parts/Press.qml", "only its colour under the pointer; the press itself is a spring"),
+    # The lock and the login: a full-screen picture, read from a distance.
+    ("colours", "door/", "the colours of a picture, a set for each theme, in the light of the hour"),
+    ("colours", "parts/Twig.qml", "the light on a berry, white in every theme"),
+    *[("animations", f, "under Less motion one picture fades into the next; nothing moves") for f in ("door/Scene.qml", "parts/Door.qml")],
+    *[("sizes", f, "it scales with the screen and is read from a distance") for f in ("greeter.qml", "parts/Door.qml", "parts/DoorEdge.qml", "door/Demo.qml")],
+    ("unused", "door/places/", "door/Scene.qml loads each by the name of its wallpaper"),
+    ("unused", "door-demo.qml", "run by hand, to see the lock's scenery without locking"),
+    ("sizes", "parts/Frames.qml", "a tool for measuring, not a part of the desktop"),
+    ("watched", "Watched.qml", "it is the replacement for FileView the rule asks for"),
+    ("pictures", "Curtain.qml", "windows at their real size, so that the mask shows no steps"),
+    *[("pictures", f, "a small copy of the wallpaper, made to be blurred") for f in ("Backdrop.qml", "Bar.qml")],
+    ("pictures", "shabon/Strand.qml", "the bar's small copy of the wallpaper, at the same size so that it is loaded only once; only its light is used"),
+    ("unused", "greeter.qml", "the login screen, installed by setup.sh"),
+    ("unused", "tests/check/light-probe", "run by hand: how long each panel takes from its key, also on a weak machine (QUOTA=)"),
+    ("unused", "tests/check/clockstate.py", "run by hand, for pictures of the clock: STATE= of tests/check/snap"),
+    ("long", "quickshell/.config/quickshell/island/sums.mjs", "the list of towns is one text, split at its line breaks: a new break would change it"),
+    ("shell", "quickshell/.config/quickshell/island/Desk.qml", "one fixed text, `says`; the words go in as $1, $2"),
+    ("shell", "quickshell/.config/quickshell/island/panels/Picker.qml", "its callers give fixed lines; the words go in as $1, $2"),
+    ("shell", "quickshell/.config/quickshell/island/parts/FilePreview.qml", "only numbers that it worked out itself are pasted; the path is $1"),
+    ("long", "site/jar.js", "the drawing of the jar is one template: a line break inside would become part of the page"),
+]
+used = set()
+sys.dont_write_bytecode = True
+
+
+def module(path):
+    """Imports one of our programs that has no .py extension."""
+    loader = SourceFileLoader(Path(path).name + "_", str(ROOT / path))
+    m = module_from_spec(spec_from_loader(loader.name, loader))
+    loader.exec_module(m)
+    return m
+
+
+def allowed(rule, path):
+    for r, f, _ in MAY:
+        if r == rule and (path == f or f.endswith("/") and path.startswith(f)):
+            used.add((r, f))
+            return True
+    return False
+
+
+def read(p):
+    return p.read_text(errors="replace")
+
+
+def island(*ends):
+    """The island's files with these extensions, by relative path."""
+    return {str(p.relative_to(ISLAND)): p for p in sorted(ISLAND.rglob("*")) if p.suffix in ends and p.is_file()}
+
+
+def bare(text):
+    """QML or JavaScript without comments, line numbers unchanged."""
+    keep = r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`(?:\\.|[^`\\])*`'
+    return re.sub(keep + r"|//[^\n]*|/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m[0]) if m[0].startswith("/") else m[0], text, flags=re.S)
+
+
+def lines(rule, pattern, files, say):
+    """Every line of these files that matches the pattern, except in files MAY allows."""
+    out = []
+    for name, p in files.items():
+        hits = [i for i, l in enumerate(bare(read(p)).split("\n"), 1) if re.search(pattern, l)]
+        if hits and not allowed(rule, name):
+            out += [f"{name}:{i}: {say}" for i in hits]
+    return out
+
+
+def entries(file):
+    """The entries of the list in Stream.qml or Panels.qml."""
+    text = read(ISLAND / file)
+    text = text[text.index("property var ours: ["):]
+    text = bare(text[:text.index("\n\t]")])
+    return [{k: v for k, v in re.findall(r'(\w+): (?:"([^"]*)")', l)} | {"picks": "picks: true" in l} for l in re.split(r"\n\t\t(?=\{)", text) if "name:" in l]
+
+
+WIDGETS, PANELS = entries("Stream.qml"), entries("Panels.qml")
+NAMES = {"widgets": [w["name"] for w in WIDGETS], "panels": [p["name"] for p in PANELS if not p["picks"]], "picks": [p["name"] for p in PANELS if p["picks"]],
+         "themes": [t["name"] for t in json.loads(read(ISLAND / "themes/index.json"))["themes"]]}
+
+
+def said_words():
+    """The commands a key can send to Desk.qml, and the old names of widgets."""
+    text = read(ISLAND / "Desk.qml")
+    text = text[text.index("function key("):]
+    others = re.search(r"others: \(\{(.*?)\}\)", read(ISLAND / "Stream.qml"), re.S)[1]
+    return set(re.findall(r'case "([a-z]+)":', text)) | set(re.findall(r"(\w+):", others))
+
+
+# ---- The rules
+
+def r_lists():
+    """everything in Stream.qml and Panels.qml has its file, its words and a unique name"""
+    out = [f"{n} is there {c} times" for n, c in Counter(w["name"] for w in WIDGETS + PANELS).items() if c > 1]
+    out += [f"{w['name']} is a widget or panel, and a word of Desk.key as well" for w in WIDGETS + PANELS if w["name"] in said_words() - {"menu"}]
+    desk = read(ISLAND / "Desk.qml")
+    words = set(re.findall(r'"(\w+)"', re.search(r"property var said: \[(.*?)\]", desk, re.S)[1]))
+    out += [f"Desk.qml: \"{w}\" is in only one of said and key()" for w in words ^ set(re.findall(r'case "([a-z]+)":', desk[desk.index("function key("):]))]
+    quiet = set(re.search(r'opensNothing = words "([^"]*)"', read(ROOT / "xmonad/.config/xmonad/lib/Custom/MyIsland.hs"))[1].split())
+    out += [f"MyIsland.hs, opensNothing, and said in Desk.qml: \"{w}\" is in only one" for w in quiet ^ (words - {"menu"})]
+    for folder, all_ in (("stream", WIDGETS), ("panels", PANELS)):
+        out += [f"{w['name']}: there is no {folder}/{w.get('file')}.qml" for w in all_ if not (ISLAND / folder / f"{w.get('file')}.qml").is_file()]
+    out += [f"Stream.qml, {w['name']}: no {f}" for w in WIDGETS for f in ("title", "symbol", "about") if not w.get(f)]
+    out += [f"Panels.qml, {w['name']}: a title but no symbol" for w in PANELS if w.get("title") and not w.get("symbol")]
+    return out
+
+
+def r_keys():
+    """every key in keys/keys.toml calls something that exists"""
+    known = said_words() | {n for l in NAMES.values() for n in l}
+    main = read(ROOT / "watari/src/main.rs")
+    # "word" at the start of an arm in run(), or at the start of a line in the table of commands.
+    commands = set(re.findall(r'[\[(]\s*(?:&\[)?"([a-z-]+)"', main)) | set(re.findall(r'^\s*(?:mod \w+: )?"([a-z-]+)", "', main, re.M))
+    out = []
+    # As keys/build reads them, with the short forms expanded.
+    build = module("keys/build")
+    try:
+        entries_ = build.load()[0]
+    except build.Wrong as w:
+        return str(w).split("\n")
+    for k in entries_:
+        asks = {}
+        for desk, pattern in (("xmonad", r'\bisland "([^"]+)"'), ("niri", r'"watari" "ui"((?: "[^"]+")+)'), ("hyprland", r'\bui\("([^"]+)"\)')):
+            for said in re.findall(pattern, k.get(desk, "")):
+                asks[desk] = " ".join(said.replace('"', " ").split())
+                if asks[desk].split()[0] not in known:
+                    out.append(f"{k['keys']} in {desk}: the island knows no \"{asks[desk]}\"")
+            line = k.get(desk, "")
+            for c in re.findall(r'"watari" "([a-z-]+)"|\bwatari ([a-z-]+)', line):
+                if (c[0] or c[1]) not in commands:
+                    out.append(f"{k['keys']} in {desk}: watari has no command \"{c[0] or c[1]}\"")
+            for s in re.findall(r"~/scripts/([\w.-]+)", line):
+                if not os.access(ROOT / "scripts/scripts" / s, os.X_OK):
+                    out.append(f"{k['keys']} in {desk}: there is no scripts/{s} that can be run")
+            for script, word in re.findall(r"~/scripts/([\w.-]+) (\w+)", line):
+                if not re.search(rf"^{word}\)", read(ROOT / "scripts/scripts" / script), re.M):
+                    out.append(f"{k['keys']} in {desk}: scripts/{script} knows no \"{word}\"")
+            # Only commands whose arguments the table in main.rs lists as [one|two]; the rest are described in prose.
+            for c, word in re.findall(r'watari"? "?(close|free|theme|wallpaper|pointer)"? "?(\w+)', line):
+                usage = re.search(rf'"{c}", "([^"]*)"', main)
+                if usage and word not in re.findall(r"\w+", usage[1]):
+                    out.append(f"{k['keys']} in {desk}: \"watari {c}\" knows no \"{word}\"")
+        if len(set(asks.values())) > 1:
+            out.append(f"{k['keys']} asks the island for different things: {asks}")
+    # A held key acts once on niri, as on the other desktops, except for steps and sizes.
+    for l in read(ROOT / "niri/.config/niri/keys.kdl").split("\n"):
+        if re.search(r"\{ (spawn|close|toggle|fullscreen|maximize|consume|expel|focus-workspace \"|focus-\w+-previous;)", l) and "repeat=false" not in l and not re.search(r'"(volume|brightness)"|focus size', l) and "focus-monitor" not in l:
+            out.append(f"keys.kdl: held down, niri does this over and over: {l.strip()}")
+    hypr, own = bare(read(ROOT / "hypr/.config/hypr/hyprland.lua").replace("--", "//")), bare(read(ROOT / "niri/.config/niri/config.kdl"))
+    if any("togglesplit" in k.get("hyprland", "") for k in entries_) and "preserve_split = true" not in hypr:
+        out.append("hyprland.lua: togglesplit does nothing without dwindle's preserve_split")
+    if "workspace-auto-back-and-forth" in own:
+        out.append("config.kdl: the key of the workspace in use goes somewhere else on niri alone; M-S-z is for that")
+    return out
+
+
+def r_colours():
+    """no literal colours in the island: they all come from Theme.qml"""
+    return lines("colours", r'"#[0-9a-fA-F]{3,8}"|"(white|black|gray|grey|silver)"|Qt\.(rgba|hsla|hsva)\( *[0-9.]+ *, *[0-9.]*[1-9]', island(".qml"), "a literal colour; use Theme, or Theme.hue(\"sky\")")
+
+
+def r_sizes():
+    """no literal text sizes: they come from Theme.type"""
+    return lines("sizes", r"pixelSize: *[0-9.]+|pointSize", island(".qml"), "a literal text size; use Theme.type")
+
+
+def r_animations():
+    """everything that moves is a spring: no NumberAnimation, no Behavior"""
+    return lines("animations", r"\b(Number|Color|Property|Sequential|Parallel|Smoothed|Spring|Rotation|Path)Animation\b|\bBehavior on\b|\bAnimator\b|\bTransition \{", island(".qml"), "not a spring; use Spring from seseragi")
+
+
+def r_themes():
+    """watari knows every theme and its other half, each has its picture, and the accents have one order and one set of names"""
+    words = lambda t: re.findall(r'"(\w+)"', t)
+    here = words(re.search(r"^ACCENTS = \[(.*?)\]", read(ROOT / "themes/build"), re.S | re.M)[1])
+    watari = words(re.search(r"const NAMES[^=]*=\s*\[(.*?)\]", read(ROOT / "watari/src/accent.rs"), re.S)[1])
+    out = [] if watari == here else [f"watari/src/accent.rs has {watari}, themes/build {here}"]
+    files = sorted((ROOT / "themes").glob("*.toml"))
+    known = words(re.search(r"const ALL[^=]*=\s*\[(.*?)\]", read(ROOT / "watari/src/theme.rs").replace("-", "_"), re.S)[1])
+    if sorted(known) != sorted(p.stem.replace("-", "_") for p in files):
+        out.append(f"watari/src/theme.rs, ALL, has {', '.join(known).replace('_', '-')}; the files are {', '.join(p.stem for p in files)}")
+    for p in files:
+        theme = tomllib.loads(read(p))
+        # Watari tells the pair, and which of the two is light, from the name alone.
+        light = p.stem == "light" or p.stem.endswith("-light")
+        other = {"dark": "light", "light": "dark"}.get(p.stem) or (p.stem.removesuffix("-light") if light else p.stem + "-light")
+        if (theme["pair"], theme["light"]) != (other, light):
+            out.append(f"themes/{p.name}: a theme is a pair, NAME and NAME-light; here pair is {other} and light {str(light).lower()}")
+        picture = f"wallpapers/wallpapers/{theme.get('walls', p.stem)}/{theme.get('wallpaper', 'nagisa.png')}"
+        if not (ROOT / picture).is_file():
+            out.append(f"themes/{p.name}: there is no {picture}")
+        own = theme["roles"]["accents"]
+        if own != [a for a in here if a in own]:
+            out.append(f"themes/{p.name} has {own}, which is not in the order of {here}")
+        half = next((q for q in files if q.stem == other), None)
+        if half and tomllib.loads(read(half))["roles"]["accents"] != own:
+            out.append(f"themes/{p.name} has other accents than {half.name}: a choice would change with the light")
+    return out
+
+
+# The colour arithmetic of Look.qml, repeated here with colours as three numbers from 0 to 1.
+def rgb(h):
+    return [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+
+
+def mix(a, b, k):
+    return [x + (y - x) * k for x, y in zip(a, b)]
+
+
+def lum(c):
+    return sum(k * (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4) for k, v in zip((0.2126, 0.7152, 0.0722), c))
+
+
+def lightness(c):
+    """How light a colour looks, as Theme.lightness reckons it."""
+    r, g, b = (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c)
+    return (0.2105 * (0.4122 * r + 0.5363 * g + 0.0514 * b) ** (1 / 3) + 0.7936 * (0.2119 * r + 0.6807 * g + 0.1074 * b) ** (1 / 3)
+            - 0.0041 * (0.0883 * r + 0.2817 * g + 0.63 * b) ** (1 / 3))
+
+
+def by_day(what, file="Look.qml"):
+    """A number that Look.qml sets for light and for dark themes, in that order."""
+    return [float(x) for x in re.search(what + r"[^\n]*lightTheme \? ([\d.]+) : ([\d.]+)", read(ISLAND / file)).groups()]
+
+
+def breathe(c, lead, light):
+    """A colour tinted with the accent, as Theme.breathe does it."""
+    side = lambda q: (q[0] - q[1], (q[0] + q[1]) / 2 - q[2])
+    a, b = side(c), side(lead)
+    near = (a[0] * b[0] + a[1] * b[1]) / max(0.0001, (a[0] ** 2 + a[1] ** 2) ** 0.5 * (b[0] ** 2 + b[1] ** 2) ** 0.5)
+    m = mix(c, lead, by_day("real breath:")[0 if light else 1] * (0.62 + 0.38 * near))
+    k = ((lum(c) + 0.001) / (lum(m) + 0.001)) ** (1 / 2.2)
+    return [min(1, v * k) for v in m]
+
+
+def ground(theme):
+    """The background of the island and Utakata in a theme with its default accent: contracts --ground THEME."""
+    t = json.loads(read(ISLAND / "themes" / f"{theme}.json"))
+    return "".join(f"{round(v * 255):02X}" for v in breathe(rgb(t["roles"]["ground"]), rgb(t["accent"]), t["light"]))
+
+
+def r_accents():
+    """in every theme with every accent all text is readable: contrast 7 to 1 for body text, 4.5 for the rest, on ground, card, selection, switched-on tiles and both ends of the hero"""
+    text = read(ISLAND / "Look.qml")
+    tint, step, dim, on = by_day("real leastTint:"), by_day("real pointedStep:"), by_day("real leastDim:"), by_day("color lively:")
+
+    deep = by_day("color deep:", "parts/Danger.qml")
+
+    def contrast(a, b):
+        x, y = sorted((lum(a), lum(b)), reverse=True)
+        return (x + 0.05) / (y + 0.05)
+
+    out = []
+    for p in sorted((ISLAND / "themes").glob("*.json")):
+        t = json.loads(read(p))
+        if "accents" not in t:
+            continue
+        n = 0 if t["light"] else 1
+        role = {k: rgb(v) for k, v in t["roles"].items()}
+        for name, lead, end in zip(t["accentNames"], map(rgb, t["accents"]), map(rgb, t["companions"])):
+            lean = lambda c: breathe(c, lead, t["light"])
+
+            def readable(c, need, papers):
+                got, part = c, 0.04
+                while part <= 1 and any(contrast(got, q) < need for q in papers):
+                    got, part = mix(c, [0, 0, 0] if t["light"] else [1, 1, 1], part), part + 0.04
+                return got
+
+            below, card = lean(role["ground"]), lean(role["raised"])
+            part, was = tint[n], lightness(below)
+            while part < 0.4 and abs(lightness(mix(below, lead, part)) - was) < abs(lightness(card) - was) + step[n]:
+                part += 0.01
+            picked = mix(below, lead, part)
+            papers = [below, card, picked]
+            quiet, sheet = dim[n], lean(role["surface"])
+            while t["light"] and quiet < 0.3 and lightness(mix(sheet, lead, quiet)) > lightness(card) - 0.02:
+                quiet += 0.01
+            marked = [*papers, mix(card, lead, quiet)]
+            lively = mix(card, lead, on[n])
+            dark = rgb("#11111b")
+            red = readable(role["error"], 4.5, papers)
+            ink = role["ground"] if contrast(role["ground"], lead) >= 4.5 else max((role["ground"], role["surface"], dark), key=lambda c: contrast(c, lead))
+            says = [("writing", readable(role["text"], 7, papers), papers, 7), ("soft words", readable(lean(role["soft"]), 5.8, papers), papers, 4.5),
+                    ("faint words", readable(lean(role["faint"]), 4.5, papers), papers, 4.5), ("the accent", readable(lead, 4.5, marked), marked, 4.5),
+                    ("its companion", readable(end, 4.5, marked), marked, 4.5), ("the sign of what is on", readable(lead, 4.5, [lively]), [lively], 4.5),
+                    ("writing on the hero", ink, [lead, mix(lead, end, 0.5), end], 4.5),
+                    ("what asks for the second press", below, [red, mix(red, readable(role["text"], 7, papers), deep[n])], 4.5)]
+            for what, c, on_, need in says:
+                least = min(contrast(c, q) for q in on_)
+                if least < need - 0.01:
+                    out.append(f"{t['name']}, {name}: {what} is {least:.2f} to 1, needs {need}")
+    return out
+
+
+def r_escape():
+    """Tab and closing by Escape belong to the stream, not to a widget"""
+    stream = {n: p for n, p in island(".qml").items() if n.startswith("stream/")}
+    return (lines("escape", r"onTabPressed|onBacktabPressed|Key_Tab\b|Key_Backtab\b", stream, "Tab goes to the next widget, always")
+            + lines("escape", r"Escape.*Desk\.close\(\)", stream, "the stream closes by itself; take Escape only to go a step back"))
+
+
+def r_aloud():
+    """whatever can be pressed says to a screen reader what it does: a button by its words, anything else in `aloud`"""
+    out = []
+    for name, p in island(".qml").items():
+        if name.startswith(("seseragi/", "parts/Button.qml", "parts/Toggle.qml", "control/Spot.qml")):
+            continue
+        text = read(p)
+        own = {m[1]: (m[2], own_lines(text, m.end())) for m in re.finditer(r"\bcomponent (\w+): (\w+) \{", text)}
+        kinds = ["Press", "Button", "Toggle", "Slide", *(k for k, (of, _) in own.items() if of in ("Press", "Button", "Toggle", "Slide"))]
+        for m in re.finditer(r"^(?!\s*//).*?(?<!: )\b(%s) \{" % "|".join(kinds), text, re.M):
+            made, said = own.get(m[1], (m[1], "")), own_lines(text, m.end())
+            need = r"\b(aloud|text): " if made[0] == "Button" else r"\baloud: "
+            # What a component does may also be said where it is used, so only those places count.
+            if re.search(r"\bcomponent \w+: $", m[0][:-len(m[1]) - 2]) or re.search(need, said + made[1]):
+                continue
+            out.append(f"{name}:{text.count(chr(10), 0, m.end()) + 1}: a {m[1]} that does not say what it does")
+    return out
+
+
+def own_lines(text, start):
+    """what stands in the braces that open before `start`, without what stands in braces inside them"""
+    depth, out = 1, []
+    for q in re.finditer(r'"(?:\\.|[^"\\\n])*"|//[^\n]*|[{}]|[^"/{}]+|/', text[start:]):
+        depth += {"{": 1, "}": -1}.get(q[0], 0)
+        if not depth:
+            break
+        if depth == 1:
+            out.append(q[0])
+    return "".join(out)
+
+
+def r_idle():
+    """nothing in a widget keeps running while it is hidden"""
+    stream = {n: p for n, p in island(".qml").items() if n.startswith("stream/")}
+    return lines("idle", r"\brunning: true\b", stream, "always running; use \"running: root.live\"")
+
+
+def r_traps():
+    """no property or signal has a name that QML already uses or takes for a signal handler"""
+    return lines("traps", r"\bproperty +(?:readonly +)?[\w.<>]+ +on[A-Z]\w*|\bsignal (left|right|top|bottom|data|parent|state|focus)\b", island(".qml"), "QML has this name already, or takes it for a signal's handler")
+
+
+def r_twice():
+    """no id has the name of a property that is meant beside it: QML takes the id, and the property is never read there"""
+    head = re.compile(r"(?:^|[\s:{;\[,(])(component\s+\w+\s*:\s*)?([A-Z]\w*(?:\.[A-Z]\w*)*)(?:\s+on\s+[\w.]+)?\s*$")
+    made, out = ("Component", "Repeater", "Instantiator", "Variants", "Loader", "LazyLoader", "ListView"), []
+    for name, p in island(".qml").items():
+        # Without words in quotes, everything stays in its place.
+        s = re.sub(r'"(?:\\.|[^"\\\n])*"', lambda m: " " * len(m[0]), bare(read(p)))
+        open_, objects = [], []
+        for m in re.finditer(r"[{}]", s):
+            if m[0] == "}":
+                if open_ and (o := open_.pop()): o["to"] = m.start()
+                continue
+            before = s[max(0, m.start() - 120):m.start()]; h = head.search(before); o = None
+            if h:
+                up = next((x for x in reversed(open_) if x), None)
+                # What is made from a component has names of its own.
+                own = not up or h[1] or up["is"] in made or re.search(r"([dD]elegate|[cC]omponent)\s*:\s*[\w.]+\s*$", before)
+                o = {"from": m.end(), "to": len(s), "unit": m.start() if own else up["unit"], "is": h[2]}; objects.append(o)
+            open_.append(o)
+        def owner(at): return max((o for o in objects if o["from"] <= at < o["to"]), key=lambda o: o["from"], default=None)
+        ids = {(m[1], (owner(m.start()) or {}).get("unit")) for m in re.finditer(r"\bid\s*:\s*(\w+)\s*(?=[;\n}])", s)}
+        for m in re.finditer(r"\bproperty\s+(alias|[\w.<>]+)\s+(\w+)", s):
+            n, o = m[2], owner(m.start())
+            if not o or (n, o["unit"]) not in ids or m[1] == "alias" and re.match(rf"\s*:\s*{n}\b", s[m.end():]): continue
+            for u in re.finditer(rf"(?<![\w.]){n}\b(?!\s*:)", s[o["from"]:o["to"]]):
+                at = o["from"] + u.start()
+                if owner(at) is o and not re.search(r"((property\s+[\w.<>]+|const|let|function)\s|\bid\s*:)\s*$", s[max(0, at - 40):at]):
+                    out.append(f"{name}:{s.count(chr(10), 0, at) + 1}: \"{n}\" is a property here and also an id: QML takes the id")
+    return out
+
+
+def r_engine():
+    """nothing is used that Node has and Qt's JavaScript lacks: a test passes there, and the island fails, some of it without a word"""
+    code = {n: p for e in (".qml", ".mjs", ".js") for n, p in island(e).items() if not n.startswith("tests/")}
+    return lines("engine", r"\bObject\.(fromEntries|groupBy|hasOwn)\b|\bMap\.groupBy\b|\bPromise\.(allSettled|any|withResolvers)\b"
+                 r"|\.(flatMap|findLast|findLastIndex|toSorted|toReversed|toSpliced|replaceAll|matchAll|trimStart|trimEnd|isWellFormed)\(|\]\.at\(|\.at\(-"
+                 r"|\b(structuredClone|queueMicrotask|setTimeout|globalThis|TextDecoder|Intl)\b|\(\?<[=!A-Za-z]|\\p\{", code, "Qt's JavaScript does not have this")
+
+
+def r_watched():
+    """every watched file uses Watched, which does not miss a change that arrives while it is reading"""
+    return lines("watched", r"\bonFileChanged\s*:", island(".qml"), "a change that arrives while it is reading would be lost: use Watched { path: … } instead of FileView")
+
+
+def r_opens():
+    """what is opened for somebody goes through Desk.start, which keeps the island's own settings from it"""
+    return lines("opens", r"\.execute\(\)|execDetached\(.*(xdg-open|terminal\.sh|lock\.sh)", island(".qml"), "a program would inherit how the island's memory is given back: use Desk.start(words, folder)")
+
+
+def r_pictures():
+    """a picture is loaded at the size it is shown at, in pixels: Photo works that out, not a fixed number"""
+    return lines("pictures", r"\bsourceSize(\.\w+)?: *(Qt\.size\( *)?[0-9]|\bsourceSize\b.*, *[1-9][0-9]*\)|\bIconImage\b|\bClippingRectangle\b", island(".qml"), "too few or too many pixels on another screen: use Photo { shown: … } in a Clip")
+
+
+def r_said():
+    """every singleton and every shared part has a comment at its top that says what it is"""
+    out = []
+    for name, p in island(".qml").items():
+        text = read(p)
+        if not ("pragma Singleton" in text or name.startswith("parts/")) or name.startswith("seseragi/"):
+            continue
+        first = re.search(r"((?:^//.*\n)+)^[A-Z][\w.]* \{", text, re.M)
+        opened = re.search(r"^[A-Z][\w.]* \{", text, re.M)
+        if (not first or first.end() != opened.end()) and not allowed("said", name):
+            out.append(f"{name}: no comment above it that says what it is for")
+    return out
+
+
+def r_unused():
+    """no unused files"""
+    files = island(".qml", ".mjs", ".qsb")
+    text = {n: bare(read(p)) for n, p in files.items() if p.suffix != ".qsb"}
+    text["scripts"] = "\n".join(read(p) for p in (ROOT / "scripts/scripts").iterdir() if p.is_file())
+    # Shared parts are there for future widgets, so being documented counts as used.
+    text["parts"] = " ".join(f"{w}.qml" for w in re.findall(r"`(\w+)`", read(ROOT / "docs/WIDGETS.md")))
+    listed = {f"{d}/{w['file']}.qml" for d, all_ in (("stream", WIDGETS), ("panels", PANELS)) for w in all_}
+    out = []
+    for name, p in files.items():
+        if name in listed or name == "shell.qml" or name.startswith(("tests/", "seseragi/")):
+            continue
+        word = re.escape(p.name) if p.suffix != ".qml" else rf"\b{p.stem}\b(?!:)|{re.escape(p.name)}"
+        if not any(re.search(word, t) for n, t in text.items() if n != name and not n.startswith("tests/")) and not allowed("unused", name):
+            out.append(f"{name}: nothing uses it")
+    run = read(CHECKS / "run")
+    elsewhere = run + read(ROOT / "tests/dev/new") + "".join(read(p) for p in CHECKS.iterdir() if p.is_file() and p.suffix != ".nix" and p.name not in ("run", "contracts"))
+    for p in sorted(CHECKS.iterdir()):
+        if p.name.startswith((".", "w-")) or p.name in ("run", "tools.nix") or p.is_dir():
+            continue
+        # tools.nix imports these
+        if p.suffix == ".nix" and re.search(rf"\./{re.escape(p.name)}\b", read(CHECKS / "tools.nix")):
+            continue
+        if not re.search(rf"\b{re.escape(p.name)}\b", elsewhere.replace(read(p), "") if p.name != "looks" else "looks") and not allowed("unused", f"tests/check/{p.name}"):
+            out.append(f"tests/check/{p.name}: no part of tests/check/run uses it")
+    return out
+
+
+def r_checks():
+    """every check can be run, says on its second line what it checks, and every panel is opened by one"""
+    out, texts = [], {}
+    for p in sorted(CHECKS.iterdir()):
+        if not p.is_file() or not read(p).startswith("#!") or p.name.startswith("."):
+            continue
+        texts[p.name] = read(p)
+        name = f"tests/check/{p.name}"
+        if not os.access(p, os.X_OK):
+            out.append(f"{name}: cannot be run (chmod +x)")
+        if not re.match(r"#!.*\n(# |\"\"\")\S", texts[p.name]) and not allowed("checks", name):
+            out.append(f"{name}: its second line does not say what it checks")
+    rest = "\n".join(t for n, t in texts.items() if n not in ("contracts", "looks", "snap"))
+    # tests/check/escape opens every panel in the lists, provided it reads them from --names.
+    out += [f"the panel {p['name']}: no check opens it" for p in PANELS if "contracts\" --names" not in rest and p["name"] != "ask" and not re.search(rf"\b{p['name']}\b", rest)]
+    return out
+
+
+def r_own():
+    """every widget has its own check: some tests/check/w-… names it"""
+    own = "\n".join(read(p) for p in CHECKS.glob("w-*"))
+    out = []
+    for w in WIDGETS:
+        file = f"stream/{w['file']}.qml"
+        if not re.search(rf"\b{w['name']}\b", own) and "Being made" not in read(ISLAND / file) and not allowed("own", file):
+            out.append(f"{file}: no tests/check/w-… goes to \"{w['name']}\"")
+    return out
+
+
+def r_sounds():
+    """every sound of the island is one of the engine's, and nothing plays one past it"""
+    score, voice, qml = read(ROOT / "suikin/src/score.rs"), read(ROOT / "suikin/src/voice.rs"), read(ISLAND / "Sounds.qml")
+    has = set(re.findall(r'\("(\w+)", -?[0-9.]+\),', score)) | {"move", "space"}
+    kinds = re.findall(r"\w+", re.search(r"const RANK = \[(.*?)\]", read(ISLAND / "sounds.mjs"), re.S)[1])
+    out = [f"island/sounds.mjs has \"{k}\", but suikin/src/score.rs does not" for k in kinds if k not in has]
+    out += [f"suikin/src/score.rs has \"{k}\", but the island never asks for it" for k in sorted(has - set(kinds) - {"next", "previous"})]
+    sets, ours = re.findall(r"\w+", re.search(r"var sets: \[(.*?)\]", qml, re.S)[1]), re.findall(r'^    \(\s*"(\w+)",\s*Voice', voice, re.M)
+    if [s for s in sets if s != "off"] != ours:
+        out.append(f"Sounds.qml has the sets {sets}, suikin/src/voice.rs {ours}")
+    for name, p in {**island(".qml"), **{str(p.relative_to(ROOT)): p for d in ("watari/src", "utakata/crates", "scripts/scripts") for p in (ROOT / d).rglob("*") if p.is_file() and "target" not in p.parts}}.items():
+        if re.search(rb"\b(pw-play|paplay|aplay|canberra-gtk-play|mpg123)\b|\bSoundEffect\b", p.read_bytes()):
+            out.append(f"{name}: it plays a sound past the engine: use Sounds.play, watari sounds or the library suikin")
+    return out
+
+
+def r_long():
+    """no line of QML or JavaScript is longer than 200 columns, a tab counting four, unless a text or a pattern in it is. 140 is the aim"""
+    out = []
+    for p in sorted(q for e in ("qml", "js", "mjs") for top in ("quickshell", "seseragi", "site", "tests", "wallpapers") for q in (ROOT / top).rglob(f"*.{e}")):
+        if "/out/" in str(p) or "/.tools/" in str(p):
+            continue
+        for i, l in enumerate(read(p).split("\n"), 1):
+            if len(l.expandtabs(4)) > 200 and len(re.sub(r"//.*|/(?:\\.|[^/\\\s])+/|([\"'`])(?:\\.|(?!\1).)*\1", "", l).expandtabs(4)) > 110:
+                name = str(p.relative_to(ROOT))
+                if not allowed("long", name):
+                    out.append(f"{name}:{i}: longer than 200 columns")
+    return out
+
+
+def r_shell():
+    """the shell scripts written inside QML and JavaScript can be read by a shell (a line break in the wrong place ends them without a word), and are whole texts: a name pasted into one with + or ${} could run a command"""
+    out = []
+    for p in sorted(q for e in ("qml", "js", "mjs") for top in ("quickshell", "seseragi") for q in (ROOT / top).rglob(f"*.{e}")):
+        text, name = read(p), str(p.relative_to(ROOT))
+        for m in re.finditer(r"""(["'])(sh|bash)\1(?:\s*,\s*["'](?:-o|pipefail)["'])*\s*,\s*(["'])-c\3\s*,\s*""", text):
+            line = f"{name}:{text[:m.start()].count(chr(10)) + 1}"
+            whole = re.compile(r"""(["'`])((?:\\.|(?!\1).)*)\1\s*[,\]]""", re.S).match(text, m.end())
+            if not whole or whole[1] == "`" and "${" in whole[2]:
+                if not allowed("shell", name):
+                    out.append(f"{line}: this script is put together: write it as one text and hand over what it needs as $1, $2")
+                continue
+            script = re.sub(r"\\(.)", lambda e: {"n": "\n", "t": "\t"}.get(e[1], e[1]), whole[2], flags=re.S)
+            r = subprocess.run([m[2], "-n"], input=script, capture_output=True, text=True)
+            if r.returncode:
+                out.append(f"{line}: {r.stderr.strip().splitlines()[0]}")
+    return out
+
+
+def r_dashes():
+    """what a notice says comes after "--": a text that begins with a dash is an option to notify-send otherwise, and the notice is lost"""
+    out = []
+    tops = [ROOT / d for d in ("scripts/scripts", "xmonad/.config/xmonad", "watari/src", "utakata/crates", "quickshell")]
+    for p in sorted(q for top in tops for q in top.rglob("*") if q.is_file() and not {"target", ".stack-work", "dist-newstyle"} & set(q.parts)):
+        text = read(p)
+        for m in re.finditer(r"""notify-send(?:["']\)?(?:\.args\()?,?\s*(?:&?\[)?\s*["']-|\s+-)""", text):
+            if not re.search(r"""(?<![\w-])--(?![\w-])""", text[m.end() - 1 : m.end() + 260]):
+                out.append(f"{p.relative_to(ROOT)}:{text[: m.start()].count(chr(10)) + 1}: no -- before the words of this notice")
+    return out
+
+
+def r_written():
+    """the generated files match their sources: keys, themes, motion"""
+    out = []
+    for source, command in (("keys/keys.toml", [sys.executable, "keys/build"]), ("themes/*.toml", [sys.executable, "themes/build"]), ("seseragi/", ["node", "seseragi/build"])):
+        if command[0] == "node" and not shutil.which("node"):
+            late.append("node is not installed: the island's copy of seseragi was not compared")
+            continue
+        r = subprocess.run([*command, "--check"], cwd=ROOT, capture_output=True, text=True)
+        if r.returncode:
+            out.append(f"{source}: {(r.stderr or r.stdout).strip()}")
+    return out
+
+
+def whole(path):
+    """A shader's text with its includes, in the order of seseragi/shaders/build.sh."""
+    text = path.read_bytes()
+    return text + b"".join(whole(path.parent / i.decode()) for i in re.findall(rb'^[ \t]*#[ \t]*include[ \t]*"(.*)"', text, re.M))
+
+
+def r_shaders():
+    """each built shader of Seseragi matches its source and includes"""
+    here = ROOT / "seseragi/shaders"
+    sums = here / "built.sums"
+    built = {f: s for s, f in (l.split() for l in sums.read_text().splitlines())} if sums.exists() else {}
+    out = []
+    for f in sorted([p.name for k in ("*.frag", "*.vert") for p in here.glob(k)] + [f"../effects/shaders/{p.name}" for p in here.glob("../effects/shaders/*.frag")]):
+        was = built.pop(f, None)
+        try:
+            now = hashlib.sha256(whole(here / f)).hexdigest()
+        except FileNotFoundError as e:
+            out.append(f"{f} includes {Path(e.filename).name}, which is not there")
+            continue
+        if not (here / f"{f}.qsb").exists() or not was:
+            out.append(f"{f} was never built: seseragi/shaders/build.sh {f}")
+        elif was != now:
+            out.append(f"{f}, or what it includes, changed after it was built: seseragi/shaders/build.sh {f}")
+    # Qt's own vertex shader is in GLSL ES 100, ours are in 300: NVIDIA's driver joins the two, another may refuse.
+    for name, p in {**island(".qml"), **{f"seseragi/{p.relative_to(ROOT / 'seseragi')}": p for p in (ROOT / "seseragi").rglob("*.qml")}}.items():
+        lines = read(p).split("\n")
+        for i, l in enumerate(lines):
+            if re.match(r"\s*fragmentShader:", l) and not any("vertexShader:" in n for n in lines[max(0, i - 3):i + 3]):
+                out.append(f"{name}:{i + 1}: a fragmentShader without a vertexShader beside it: seseragi/shaders/plain.vert.qsb does nothing else")
+    return out + [f"{f} is in built.sums, but there is no such shader: take the line out" for f in built]
+
+
+def r_loads():
+    """every QML file loads by itself, and every widget can be created on an empty system"""
+    if not shutil.which("qs") or not shutil.which("cargo"):
+        late.append("Quickshell or cargo, for Minato, is not installed: no QML file was loaded")
+        return []
+    built = subprocess.run([ROOT / "tests/check/build-minato"], stdout=subprocess.PIPE, text=True)
+    if built.returncode:
+        return ["Minato cannot be built, and no QML file was loaded"]
+    tools = os.environ.get("CHECK_TOOLS", ROOT / "tests/check/.tools")
+    with tempfile.TemporaryDirectory() as tmp:
+        here = Path(tmp) / "island"
+        shutil.copytree(ISLAND, here)
+        files = [n for n in island(".qml") if n not in ("shell.qml", "lock.qml", "greeter.qml")]
+        folders = sorted({str(Path(n).parent).replace("/", ".") for n in files} - {"."})
+        (here / "Loads.qml").write_text(LOADS % ("\n".join(f"import qs.{f}" for f in folders), json.dumps(files), json.dumps([f"stream/{w['file']}.qml" for w in WIDGETS])))
+        env = {k: v for k, v in os.environ.items() if k not in ("WAYLAND_DISPLAY", "DISPLAY", "DBUS_SESSION_BUS_ADDRESS")}
+        # An empty Minato: without a compositor Quickshell cannot create windows.
+        said_ = Path(tmp) / "said"
+        begin = Path(tmp) / "begin"
+        begin.write_text(f"#!/bin/sh\nqs -p '{here}/Loads.qml' --no-color >'{said_}' 2>&1\nkill $PPID\n")
+        begin.chmod(0o755)
+        for d in ("run", "state"):
+            (Path(tmp) / d).mkdir(mode=0o700)
+        env |= {"LIBGL_ALWAYS_SOFTWARE": "1", "GALLIUM_DRIVER": "llvmpipe", "LD_LIBRARY_PATH": f"{tools}/lib", "__EGL_VENDOR_LIBRARY_DIRS": f"{tools}/share/glvnd/egl_vendor.d", "QT_QUICK_BACKEND": "software", "HOME": tmp, "XDG_RUNTIME_DIR": f"{tmp}/run", "XDG_STATE_HOME": f"{tmp}/state",
+                "XDG_CONFIG_HOME": f"{tmp}/config", "XDG_CACHE_HOME": f"{tmp}/cache"}
+        minato = subprocess.Popen([built.stdout.strip(), "--headless", "-c", f"exec '{begin}'"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        for _ in range(600):
+            if minato.poll() is not None or said_.exists() and "LOADED ALL" in read(said_):
+                break
+            time.sleep(0.1)
+        try:
+            os.killpg(minato.pid, signal.SIGTERM)
+            minato.wait(3)
+        except ProcessLookupError:
+            pass
+        except subprocess.TimeoutExpired:
+            os.killpg(minato.pid, signal.SIGKILL)
+        said = read(said_) if said_.exists() else "Minato did not start"
+    said = said.replace("qs:@/qs/", "").replace(str(here) + "/", "")
+    wrong = [l.split("WRONG ", 1)[1] for l in said.split("\n") if "WRONG " in l]
+    wrong += [l.strip() for l in said.split("\n") if re.search(r"TypeError|ReferenceError|Binding loop|Unable to assign", l)]
+    wrong = [w for w in wrong if not (w.endswith(OTHER) and allowed("loads", w.split(":")[0]))]
+    if "LOADED ALL" not in said:
+        wrong.append("it did not finish:\n" + said[-2000:])
+    return list(dict.fromkeys(wrong))
+
+
+# The licence texts, word for word as gnu.org and creativecommons.org give them, and xmonad's
+# with our name. A checksum here changes only if the owner chooses another licence, or, for patches/LICENSE, if
+# there is a patch for something new, whose own notice belongs there.
+TEXTS = {
+    "LICENSE": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+    "xmonad/LICENSE": "3f54a0ead58baac40fdc1dbc113202751a8f32f7023ce1363d8803c3278bc521",
+    "patches/LICENSE": "ca872eafe175a08d2279b86155c250b851c5c950c9e8513b576c6cd091329c3d",
+    **dict.fromkeys(("wallpapers/LICENSE", "docs/art/LICENSE", "docs/shots/LICENSE"), "28a9529c7d0bb4dc51f4bf5c116a3d16ef247a052f7591466768ddf563fd1cf5"),
+}
+
+
+def r_licences():
+    """the licence texts are there, word for word, and every package file names the right one"""
+    out = []
+    for name, want in TEXTS.items():
+        p = ROOT / name
+        if not p.is_file():
+            out.append(f"{name} is not there")
+        elif hashlib.sha256(p.read_bytes()).hexdigest() != want:
+            out.append(f"{name}: not the text it was, word for word")
+    ours, files = "GPL-3.0-or-later", []
+    for folder, inside, names in os.walk(ROOT):
+        # Skip third-party code and whatever was built or fetched.
+        inside[:] = [d for d in inside if d not in ("vendor", "target", "src") and not d.startswith(".")]
+        files += [Path(folder) / n for n in names if n in ("Cargo.toml", "PKGBUILD")]
+    for p in sorted(files):
+        if p.name == "PKGBUILD":
+            said = re.search(r"^license=\(\s*[\"']?([^\s\"')]+)", read(p), re.M)
+            said = said and said[1]
+        else:
+            cargo = tomllib.loads(read(p))
+            said = cargo.get("package", cargo.get("workspace", {}).get("package", {})).get("license")
+            if said == {"workspace": True}:
+                above = next((c for c in (d / "Cargo.toml" for d in p.parent.parents) if c.is_file()), None)
+                said = above and tomllib.loads(read(above)).get("workspace", {}).get("package", {}).get("license")
+        if said != ours:
+            out.append(f"{p.relative_to(ROOT)}: its licence is {said or 'not named'}, and ours is {ours}")
+    return out
+
+
+OTHER = "is not a Widget (parts/Widget.qml)"
+# Steps of setup.sh that belong to no part, and why.
+NO_PART = {"packages": "the packages of all parts", "vmware": "only in a VMware virtual machine", "demo": "only for those who name it", "rex": "only for those who name it", "remove": "takes everything away"}
+
+
+def r_parts():
+    """parts.toml has every widget, desktop and optional program, says the same of them as the island, and names only what is there"""
+    text = read(ROOT / "parts.toml")
+    out = [f"parts.toml:{i}: watari/src/without.rs cannot read this line: {l}" for i, l in enumerate(text.split("\n"), 1)
+           if l and not re.fullmatch(r'#.*|\[\[part\]\]|[a-z]+ = (true|"[^"\\]*"|\[("[^"\\]*"(, "[^"\\]*")*)?\])', l)]
+    try:
+        parts = tomllib.loads(text)["part"]
+    except (tomllib.TOMLDecodeError, KeyError) as e:
+        return out + [f"parts.toml: {e}"]
+    known = {"name": str, "title": str, "about": str, "kind": str, "needs": list, "packages": list, "steps": list, "must": bool, "why": str, "keeps": str, "later": bool}
+    names = [p.get("name", "") for p in parts]
+    out += [f"parts.toml: {n} is there {c} times" for n, c in Counter(names).items() if c > 1]
+    for p in parts:
+        n = p.get("name", "a part without a name")
+        out += [f"parts.toml, {n}: no {k}" for k in ("name", "title", "about", "kind") if not p.get(k)]
+        out += [f"parts.toml, {n}: {k} is not one of its words, or not of that kind" for k, v in p.items() if type(v) is not known.get(k)]
+        if not re.fullmatch(r"[a-z]+(-[a-z]+)*", n):
+            out.append(f"parts.toml, {n}: a name has only small letters and \"-\"")
+        if p.get("kind") not in ("desktop", "widget", "program") or n.startswith("widget-") != (p.get("kind") == "widget"):
+            out.append(f"parts.toml, {n}: its kind is \"{p.get('kind')}\"")
+        if p.get("must", False) != bool(p.get("why")):
+            out.append(f"parts.toml, {n}: \"must\" and \"why\" belong together")
+        out += [f"parts.toml, {n}: it needs {o}, which is no part" for o in p.get("needs", []) if o not in names]
+    # The widgets, word for word.
+    here = {p["name"]: p for p in parts if p.get("kind") == "widget"}
+    there = {"widget-" + w["name"]: w for w in WIDGETS}
+    out += [f"Stream.qml, {w['name']}: parts.toml has no part \"{n}\", so nobody can leave it out" for n, w in there.items() if n not in here]
+    out += [f"parts.toml, {n}: Stream.qml has no such widget" for n in here if n not in there]
+    out += [f"parts.toml, {n}: {k} is \"{here[n].get(k)}\", in Stream.qml \"{w[k]}\"" for n, w in there.items() if n in here for k in ("title", "about") if here[n].get(k) != w[k]]
+    # The desktops, in Watari and in the island.
+    desks = [p["name"] for p in parts if p.get("kind") == "desktop"]
+    rust = re.findall(r'^            \w+ => "(\w+)",$', re.search(r"pub fn name\(self\).*?\n    }", read(ROOT / "watari/src/wm.rs"), re.S)[0], re.M)
+    desk = re.search(r"property var desks: \[(.*?)\n\t\]", read(ISLAND / "Desk.qml"), re.S)[1]
+    qml = re.findall(r'name: "(\w+)"', desk)
+    out += [f"the desktops are {', '.join(desks)} in parts.toml, {', '.join(there_)} in {f}" for f, there_ in (("watari/src/wm.rs", rust), ("Desk.qml", qml)) if there_ != desks]
+    out += [f"parts.toml, {p['name']}: another title than in Desk.qml" for p in parts if p.get("kind") == "desktop" and f'title: "{p.get("title")}"' not in desk]
+    # What says that it belongs to a part: panels, and keys that open nothing in the island.
+    for f, words in (("Panels.qml", re.findall(r'\bpart: "([^"]*)"', read(ISLAND / "Panels.qml"))), ("keys/keys.toml", re.findall(r'^part = "([^"]*)"', read(ROOT / "keys/keys.toml"), re.M)),
+                     ("the island", [n for q in ISLAND.rglob("*.qml") for n in re.findall(r'Without\.out\("([^"]*)"\)', read(q))])):
+        out += [f"{f}: parts.toml has no part \"{n}\"" for n in sorted(set(words)) if n not in names and n != "widget-"]
+    musts = re.findall(r'"([^"]*)"', re.search(r"property var musts: \[(.*)\]", read(ISLAND / "Without.qml"))[1])
+    out += [f"Without.qml, musts: \"{n}\" is there, or in parts.toml, but not in both" for n in sorted(set(musts) ^ {p["name"] for p in parts if p.get("must")})]
+    # What setup.sh does and installs.
+    setup, needs = read(ROOT / "setup.sh"), read(ROOT / "setup/packages.sh")
+    steps = re.search(r'^names="([^"]*)"', setup, re.M)[1].split()
+    packages = set(" ".join(l.split("#")[0] for l in re.search(r"^packages=\((.*?)^\)", needs, re.S | re.M)[1].split("\n")).split())
+    for what, all_, where in (("steps", steps, "step"), ("packages", packages, "package")):
+        said = Counter(x for p in parts for x in p.get(what, []))
+        out += [f"parts.toml: setup.sh has no {where} \"{x}\"" for x in said if x not in all_]
+        out += [f"parts.toml: the {where} \"{x}\" belongs to {c} parts, so to none of them alone" for x, c in said.items() if c > 1]
+    mine = {s for p in parts for s in p.get("steps", [])}
+    out += [f"setup.sh, step {s}: no part in parts.toml has it" for s in steps if s not in mine and s not in NO_PART]
+    out += [f"contracts, NO_PART: {s} is a step of a part, or no step at all" for s in NO_PART if s in mine or s not in steps]
+    return out
+
+
+def r_versions():
+    """versions.toml names the versions that setup.sh fetches, stack.yaml takes and minato/Cargo.toml has"""
+    try:
+        said = {v["name"]: v for vs in tomllib.loads(read(ROOT / "versions.toml")).values() for v in vs}
+    except (tomllib.TOMLDecodeError, KeyError, TypeError) as e:
+        return [f"versions.toml: {e}"]
+    out = [f"versions.toml, {n}: no {k}" for n, v in said.items() for k in ("version", "about") if not v.get(k)]
+    out += [f"versions.toml, {n}: tried is a day, as \"2026-12-27\"" for n, v in said.items() if "tried" in v and not re.fullmatch(r"20\d\d-\d\d-\d\d", str(v["tried"]))]
+    setup, stack = read(ROOT / "setup.sh"), read(ROOT / "xmonad/.config/xmonad/stack.yaml")
+    lock, status = read(ROOT / "xmonad/.config/xmonad/stack.yaml.lock"), read(ROOT / "WAYLAND-STATUS.md")
+
+    def held(name, what, want, file, there):
+        if want is None:
+            out.append(f"{file}: nothing in it says which {name} it takes")
+        elif want not in str(said.get(name, {}).get(what, "")).split():
+            out.append(f"versions.toml, {name}: {file} has {want}, and \"{what}\" is \"{said.get(name, {}).get(what, '')}\"")
+        elif there is not None and want not in there:
+            out.append(f"WAYLAND-STATUS.md: its table of versions does not have {want}, the {name} of {file}")
+
+    for name, var in (("xmonad", "xmonad"), ("xmonad-contrib", "contrib"), ("xmonad-extras", "extras")):
+        commit = re.search(rf"^{var}_commit=([0-9a-f]{{40}})$", setup, re.M)
+        held(name, "also", commit and commit[1][:8], "setup.sh", status)
+        # The patch, the notice of its licence and the tools of the checks are of the same commit.
+        for f in (f"patches/{name}-river.patch", "tests/check/tools.nix", "THIRD-PARTY.md"):
+            text = read(ROOT / f).split("\ndiff --git", 1)[0]
+            if commit and commit[1][:8 if f == "THIRD-PARTY.md" else 40] not in text:
+                out.append(f"{f}: does not name {commit[1][:8]}, the {name} of setup.sh")
+    # The README names what a new user gets.
+    front = read(ROOT / "README.md")
+    out += [f"README.md: does not say {n} {said[n]['version']}" for n in ("xmonad", "xmonad-contrib", "xmonad-extras", "niri", "Hyprland") if n in said and f"{n} {said[n]['version']}" not in front]
+    snapshot, ghc = re.search(r"^snapshot: (\S+)$", stack, re.M), re.search(r"^compiler: ghc-([\d.]+)$", stack, re.M)
+    held("Stackage", "version", snapshot and snapshot[1], "stack.yaml", status)
+    held("GHC", "version", ghc and ghc[1], "stack.yaml", status)
+    if ghc and f"haskell.packages.ghc{ghc[1].replace('.', '')}." not in read(ROOT / "tests/check/tools.nix"):
+        out.append(f"tests/check/tools.nix: does not build with GHC {ghc[1]}, the one of stack.yaml")
+    # Without a build of its own under the right version, stack quietly takes another one, which the language server refuses.
+    for kind, cpu in (("linux64-tinfo6", "x86_64"), ("linux-aarch64-tinfo6", "aarch64")):
+        block = re.search(rf"^    {kind}:\n      ([\d.]+):\n((?:        .*\n)+)", stack, re.M)
+        v = ghc and re.escape(ghc[1])
+        if not (ghc and block and block[1] == ghc[1]
+                and re.search(rf"^ +url: https://downloads\.haskell\.org/~ghc/{v}/ghc-{v}-{cpu}-[a-z0-9_]+-linux\.tar\.xz$", block[2], re.M)
+                and re.search(r"^ +sha256: [0-9a-f]{64}$", block[2], re.M)):
+            out.append(f"stack.yaml: setup-info has no GHC {ghc and ghc[1]} from downloads.haskell.org with its sha256 for {cpu}")
+    if snapshot and f"original: {snapshot[1]}\n" not in lock:
+        out.append(f"stack.yaml.lock: is not of {snapshot[1]}, the snapshot of stack.yaml")
+    held("Minato", "version", tomllib.loads(read(ROOT / "minato/Cargo.toml"))["package"]["version"], "minato/Cargo.toml", None)
+    return out
+
+
+def r_told():
+    """the README, the docs and the site name the compiler of versions.toml, and the download and the room that setup.sh works out"""
+    ghc = next(v["version"] for vs in tomllib.loads(read(ROOT / "versions.toml")).values() for v in vs if v["name"] == "GHC")
+    setup = read(ROOT / "setup/questions.sh")
+    # For x86_64 with everything on, and the Stack that comes beside Arch's.
+    cost = {s: (int(a), int(b)) for s, a, b in re.findall(r"\[(\w+)\]=\"(\d+) (\d+) \d+ \d+\"", setup) if s not in ("quickshell", "ghostty")}
+    stack = int(re.search(r"load=\$\(\(load \+ (\d+)\)\)", setup)[1])
+    load, room = (f"{(sum(c[i] for c in cost.values()) + stack) / 1000:.1f}" for i in (0, 1))
+    out = []
+    for p in [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md")), *sorted((ROOT / "site").glob("*/*.page"))]:
+        text = read(p)
+        out += [f"{p.relative_to(ROOT)}: GHC {v}, and versions.toml has {ghc}" for v in re.findall(r"GHC (\d+\.\d+\.\d+)", text) if v != ghc]
+        for said, is_ in ((r"downloads (?:about|up to) ([\d.]+) GB|Download\W+about ([\d.]+) GB|a ([\d.]+) GB download", load), (r"(?:takes about|needs about|needs up to) ([\d.]+) GB|(?:Disk|Room)\W+about ([\d.]+) GB", room)):
+            out += [f"{p.relative_to(ROOT)}: {n} GB, and setup.sh says {is_}" for m in re.findall(said, text) for n in m if n and n != is_]
+    return out
+
+
+def r_modules():
+    """modules.toml is sound and held to the trials of tests/contrib, and docs/XMONAD.md lists the modules as it does"""
+    said = subprocess.run([sys.executable, ROOT / "tests/contrib/modules", "--check"], capture_output=True, text=True)
+    return said.stdout.splitlines() + said.stderr.splitlines()[-1:]
+
+
+LOADS = """//@ pragma UseQApplication
+import QtQuick
+import Quickshell
+import qs
+%s
+ShellRoot {
+	id: root
+	readonly property var files: %s
+	readonly property var widgets: %s
+	property Item room: Item { width: 900; height: 600 }
+	property int at: 0
+	// One at a time, so that each warning in the log belongs to the file just loaded.
+	Timer {
+		interval: 1; running: true; repeat: true
+		onTriggered: {
+			if (root.at >= root.files.length) { running = false; console.log("LOADED ALL"); Qt.exit(0); return; }
+			const file = root.files[root.at++], c = Qt.createComponent(Qt.resolvedUrl(file));
+			if (c.status !== Component.Ready) { console.log("WRONG " + file + ": " + c.errorString().trim().split("\\n").join(" | ")); return; }
+			if (!root.widgets.includes(file)) return;
+			const w = c.createObject(root.room, { live: true });
+			if (!w) { console.log("WRONG " + file + ": could not be made: " + c.errorString()); return; }
+			if (!w.isWidget) console.log("WRONG " + file + ": is not a Widget (parts/Widget.qml)");
+			else if (w.insideWidth < 560 || w.insideWidth > 760 || w.insideHeight < 330 || w.insideHeight > 480) console.log("WRONG " + file + ": " + w.insideWidth + "x" + w.insideHeight + " inside; it has to be 560 to 760 by 330 to 480");
+			w.destroy();
+		}
+	}
+}
+"""
+RULES = [r_lists, r_parts, r_versions, r_told, r_modules, r_keys, r_colours, r_sizes, r_animations, r_themes, r_accents, r_escape, r_aloud, r_idle, r_traps, r_twice, r_engine, r_watched, r_opens, r_pictures, r_said, r_unused, r_checks, r_own, r_sounds, r_long, r_shell, r_dashes, r_written, r_shaders, r_licences, r_loads]
+late = []
+
+
+def main():
+    words = sys.argv[1:]
+    if words[:1] == ["--names"]:
+        if len(words) != 2 or words[1] not in NAMES:
+            sys.exit("tests/check/contracts --names widgets|panels|picks|themes")
+        print("\n".join(NAMES[words[1]]))
+        return 0
+    if words[:1] == ["--ground"]:
+        print(ground(words[1]))
+        return 0
+    if words[:1] in (["-h"], ["--help"]):
+        print(__doc__)
+        return 0
+    rules = [r for r in RULES if not words or any(w in r.__name__ for w in words)]
+    if not rules:
+        sys.exit("no such rule: " + ", ".join(r.__name__[2:] for r in RULES))
+    bad = 0
+    for r in rules:
+        wrong = r()
+        bad += len(wrong)
+        print(f"{'FAILED' if wrong else 'ok'}: {r.__name__[2:]}: {r.__doc__}")
+        for w in wrong:
+            print("   " + w)
+    for l in late:
+        print("note: " + l)
+    if not words:
+        for r, f, why in MAY:
+            if (r, f) not in used and not (r == "loads" and late) and ((ISLAND / f).exists() or (ROOT / f).exists()):
+                print(f"note: {f} keeps the rule \"{r}\" now: delete its line in MAY")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# What the bar does only once: the volume closes as the pointer leaves it, the desktop's name is told in the accent; what hangs has one edge and lets no window through, and a timer keeps its digits in its last minute.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+W=1280 H=800
+# Stand-ins, so that there is more than one desktop to be on, and its name stands in the bar.
+two=$(mktemp -d); for p in niri Hyprland hyprland; do printf '#!/bin/sh\nexit 0\n' >"$two/$p"; chmod +x "$two/$p"; done
+echo '{"living":false}' >"$two/seed.json"
+export DESK_PATH=$two DESK_STATE=$two/seed.json DESK_ENV="ISLAND_TRACE=1 ISLAND_TRIAL=1"
+begin ${W}x$H; trap 'pkill -f "player.py $out/cover.png" || true; "$desk" stop; rm -rf "$two"' EXIT
+bar() { timeout 10 "$desk" run qs ipc -c island call activities state; }
+holds() { bar | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$1"; }
+until_() { for _ in $(seq "${2:-120}"); do holds "$1" && return; sleep 0.05; done; fail "this does not hold: $1. $(bar)"; }
+vin() { echo "$*" >"$dir/kin"; }
+to() { vin "m $1 $2 $W $H"; sleep "${3:-0.05}"; }
+
+# crowd 21111: writes what xmonad would write with so many programs on each workspace.
+crowd() { python3 - "$dir/run/xmonad/_DESK" "$1" <<'PY'
+import json, os, sys
+p = sys.argv[1]; d = json.load(open(p)); n = 0
+for w, many in zip(d["ws"], [int(c) for c in sys.argv[2]]):
+    w["wins"] = [{"id": str(900 + (n := n + 1)), "app": a, "title": "x", "x": 60, "y": 60, "w": 700, "h": 500} for a in ("firefox", "nvim", "btop")[:many]]
+json.dump(d, open(p + ".t", "w")); os.rename(p + ".t", p)
+PY
+sleep 0.4; rest; }
+
+# The name: in the accent on arrival, and not again when a panel gives it its room back.
+until_ 's["name"] and s["name"]["at"][2] > 34 and not s["name"]["fresh"]'; made
+crowd 11111; until_ 's["name"] is not None'
+ask open files; opened files; until_ 's["name"] is None'; key -k Escape; opened ""
+until_ 's["name"] is not None'
+for _ in $(seq 15); do holds 's["name"] and not s["name"]["fresh"]' || fail "the name is told again after a panel"; sleep 0.05; done
+crowd 00000
+ok "the desktop's name is in the accent once, not again after a panel"
+
+# once SINCE: from then on what hangs stands still for a second, and never grows again.
+once() { python3 - "$dir/island.log" "$1" <<'PY' || fail "the volume does not close once"
+import json, re, sys
+way = []
+for l in open(sys.argv[1]):
+    m = re.search(r"trace (\d+) \S+ (\{.*\})", l)
+    if m and int(m[1]) >= int(sys.argv[2]): v = json.loads(m[2]); way.append((int(m[1]) - int(sys.argv[2]), v["dropH"]))
+back = [(a, b) for a, b in zip(way, way[1:]) if b[1] > a[1] + 0.5]
+sets = next((t for t, w in way if w < max(w for _, w in way) - 1), 0)
+print("it sets out after", sets, "ms, higher again:", back[:3]); sys.exit(1 if back or sets < 1000 else 0)
+PY
+}
+# The volume: changed with the pointer on it, which leaves at once, while the bar would still be out without it.
+to $((W / 2)) 600; "$desk" say volume 1; until_ 's["hangs"] == "level"'; rest
+to 700 75 0.1; "$desk" say volume 1; sleep 0.5
+t=$(date +%s%3N); to 700 600; until_ 's["hangs"] == "" and s["out"] == 0'; once "$t"
+# And with the pointer on it for longer than that.
+"$desk" say volume 1; until_ 's["hangs"] == "level"'; rest; to 700 75; sleep 1.6
+holds 's["hangs"] == "level"' || fail "it goes while the pointer is on it"
+t=$(date +%s%3N); to 700 600; until_ 's["hangs"] == "" and s["out"] == 0'; once "$t"
+# By the key: each press only makes it stay longer.
+"$desk" say volume 1; sleep 0.8; t=$(date +%s%3N); "$desk" say volume 1
+until_ 's["hangs"] == "" and s["out"] == 0'; once "$t"
+ok "the pointer gone, or a key pressed again, the volume stands still for a moment and then closes once"
+
+# An urgent notice: while the drop swings past its size, its red goes with it, so no second edge shows.
+shots() { local i; for i in $(seq -w 0 199); do [ $((10#$i)) -lt 20 ] || [ $((10#$i % 5)) != 0 ] || [ "$(ask moving)" != 0 ] || break; "$desk" run grim -t ppm -g "$((W / 2 - 380)),110 760x4" "$out/edge-$i.ppm"; done; }
+ask speed 0.08
+"$desk" run busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify susssasa{sv}i System 0 "" "Battery low" "Plug in soon." 0 1 urgency y 2 0 >/dev/null
+sleep 1; shots; ask speed 1; rest; "$desk" shot "$out/urgent.png"
+python3 - "$out" "$dir/island.log" <<'PY' || fail "a second edge beside the notice"
+import glob, sys
+beside = []
+for f in sorted(glob.glob(sys.argv[1] + "/edge-*.ppm")):
+    d = open(f, "rb").read(); w = int(d.split(b"\n", 2)[1].split()[0]); row = d[-w * 3 * 4:][:w * 3]
+    px = [tuple(row[i:i + 3]) for i in range(0, len(row), 3)]
+    red = [i for i, (r, g, b) in enumerate(px) if r > g + 60 and r > 100]
+    if len(red) < 2: continue
+    # Between the red edge and the wall there is the drop's own, grey: at rest the same as on the way.
+    grey = lambda c: max(c) - min(c) < 40 and 130 < sum(c) < 330
+    beside.append(sum(grey(c) for side in (px[:red[0]][::-1], px[red[-1] + 1:]) for c in side[1:12]))
+print("grey beside the red edge:", beside)
+sys.exit(1 if len(beside) < 5 or max(beside) > beside[-1] else 0)
+PY
+"$desk" say dismiss; until_ 's["hangs"] == ""'; rest
+ok "an urgent notice has one edge, also while it swings"
+
+# A light window with large dark letters under a notice, by day and by night.
+cat >"$out/light.qml" <<'Q'
+import Quickshell
+import QtQuick
+FloatingWindow { title: "light"; color: "#ffffff"; Row { Repeater { model: 40; Rectangle { required property int index; width: 40; height: 2000; color: index % 2 ? "#000000" : "#ffffff" } } } }
+Q
+QT_QUICK_BACKEND=software "$desk" run setsid qs -p "$out/light.qml" >/dev/null 2>&1 &
+until_ 'sum(len(p) for p in s["programs"]) == 1'
+for t in ukiyo-light dark; do
+  theme $t
+  "$desk" run busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify susssasa{sv}i Screenshot 0 "" "Saved and copied" "894 × 551" 0 0 20000 >/dev/null
+  until_ 's["hangs"] == "notice"'; rest
+  read -r x y w h <<<"$(bar | python3 -c 'import json,sys; print(*json.load(sys.stdin)["drop"])')"
+  "$desk" shot "$out/through-$t.png"; "$desk" run grim -t ppm -g "$((x + 100)),$((y + h - 6)) $((w - 200))x1" "$out/through.ppm"
+  python3 - "$out/through.ppm" $t <<'PY' || fail "the window shows through the notice"
+import sys
+d = open(sys.argv[1], "rb").read(); w = int(d.split(b"\n", 2)[1].split()[0]); row = d[-w * 3:]
+most = max(max(row[c::3]) - min(row[c::3]) for c in range(3)); print(sys.argv[2], "black and white below differ by", most, "of 255 on it"); sys.exit(most > 3)
+PY
+  "$desk" say dismiss; until_ 's["hangs"] == ""'; rest
+done
+ok "black and white below a notice are one ground on it, by day and by night"
+
+# A timer in its last minute: the workspaces and the name of the desktop make room for its digits; before that the digits give way.
+magick -size 40x40 xc:red "$out/cover.png"
+"$desk" run desk-python "$repo/tests/dev/live/player.py" "$out/cover.png" "$out/cover.png" >"$out/player.log" 2>&1 &
+until_ 's["first"] == "music"'
+ask open clock; shown clock; key -k 1; key -k n; sleep 0.2; key "72s"; sleep 0.1; key -k Return; sleep 0.2; key -k Escape; opened ""
+until_ 's["second"] == "timer"'
+for c in 11111 21111 22111 22211 22221 22222; do crowd $c; ! holds 's["small"][1]' || break; done
+holds 's["timer"]["left"] > 60 and s["small"][1] and s["name"]' || fail "there is no lack of room to begin with: $(bar)"; "$desk" shot "$out/before.png"
+until_ 's["timer"]["left"] <= 60' 400; until_ 'not s["small"][1]'; rest; "$desk" shot "$out/last.png"
+holds 's["left"][0]+s["left"][2] < s["two"][0]' || fail "they lie on each other: $(bar)"
+ok "in its last minute a timer has its digits: programs draw together for them, and then the desktop's name goes"
+clean

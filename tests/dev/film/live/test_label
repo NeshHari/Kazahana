@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# "Live demo" (label.qml) on a desktop without a screen: put down it is opaque in every picture, "up" raises it, "away" lets it go for good, and it leaves
+# nothing behind as it ends. From the checkout's top, where tests/check has its tools:  tests/dev/film/live/test_label
+me=$(cd "$(dirname "$0")" && pwd); here=$(cd "$me/../../../check" && pwd); . "$here/common.sh"
+begin 1600x1000
+where=$dir/run/film-label
+# Near the plate's right end no letter and no dot comes; on 1600x1000 its lower right corner is at 1580, 980.
+X=1568 LOW=958 HIGH=896
+at() { "$desk" shot "$out/$1.png"; magick "$out/$1.png" -format "%[hex:p{$X,$2}]" info: | cut -c1-6; }  # the colour of one dot
+lies() { [ "$(at now "$1")" = F38BA8 ]; }
+# The wallpaper moves, so what is there without the plate is not one colour; but it is dark and blue, and a trace of the plate would be red.
+bare() { local c; c=$(at "$1" "$2"); [ $((16#${c:0:2})) -lt 64 ]; }
+bare before $LOW && bare before $HIGH || fail "the wallpaper is red there by itself, so nothing can be told"
+echo right >"$where"
+env WAYLAND_DISPLAY="$(cat "$dir/display")" XDG_RUNTIME_DIR="$dir/run" HOME="$dir/home" __EGL_VENDOR_LIBRARY_DIRS="$here/.tools/share/glvnd/egl_vendor.d" \
+  LD_LIBRARY_PATH="$here/.tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe qs -p "$me/label.qml" --no-color >"$out/label.log" 2>&1 & label=$!
+wait_ lies $LOW || fail "it is not in its corner: $(at now $LOW)"
+sleep 0.5
+for n in $(seq 12); do c=$(at "beat-$n" $LOW); [ "$c" = F38BA8 ] || fail "picture $n: the plate is $c, so what lies behind it shines through"; sleep 0.13; done
+ok "in its corner it is opaque in every picture"
+echo up >"$where"; wait_ lies $HIGH || fail "\"up\" does not raise it"; wait_ bare up $LOW || fail "raised, it still covers the corner"
+echo right >"$where"; wait_ lies $LOW || fail "it does not come down again"
+ok "up, and down again"
+echo away >"$where"; wait_ bare away $LOW || fail "\"away\" leaves it: $(at away $LOW)"
+kill "$label"
+for n in $(seq 8); do bare "end-$n" $LOW || fail "it is seen once more as it ends"; done
+ok "away, and nothing of it is seen as it ends"

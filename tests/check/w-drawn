@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# The picture of the last desktop opens on terminals that show what runs in them, not on empty frames. One that is
+# out of sight, and one that never shows anything, do not keep it closed.
+#
+# Ghostty opens a window before anything is in it. Here "watari keep --take", which brings that back, comes so many
+# seconds after both windows in sight are there as the file late, or late-ID for one alone, says.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+crossing_ready
+rm "$h/.config/ghostty"; cp -rL "$repo/ghostty/.config/ghostty" "$h/.config/ghostty"; rm -f "$h/.config/ghostty/shell" "$h/.config/ghostty/theme"
+t=$out/t; mkdir -p "$t"; touch "$rt/greeted"
+# Found before the real one by all that this session starts.
+cat >"$h/.local/bin/watari" <<IN
+#!/bin/sh
+if [ "\$1 \$2" = "keep --take" ]; then
+  for f in "$t/late-\$3" "$t/late"; do
+    [ -e "\$f" ] || continue
+    for i in \$(seq 200); do
+      if [ -n "\$NIRI_SOCKET" ]; then d="$rt/watari/desk-\$WAYLAND_DISPLAY"; else d="$rt/xmonad/_DESK"; fi
+      [ "\$(grep -o '"app": *"com.mitchellh.ghostty"' "\$d" 2>/dev/null | wc -l)" -lt 2 ] || break; sleep 0.05
+    done
+    sleep "\$(cat "\$f")"; break
+  done
+  echo "\$3 \$(date +%s%3N)" >>"$t/took"
+fi
+exec "$_release/watari" "\$@"
+IN
+chmod +x "$h/.local/bin/watari"
+# Without a graphics card everything takes longer.
+export WATARI_SLOW=6
+crossing_begin xmonad
+of() { inside watari keep --list | python3 -c 'import json, sys
+for one in map(json.loads, sys.stdin):
+    if eval(sys.argv[1], {}, one): print(eval(sys.argv[2], {}, one))' "$1" "$2"; }
+shown() { [ "$(of 'window and not waits' id | wc -l)" = "$1" ]; }
+opens() { local n; n=$(desk_says 'len(wins)'); WAYLAND_DISPLAY=$(_door) "$h/scripts/terminal.sh" -e "$@" 9>&-; until_ 20 _more "$n" || fail "no window came of: $*"; }
+opens sh -c 'seq 300; exec sleep 600'
+# This one never writes anything.
+opens sleep 601; until_ 10 shown 2 || fail "not both are kept: $(of True '(runs, window)')"
+seen=$(of True id)
+inside xmonad --send XMONAD_COMMAND "workspace 2" >/dev/null; sleep 0.5
+opens sh -c 'seq 300; exec sleep 602'; until_ 10 shown 3 || fail "the third is not kept"
+hidden=$(of True id | grep -vxF "$seen")
+inside xmonad --send XMONAD_COMMAND "workspace 1" >/dev/null; sleep 0.5
+
+# Crosses, and says in ms since the choice: when the windows were in place, when the island was told so, when the
+# desktop was seen, and when the last terminal in sight got back what it shows.
+crosses() { # to
+  rm -f "$t/took" "$t/told"
+  python3 - "$rt/watari/arriving" "$t/told" <<'IN' & local watch=$!
+import sys, time
+was = False
+for _ in range(20000):
+    try: now = open(sys.argv[1]).read().strip() == "1"
+    except OSError: now = False
+    if was and not now: open(sys.argv[2], "w").write(str(round(time.time() * 1000))); break
+    was = now; time.sleep(0.002)
+IN
+  local began; began=$(date +%s%3N); go "$1"; until_ 5 test -s "$t/told" || fail "on $1 the island was never told that the windows are in place"
+  kill $watch 2>/dev/null || true; until_ 20 shown 3 || fail "on $1 not all have a window: $(of True '(runs, window, waits)')"
+  line=$(timeline); told=$(($(cat "$t/told") - began))
+  read -r placed opened < <(python3 -c 'import re, sys
+print(*(m[1] if (m := re.search(w + r" (\d+)", sys.argv[1])) else -1 for w in (r"in place(?: \([^)]*\))?", "seen")))' "$line")
+  back=$(($(grep -F "$seen" "$t/took" | cut -d' ' -f2 | sort -n | tail -1) - began))
+  echo "   to $1: in place $placed, told $told, seen $opened; the last in sight has its text at $back"
+  [ "$placed" -ge 0 ] && [ "$opened" -ge 0 ] || fail "the timeline does not say when: $line"
+}
+for to in niri xmonad; do
+  # Without a graphics card niri takes one to three seconds to arrange them.
+  if [ $to = niri ]; then echo 2 >"$t/late"; else echo 0.3 >"$t/late"; fi
+  crosses $to
+  # Until the island is told, each window's old picture lies over it, whether the large one is open or not.
+  [ "$told" -ge "$back" ] || fail "on $to the pictures left an empty terminal: $line"
+done
+ok "the picture stays closed until both terminals in sight show what runs in them, and one of the two shows nothing"
+# The limit is 300 ms, here six times that. The rest is for the machine.
+soon() { [ $((told - placed)) -lt $((1800 + 500)) ] && [ "$back" -gt "$told" ] || fail "on $now $1 kept the picture closed: $line"; }
+rm "$t/late"; echo 5 >"$t/late-$(head -1 <<<"$seen")"
+for to in niri xmonad; do crosses $to; soon "a terminal that shows nothing"; done
+ok "one that shows nothing for a long time does not keep it closed"
+rm "$t"/late-*; echo 5 >"$t/late-$hidden"
+for to in niri xmonad; do
+  crosses $to; [ "$(($(grep -F "$hidden" "$t/took" | cut -d' ' -f2) - $(cat "$t/told")))" -gt 0 ] || fail "on $to one out of sight kept the picture closed: $line"
+done
+ok "nor does one on another workspace"

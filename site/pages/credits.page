@@ -1,0 +1,53 @@
+title: Credits
+group: Further in
+order: 425
+says: The projects, ideas and data Kazahana is built on.
+find: thanks inspiration authors smithay river quickshell catppuccin rose pine gruvbox open-meteo fonts geonames cams feh-blur
+---
+! Thanks to everyone behind [xmonad](https://github.com/xmonad/xmonad) and xmonad-contrib, and to code-affinity and mgsloan for their Wayland forks.
+
+What was made for this desktop is listed under [Made from Scratch](kazahana#made-from-scratch).
+
+## Dependencies
+
+| | |
+| --- | --- |
+| [Smithay](https://github.com/Smithay/smithay) | the library Minato is built on |
+| [River](https://codeberg.org/river/river) | four published protocols, and the idea of running the window manager as a separate program |
+| [Quickshell](https://quickshell.org) | the toolkit the island is written for |
+| [niri](https://github.com/niri-wm/niri), [Hyprland](https://hypr.land) | the other desktops. The layout Strip is niri's idea |
+| [Catppuccin](https://github.com/catppuccin/catppuccin) | the colours of Dark and Light, under the MIT licence |
+| [Rosé Pine](https://github.com/rose-pine/palette) | the colours of the theme of that name, by mvllow, under the MIT licence |
+| [Gruvbox Material](https://github.com/sainnhe/gruvbox-material) | the colours of Gruvbox, by sainnhe after Pavel Pertsev's [Gruvbox](https://github.com/morhetz/gruvbox), under the MIT licence |
+| [Material Symbols](https://github.com/google/material-design-icons) | Google's icons, under the Apache License 2.0 |
+| [Ghostty](https://ghostty.org) | the terminal |
+
+## Inspiration
+
+None of these contributed code or artwork.
+
+- **Island:** [Tide-island](https://github.com/enhaoswen/Tide-island). The overview comes from [end-4](https://github.com/end-4/dots-hyprland), one palette for everything from [Vicinae](https://github.com/vicinaehq/vicinae), and the built-in polkit prompt and idle timers from [Noctalia](https://github.com/noctalia-dev/noctalia-shell). The bar on the left edge was inspired by a recording of Caelestia.
+- **Blurred wallpaper behind the lock screen:** rstacruz's [feh-blur](https://github.com/rstacruz/feh-blur-wallpaper).
+- **Deep focus:** Monocle for macOS, with the softened backdrop of skwd-wall.
+- **Scratchpad:** [Antinote](https://antinote.io).
+- **File search, compression and app switching:** [Cling](https://lowtechguys.com/cling/), [Clop](https://lowtechguys.com/clop/), [rcmd](https://lowtechguys.com/rcmd/) and Tuna.
+- **Screenshot annotation:** [Flameshot](https://flameshot.org), [satty](https://github.com/gabm/Satty), [CleanShot X](https://cleanshot.com) and [Shottr](https://shottr.cc).
+- **Sounds:** [Klack](https://tryklack.com). The ones here are computed by [Suikin](suikin).
+- **Additional layouts:** reimplemented after the ones in xmonad-contrib.
+
+## Algorithms and Shaders
+
+The grain in some wallpapers, the bird and Uneri uses Dave Hoskins' [Hash without Sine](https://www.shadertoy.com/view/4djSRW), under the MIT licence. The motion trails follow an idea by Inigo Quilez, and the shadows one by Evan Wallace. Colours are mixed in [OKLab](https://bottosson.github.io/posts/oklab/), by Björn Ottosson.
+
+## Data
+
+- Weather by [Open-Meteo](https://open-meteo.com/), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Place search by [GeoNames](https://www.geonames.org/), under CC BY 4.0, through Open-Meteo.
+- Air quality from [CAMS](https://atmosphere.copernicus.eu/): contains modified Copernicus Atmosphere Monitoring Service information 2026. Neither the European Commission nor ECMWF is responsible for any use that may be made of it.
+- Exchange rates by the European Central Bank.
+
+## Fonts
+
+All under the SIL Open Font License and served from this site: Bagel Fat One, Nunito, Mochiy Pop One by FONTDASU, M PLUS Rounded 1c by Coji Morishita and the M+ Fonts Project, and JetBrains Mono. [Font licences](licences#fonts)
+
+The complete list is in `docs/CREDITS.md` and `THIRD-PARTY.md` in the repository.

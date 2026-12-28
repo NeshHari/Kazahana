@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# The island as the one shell, on the headless desktop of tests/check/desk:
+#   - M-Space changes the layout in one step, also from a maximised window, and
+#     the island draws the layout of each workspace;
+#   - when the island ends, shell.sh starts it again;
+#   - while xmonad still compiles its config, shell.sh waits, since the compositor would close the island's windows;
+#   - when idle, the screen locks, and if the lock crashes, the screen stays
+#     locked and lock.sh starts the lock again;
+#   - a lock that gave up shows "Can't lock" on the island, which blocks sleep
+#     until the lock works again.
+#
+#   tests/check/shell            start the desktop, check, stop it
+#   KEEP=1 tests/check/shell     leave it running afterwards
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk
+PATH="${CHECK_TOOLS:-$here/.tools}/bin:$PATH"
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+rt=$dir/run
+out=${CHECK_OUT:-$(mktemp -d)}
+# logind only lets a user at a seat block sleep, which a check is not. This stand-in
+# for systemd-inhibit runs the given command and stays until it ends.
+mkdir -p "$out/stub"; printf '#!/bin/sh\nwhile [ "${1#--}" != "$1" ]; do shift; done\ntrap "kill \\$!" TERM\n"$@" & wait\n' >"$out/stub/systemd-inhibit"
+chmod +x "$out/stub/systemd-inhibit"
+DESK_PATH=$out/stub "$desk" start 1600x1000 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+[ -n "${KEEP:-}" ] || trap '"$desk" stop' EXIT
+
+bad=0
+ok() { echo "ok: $1"; }
+no() { echo "FAILED: $1"; "$desk" shot "$out/$2.png"; bad=1; }
+open_() { "$desk" run qs ipc -c island call island panel 2>/dev/null; }
+answers() { for _ in $(seq 100); do open_ >/dev/null && return 0; sleep 0.1; done; return 1; }
+layout() { sed -n 's/.*"focus":[0-9]*,"layout":"\([^"]*\)".*/\1/p' "$rt/xmonad/_DESK" 2>/dev/null | head -1; }
+# Records every file xmonad writes for the island.
+watch_() {
+  inotifywait -q -m -e moved_to --format %f "$rt/xmonad" >"$out/events" 2>/dev/null &
+  watcher=$!; sleep 0.3
+}
+# Stops the recording, and prints how often xmonad wrote _DESK since watch_.
+told() { kill $watcher 2>/dev/null; wait $watcher 2>/dev/null; grep -cx _DESK "$out/events"; }
+super() { "$desk" key -M logo -k "$1" -m logo; }
+waits() { for _ in $(seq 40); do [ "$(layout)" = "$1" ] && return 0; sleep 0.05; done; return 1; }
+
+answers || { echo "FAILED: the island does not answer"; exit 1; }
+grep -q '"layout":"Tall"' "$rt/xmonad/_DESK" && grep -q '"ws":\[{"name":"[^"]*","layout":' "$rt/xmonad/_DESK" \
+  && ok "each workspace tells the island its layout" || no "the island is not told each workspace's layout: $(head -c 300 "$rt/xmonad/_DESK")" desk
+
+super space
+waits BSP && ok "M-Space goes from Tall to BSP" || no "M-Space left the layout at '$(layout)'" space
+sleep 0.4; "$desk" shot "$out/layout-flash.png"
+super f
+waits Max || no "M-f did not maximise: '$(layout)'" max
+watch_
+super space
+waits Tabs && ok "M-Space from a maximised window goes on to Tabs" || no "M-Space from Max gave '$(layout)'" max-space
+sleep 0.3; n=$(told)
+[ "$n" = 1 ] && ok "one _DESK update on the way to Tabs" \
+  || no "xmonad wrote _DESK $n times on the way to Tabs" steps
+super space; waits Tall
+sleep 2; "$desk" shot "$out/layout-strip.png"
+
+old=$(cat "$rt/island/pid" 2>/dev/null)
+kill "$old" 2>/dev/null
+for _ in $(seq 100); do new=$(cat "$rt/island/pid" 2>/dev/null); [ -n "$new" ] && [ "$new" != "$old" ] && break; sleep 0.1; done
+[ -n "$new" ] && [ "$new" != "$old" ] && answers && ok "when the island ends, shell.sh starts it again" || no "the island did not come back" back
+
+# The island waits while xmonad compiles. Both are stand-ins with the real names, which shell.sh looks for.
+late=$out/late; rm -rf "$late"; mkdir -p "$late/run" "$late/state"; cp "$(readlink -f "$(command -v bash)")" "$late/xmonad"; cp "$late/xmonad" "$late/xmonad-test-linux"
+printf '#!/bin/sh\ndate +%%s%%3N >>"%s/began"; exec sleep 9\n' "$late" >"$late/qs"; chmod +x "$late/qs"
+begin_late() { # seconds the build takes; prints after how many ms the island started
+  rm -f "$late/began"; local t; t=$(date +%s%3N)
+  env PATH="$late:$PATH" XDG_RUNTIME_DIR="$late/run" XDG_STATE_HOME="$late/state" bash -c '
+    xmonad -c "[ $1 = 0 ] || sh -c \"sleep $1; :\"; exec \"$2/xmonad-test-linux\" -c \"sleep 9; :\"" & a=$!
+    bash "$3" & b=$!; sleep "$(($1 + 2))"; kill $b $a; wait' _ "$1" "$late" "$here/../../scripts/scripts/shell.sh" 2>/dev/null
+  echo $(($(head -1 "$late/began" 2>/dev/null || echo 0) - t))
+}
+a=$(begin_late 3) b=$(begin_late 0)
+[ "$a" -ge 3000 ] && [ "$b" -ge 0 ] && [ "$b" -lt 1200 ] && ok "while xmonad builds itself the island waits ($a ms), else it does not ($b ms)" || no "the island began after $a ms with an xmonad that builds for 3 s, and after $b ms with one that is ready" late
+
+inhibits() { pgrep -f -- "$out/stub/systemd-inhibit --what=sleep --mode=block --who=island" >/dev/null; }
+echo "stand-in for a lock that never locked" >"$rt/island/lock-failed"
+for _ in $(seq 50); do inhibits && break; sleep 0.1; done
+inhibits && ok "a lock that gave up blocks sleep" || no "no block on sleep while the lock cannot lock" inhibit
+sleep 1; "$desk" shot "$out/cant-lock.png"
+rm -f "$rt/island/lock-failed"
+for _ in $(seq 50); do inhibits || break; sleep 0.1; done
+inhibits && no "sleep is still blocked after the lock works again" inhibit-gone || ok "and sleep is allowed again once the lock works"
+
+# Locks after 0.05 minutes, three seconds. The screen does not go dark: wlopm is not installed here.
+printf '{"idle":{"charger":{"dark":0,"lock":0.05},"battery":{"dark":0,"lock":0.05}}}' >"$dir/home/.local/state/island.json"
+old=$(cat "$rt/island/pid"); kill "$old"
+for _ in $(seq 100); do new=$(cat "$rt/island/pid" 2>/dev/null); [ "$new" != "$old" ] && answers && break; sleep 0.1; done
+locked() { [ "$(cat "$rt/island/locked" 2>/dev/null)" = locked ]; }
+for _ in $(seq 150); do locked && break; sleep 0.1; done
+locked && ok "it locks when idle" || no "it did not lock: $(tail -3 "$rt/island/lock.log" 2>/dev/null)" idle
+sleep 1
+"$desk" shot "$out/locked.png" || exit 1
+
+# The lock is killed without being opened.
+door=$(pgrep -af -- "-p .*lock[.]qml" | grep -F -- "-p $dir/home/.config/quickshell/island/lock.qml " | head -1 | cut -d" " -f1)
+kill "$door" 2>/dev/null
+for _ in $(seq 100); do next=$(pgrep -af -- "-p .*lock[.]qml" | grep -F -- "-p $dir/home/.config/quickshell/island/lock.qml " | head -1 | cut -d" " -f1); [ -n "$next" ] && [ "$next" != "$door" ] && break; sleep 0.1; done
+for _ in $(seq 50); do locked && break; sleep 0.1; done
+[ -n "$door" ] && [ -n "$next" ] && [ "$next" != "$door" ] && locked && ok "when the lock ends, it starts again, still locked" \
+  || no "the lock did not come back ($door, ${next:-none})" relock
+exit $bad

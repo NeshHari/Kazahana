@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The lock in every state: asleep, wrong, waiting, checking, and opened by a password begun while it sleeps.
+ONLY=states exec "$(dirname "$0")/w-lock"

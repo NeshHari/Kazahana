@@ -1,0 +1,63 @@
+{
+ "note": "Written by themes/build from themes/fonts/faces.toml. Change that, not this.",
+ "faces": {
+  "Fraunces": {
+   "licence": "SIL OFL 1.1",
+   "from": "https://github.com/undercasetype/Fraunces"
+  },
+  "Shippori Mincho": {
+   "licence": "SIL OFL 1.1",
+   "from": "https://fonts.google.com/specimen/Shippori+Mincho"
+  },
+  "LINE Seed JP": {
+   "licence": "SIL OFL 1.1",
+   "from": "https://fonts.google.com/specimen/LINE+Seed+JP"
+  },
+  "Google Sans Flex": {
+   "licence": "SIL OFL 1.1",
+   "from": "https://fonts.google.com/specimen/Google+Sans+Flex"
+  },
+  "Nunito": {
+   "licence": "SIL OFL 1.1",
+   "from": "https://fonts.google.com/specimen/Nunito"
+  },
+  "Bagel Fat One": {
+   "licence": "SIL OFL 1.1",
+   "from": "https://fonts.google.com/specimen/Bagel+Fat+One"
+  },
+  "Recursive": {
+   "licence": "SIL OFL 1.1",
+   "from": "https://fonts.google.com/specimen/Recursive"
+  }
+ },
+ "code": [
+  {
+   "name": "jetbrains",
+   "label": "JetBrains Mono",
+   "family": "JetBrainsMono Nerd Font",
+   "licence": "SIL OFL 1.1",
+   "from": "https://www.jetbrains.com/lp/mono/"
+  },
+  {
+   "name": "maple",
+   "label": "Maple Mono",
+   "family": "Maple Mono",
+   "licence": "SIL OFL 1.1",
+   "from": "https://github.com/subframe7536/maple-font"
+  },
+  {
+   "name": "casual",
+   "label": "Rec Mono Casual",
+   "family": "Rec Mono Casual",
+   "licence": "SIL OFL 1.1",
+   "from": "https://github.com/arrowtype/recursive"
+  },
+  {
+   "name": "radon",
+   "label": "Monaspace Radon",
+   "family": "Monaspace Radon Var",
+   "licence": "SIL OFL 1.1",
+   "from": "https://github.com/githubnext/monaspace"
+  }
+ ]
+}

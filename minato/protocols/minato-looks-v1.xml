@@ -1,0 +1,353 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="minato_looks_v1">
+  <copyright>
+    SPDX-FileCopyrightText: © 2026 NeshHari
+    SPDX-License-Identifier: MIT
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to
+    deal in the Software without restriction, including without limitation the
+    rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+    sell copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+    FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+    IN THE SOFTWARE.
+  </copyright>
+
+  <description summary="how windows and the shell look and move">
+    River's window management says where windows are. This protocol says how
+    they look there and how they get there.
+
+    A window's look can only be set by the client that manages the windows, for
+    nobody else has the window objects. What counts for the shell and the whole
+    desktop may be set by whoever is shown the global. Of two clients the last
+    one to set a value has it.
+
+    There are three objects. minato_looks_v1 is the global, and holds what
+    counts for the whole desktop. minato_window_look_v1 is the look of one
+    window. minato_shell_look_v1 is the look of the bars, launchers and notices
+    of one name.
+
+    Units, the same everywhere:
+    - lengths are logical pixels
+    - times are milliseconds, and 0 is at once
+    - a share is a number of ten-thousandths: 0 is nothing, 10000 is the whole,
+      and where more than the whole makes sense it may be larger
+    - a colour is 0xRRGGBB; how strongly it is laid on is a share of its own
+
+    No value is an error. What is out of range is taken to the nearest value
+    that can be drawn, and an unknown choice of an enum counts as its entry 0.
+    A client that asks for nonsense gets a strange picture and stays connected.
+
+    A later version adds requests, events and entries and never changes what is
+    here. A client that does not find the global runs without it.
+  </description>
+
+  <interface name="minato_looks_v1" version="1">
+    <description summary="looks of the whole desktop">
+      Requests on this object and on minato_shell_look_v1 count at once and may
+      be made at any time. Requests on minato_window_look_v1 wait for a render
+      sequence, see there.
+
+      When this object is destroyed or its client goes, everything it set for
+      the desktop and for the shell is undone, unless another client has set it
+      anew since.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="give up all looks of the desktop">
+        The windows keep the looks they have, and theirs can still be changed. A
+        minato_shell_look_v1 made through this one has no effect any more.
+      </description>
+    </request>
+
+    <request name="window_look">
+      <description summary="the look of a window">
+        There is one look for each window. Asking again for the same window
+        gives another handle on that same look.
+      </description>
+      <arg name="id" type="new_id" interface="minato_window_look_v1"/>
+      <arg name="window" type="object" interface="river_window_v1"/>
+    </request>
+
+    <request name="shell_look">
+      <description summary="the look of the shell's things of one name">
+        The name is the namespace that a layer surface was made with, compared
+        letter for letter. The look counts for all of that name, those that are
+        there and those still to come.
+      </description>
+      <arg name="id" type="new_id" interface="minato_shell_look_v1"/>
+      <arg name="name" type="string"/>
+    </request>
+
+    <request name="draw_blur">
+      <description summary="how blur is drawn, wherever there is any">
+        One recipe for the whole desktop; where there is blur, and how much, is
+        said by the looks. There is at least one pass, and the width is at least
+        one pixel.
+      </description>
+      <arg name="width" type="uint" summary="reach of one pass"/>
+      <arg name="passes" type="uint" summary="how often it is drawn over"/>
+      <arg name="grain" type="uint" summary="share of noise mixed in"/>
+      <arg name="brightness" type="uint" summary="share, 10000 leaves it as it is"/>
+      <arg name="contrast" type="uint" summary="share, 10000 leaves it as it is"/>
+      <arg name="saturation" type="uint" summary="share, 10000 leaves it as it is"/>
+    </request>
+
+    <request name="menus">
+      <description summary="the look of menus">
+        For the menus that windows and the shell open. Menus have neither until
+        this is asked for.
+      </description>
+      <arg name="blur" type="uint" summary="share of blur behind them"/>
+      <arg name="corner" type="uint" summary="radius of their corners"/>
+    </request>
+
+    <request name="bar_at">
+      <description summary="where to look for a bar that reserves no room">
+        The strip that the window manager leaves to it, along the upper or the
+        left edge of every output. A window that goes into the bar goes there.
+        This request itself reserves nothing, and where a layer surface does,
+        that is where the bar is.
+      </description>
+      <arg name="top" type="uint" summary="height of the room, or 0"/>
+      <arg name="left" type="uint" summary="width of the room, or 0"/>
+    </request>
+
+    <request name="spring_surface">
+      <description summary="move a surface of the window manager by a spring">
+        For what the window manager draws itself, such as the tabs above a
+        window. With the numbers given to the window's own spring the two stay
+        together all the way. It also fades in and out by it. See
+        minato_window_look_v1.spring.
+      </description>
+      <arg name="surface" type="object" interface="river_shell_surface_v1"/>
+      <arg name="stiffness" type="fixed"/>
+      <arg name="damping" type="fixed"/>
+    </request>
+
+    <request name="hold_keys">
+      <description summary="hold what is typed for a thing that is opening">
+        To be asked when a key was pressed that opens something of the shell.
+        What is typed from now on is kept back, and handed over in order once a
+        layer surface of this name has the keyboard. If that takes longer than a
+        second, whoever has the keyboard then gets it.
+
+        Nothing is held while the session is locked, and what is held when it is
+        locked is thrown away. Only the client that manages the windows may ask.
+      </description>
+      <arg name="name" type="string" summary="namespace of the layer surface"/>
+    </request>
+
+    <event name="caret">
+      <description summary="where text is being written">
+        The place of the text caret in the window that has the keyboard, in
+        global coordinates. Sent when it changes.
+      </description>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="width" type="int"/>
+      <arg name="height" type="int"/>
+    </event>
+
+    <event name="no_caret">
+      <description summary="nothing is being written">
+        There is no caret any more, or it is not known where. This also counts
+        until the first caret event.
+      </description>
+    </event>
+
+    <enum name="call">
+      <entry name="bell" value="0" summary="it rang the bell"/>
+      <entry name="person" value="1"
+        summary="it asked to be activated because of something a person did"/>
+      <entry name="itself" value="2"
+        summary="it asked to be activated of its own accord"/>
+    </enum>
+
+    <event name="attention">
+      <description summary="a window asks for attention">
+        Nothing was done about it; that is up to the window manager, the only
+        one to hear of it. Sent for every window, with or without a look.
+      </description>
+      <arg name="window" type="object" interface="river_window_v1"/>
+      <arg name="call" type="uint" enum="call"/>
+    </event>
+  </interface>
+
+  <interface name="minato_window_look_v1" version="1">
+    <description summary="the look and the movement of one window">
+      A look begins plain: opaque, square, without blur and shadow, and every
+      change is there at once. Each request replaces what the same request said
+      before and leaves the rest alone.
+
+      Requests may be made at any time. They are kept and take effect with the
+      next river_window_manager_v1.render_finish, together with the places and
+      borders set for that picture, so that all windows change in one.
+
+      While a window is full-screen its look rests, and comes back afterwards.
+
+      When the window has closed, only what was asked for its closing still
+      counts, and further requests are ignored.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="let go of the look">
+        The window keeps the look it has.
+      </description>
+    </request>
+
+    <request name="content">
+      <description summary="how clear and how bright the content is">
+        For what the window itself draws; border and shadow are not touched.
+      </description>
+      <arg name="opacity" type="uint" summary="share, 10000 at the start"/>
+      <arg name="darkness" type="uint" summary="share of black over it, 0 at the start"/>
+    </request>
+
+    <request name="corners">
+      <description summary="round corners">
+        The border goes round them on the outside.
+      </description>
+      <arg name="radius" type="uint" summary="of the content"/>
+    </request>
+
+    <request name="blur">
+      <description summary="blur what is behind the window">
+        Only seen where the content lets something through.
+      </description>
+      <arg name="amount" type="uint" summary="share of what draw_blur would give"/>
+    </request>
+
+    <request name="shadow">
+      <description summary="a shadow under the window">
+        A spread of 0 or an opacity of 0 is no shadow.
+      </description>
+      <arg name="spread" type="uint" summary="how far it reaches"/>
+      <arg name="x" type="int" summary="offset to the right"/>
+      <arg name="y" type="int" summary="offset downwards"/>
+      <arg name="colour" type="uint"/>
+      <arg name="opacity" type="uint" summary="share, where it is darkest"/>
+    </request>
+
+    <request name="border_colours">
+      <description summary="a border that runs from one colour to another">
+        From the top left corner to the bottom right one. The two take the place
+        of the colour in river_window_v1.set_borders, which goes on to say how
+        wide the border is and on which edges. Two equal colours make it plain.
+      </description>
+      <arg name="from" type="uint" summary="colour at the top left"/>
+      <arg name="to" type="uint" summary="colour at the bottom right"/>
+    </request>
+
+    <request name="border_plain">
+      <description summary="the border of river_window_v1.set_borders again"/>
+    </request>
+
+    <request name="spring">
+      <description summary="move by a damped spring">
+        A new place or size is reached as by a body of mass 1 on a spring:
+        acceleration = stiffness * way left - damping * speed, in seconds. If it
+        is changed on the way, it goes on from where it is at the speed it has.
+
+        A stiffness of 0 is no spring: the window is there at once. Pointer and
+        touch always go by the place the window is going to.
+      </description>
+      <arg name="stiffness" type="fixed" summary="0 at the start"/>
+      <arg name="damping" type="fixed"/>
+    </request>
+
+    <enum name="way">
+      <entry name="none" value="0" summary="there or not there"/>
+      <entry name="grow" value="1" summary="grows from small, shrinks to small"/>
+      <entry name="bar" value="2"
+        summary="goes into the bar; unrolls from its upper edge when it comes"/>
+      <entry name="below" value="3" summary="past the lower edge of the output"/>
+      <entry name="above" value="4" summary="past the upper edge of the output"/>
+    </enum>
+
+    <request name="come_and_go">
+      <description summary="how the window appears and disappears">
+        For its first picture and for river_window_v1.show and hide, by the
+        window's spring. Without a spring it comes and goes at once. A window
+        that went into the bar comes out of it again, whatever is asked here.
+
+        Two windows that grow in one place, one coming and one going, fade over
+        each other instead.
+      </description>
+      <arg name="comes" type="uint" enum="way"/>
+      <arg name="goes" type="uint" enum="way"/>
+      <arg name="small" type="uint"
+        summary="share of its size that is small; it fades on the way, but not with 0"/>
+    </request>
+
+    <request name="closing">
+      <description summary="how the last picture goes">
+        When the window has closed, its last picture fades and shrinks round its
+        middle within this time.
+      </description>
+      <arg name="time" type="uint"/>
+      <arg name="shrink_to" type="uint" summary="share of its size at the end"/>
+    </request>
+
+    <request name="resize_fade">
+      <description summary="fade between two sizes">
+        For a new size that is not reached by a spring: the picture of the old
+        size fades over the new one within this time.
+      </description>
+      <arg name="time" type="uint"/>
+    </request>
+  </interface>
+
+  <interface name="minato_shell_look_v1" version="1">
+    <description summary="the look of the shell's things of one name">
+      Begins plain, like the look of a window. If one name is asked for twice,
+      both objects are handles on the same look.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="let go of the look">
+        The look stays until minato_looks_v1 goes.
+      </description>
+    </request>
+
+    <request name="corners">
+      <description summary="round corners"/>
+      <arg name="radius" type="uint"/>
+    </request>
+
+    <request name="blur">
+      <description summary="blur what is behind it">
+        Only seen where it lets something through.
+      </description>
+      <arg name="amount" type="uint" summary="share of what draw_blur would give"/>
+    </request>
+
+    <request name="shadow">
+      <description summary="a shadow under it">
+        As minato_window_look_v1.shadow.
+      </description>
+      <arg name="spread" type="uint"/>
+      <arg name="x" type="int"/>
+      <arg name="y" type="int"/>
+      <arg name="colour" type="uint"/>
+      <arg name="opacity" type="uint"/>
+    </request>
+
+    <request name="fade">
+      <description summary="fade in and out">
+        When it appears and when it goes.
+      </description>
+      <arg name="time" type="uint"/>
+    </request>
+  </interface>
+</protocol>

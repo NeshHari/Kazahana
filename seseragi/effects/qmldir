@@ -1,0 +1,17 @@
+module effects
+Glass 1.0 Glass.qml
+Sheen 1.0 Sheen.qml
+Touch 1.0 Touch.qml
+Glow 1.0 Glow.qml
+Depth 1.0 Depth.qml
+Behind 1.0 Behind.qml
+Trail 1.0 Trail.qml
+Arrival 1.0 Arrival.qml
+Wash 1.0 Wash.qml
+Plunge 1.0 Plunge.qml
+Rings 1.0 Rings.qml
+Uneri 1.0 Uneri.qml
+Rim 1.0 Rim.qml
+Brim 1.0 Brim.qml
+Kasa 1.0 Kasa.qml
+Bowl 1.0 Bowl.qml

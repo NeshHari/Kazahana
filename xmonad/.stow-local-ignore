@@ -1,0 +1,6 @@
+# Only the config goes into your home. The first three are what stow leaves out by itself, as long as there is no such file.
+LICENSE
+\.git
+\.gitignore
+\.stow-local-ignore
+modules\.toml

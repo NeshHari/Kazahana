@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# The screenshot editor, by keys alone and then by pointer: the selected area is
+# saved pixel for pixel, marks are where they were put, hidden text is unreadable,
+# and Escape goes back one step at a time. Also on a second screen at scale 1.5.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+mkdir -p "$out"
+fail() { echo "FAILED: $*"; "$desk" shot "$out/shot-failed.png"; exit 1; }
+# Without a session bus, or notifications would turn up in the pictures.
+DESK_BUS=none DESK_SECOND=1500x900@1.5 "$desk" start 1600x1000 >"$out/shot.log" 2>&1 || { tail "$out/shot.log"; exit 1; }
+trap '"$desk" stop' EXIT
+key() { "$desk" key "$@"; sleep 0.15; }
+state() { "$desk" run qs ipc -c island call shots state 2>/dev/null || true; }
+is() { # python expression over s, the editor's state ({} when it is closed)
+  for _ in $(seq 30); do
+    python3 -c 'import json,sys; s=json.loads(sys.argv[1] or "{}"); sys.exit(not eval(sys.argv[2]))' "$(state)" "$1" 2>/dev/null && return 0; sleep 0.1
+  done
+  fail "this does not hold: $1; the state is $(state)"
+}
+gone() { [ -z "$(ls "$dir"/run/shot-* 2>/dev/null)" ] || fail "a picture was left behind: $(ls "$dir"/run/shot-*)"; }
+paste() { rm -f "$1"; for _ in $(seq 30); do "$desk" run timeout 2 wl-paste -t image/png >"$1" 2>/dev/null && [ -s "$1" ] && return 0; sleep 0.1; done; fail "nothing was copied"; }
+size() { magick identify -format '%wx%h' "$1"; }
+# Counts differing pixels below the strip, whose content changes by itself.
+differs() { magick "$1" "$2" -alpha off -compose difference -composite -chop 0x75 -threshold 0 -format '%[fx:round(mean*w*h)]' info:; }
+# Takes pictures of a screen until nine in a row are the same, so nothing moves any more. Two are not enough:
+# a slow fade can look the same for a second before its last step, which is 1 of 255.
+rest() {
+  local same=0; rm -f "$2"
+  for _ in $(seq 80); do
+    mv -f "$2" "$out/before.png" 2>/dev/null || rm -f "$out/before.png"
+    "$desk" run grim -o "$1" "$2"
+    [ -f "$out/before.png" ] && [ "$(differs "$out/before.png" "$2")" = 0 ] && same=$((same + 1)) || same=0
+    [ $same -lt 8 ] || return 0; sleep 0.2
+  done
+  fail "$1 does not come to rest"
+}
+
+QT_QUICK_BACKEND=software WINDOW_COLOUR="#89b4fa" WINDOW_TITLE="secret words" "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+sleep 1.2
+# Minato animates a new window, with its shadow and round corners: wait for that.
+rest HEADLESS-1 "$out/screen.png"
+read -r x y w h < <(python3 -c 'import json,sys; w=[w for s in json.load(open(sys.argv[1]))["ws"] for w in s["wins"]][0]; print(w["x"],w["y"],w["w"],w["h"])' "$dir/run/xmonad/_DESK")
+magick "$out/screen.png" -crop "${w}x$h+$x+$y" +repage "$out/window.png"
+
+"$desk" say shot; is "s['choosing'] and s['part']==[$x,$y,$w,$h]"
+sleep 0.5; "$desk" shot "$out/shot-choose.png"
+key -k Return; is "not s['choosing']"
+key -k Return; is "s=={}"; paste "$out/copied.png"; gone
+[ "$(size "$out/copied.png")" = "${w}x$h" ] && [ "$(differs "$out/window.png" "$out/copied.png")" = 0 ] || fail "the copy is not the window, pixel for pixel"
+echo "ok: Print, Enter, Enter copies the focused window, pixel for pixel"
+
+# Select 600x400 at 500,300 by keys: shrink the full screen from the right and bottom, then move it.
+"$desk" say shot; is "s['choosing']"
+key -k Tab; is "s['part']==[0,0,1600,1000]"
+for _ in $(seq 100); do echo "-M shift -k Left -m shift"; done | xargs "$desk" key
+for _ in $(seq 60); do echo "-M shift -k Up -m shift"; done | xargs "$desk" key
+for _ in $(seq 50); do echo "-k Right"; done | xargs "$desk" key
+for _ in $(seq 30); do echo "-k Down"; done | xargs "$desk" key
+is "s['part']==[500,300,600,400]"
+key -k Return
+# Hide the words, then add a box, an arrow and some text.
+key h; is "s['marks'][0][0]=='hide'"
+for _ in $(seq 24); do echo "-M shift -k Right -m shift"; done | xargs "$desk" key
+for _ in $(seq 12); do echo "-k Left"; done | xargs "$desk" key
+key -k Return
+up() { for _ in $(seq "$1"); do echo "-k Up"; done | xargs "$desk" key; }
+key b; key 3; key -M ctrl -k Up -m ctrl; up 11; key -k Return
+key a; key 4; key -M shift -k Down -m shift; up 12; key -k Return
+key t; key "Look at this"; up 16; key -k Return
+is "[m[0] for m in s['marks']]==['hide','box','arrow','text'] and s['marks'][3][6]=='Look at this' and s['active']==-1"
+sleep 0.4; "$desk" shot "$out/shot-marks.png"
+key -M ctrl -k z -m ctrl; is "len(s['marks'])<4 or s['marks'][3][6]!='Look at this'"
+key -M ctrl -M shift -k z -m shift -m ctrl; is "len(s['marks'])==4 and s['marks'][3][6]=='Look at this'"
+echo "ok: a part by arrow keys, four kinds of marks, undo and redo"
+
+key -M ctrl -k s -m ctrl; is "s=={}"
+for _ in $(seq 30); do saved=$(ls "$dir/home/Pictures/"*.png 2>/dev/null | head -1); [ -n "$saved" ] && break; sleep 0.1; done
+[ -n "$saved" ] || fail "nothing was saved"
+sleep 0.3; gone; cp "$saved" "$out/saved.png"
+[ "$(size "$out/saved.png")" = 600x400 ] || fail "saved as $(size "$out/saved.png")"
+magick "$out/screen.png" -crop 600x400+500+300 +repage "$out/part.png"
+# The sharpness of the words in the middle: how much each pixel differs from its neighbour.
+edges() { magick "$1" -crop 260x38+165+205 +repage -colorspace Gray \( +clone -roll +1+0 \) -compose difference -composite -format '%[fx:mean]' info:; }
+python3 -c 'import sys; a,b=map(float,sys.argv[1:]); print("    sharpness of the words:",a,"then",b); sys.exit(not (a>0.03 and b<a/6))' "$(edges "$out/part.png")" "$(edges "$out/saved.png")" || fail "the hidden words can still be made out"
+[ "$(magick "$out/part.png" "$out/saved.png" -alpha off -compose difference -composite -crop 600x40+0+340 +repage -threshold 0 -format '%[fx:mean]' info:)" = 0 ] || fail "the picture changed where nothing was drawn"
+echo "ok: saved with its marks, the hidden words are gone, the rest is as it was"
+
+# Escape first drops the mark, then asks, then closes. Nothing is saved.
+"$desk" say shot; is "s['choosing']"; key -k Return
+key b; key -k Escape; is "s['marks']==[] and not s['choosing']"
+key b; key -k Return; key -k Escape; is "s['asking']"; key -k Left -k Escape; is "s=={}"; gone
+"$desk" say shot; is "s['choosing']"; key -k Return -k Escape; is "s['choosing']"; key -k Escape; is "s=={}"; gone
+[ "$(ls "$dir/home/Pictures" | wc -l)" = 1 ] || fail "Escape saved something"
+echo "ok: Escape goes back one step at a time, and asks before marks are lost"
+
+# Selected with the pointer and saved at once.
+vin() { echo "$*" >"$dir/kin"; sleep 0.12; }
+"$desk" say "shot save"; is "s['choosing']"
+vin "m 200 200 2600 1000"; vin "b 272 1"; vin "m 300 300 2600 1000"; vin "m 520 440 2600 1000"; vin "b 272 0"
+is "s=={}"
+for _ in $(seq 30); do [ "$(ls "$dir/home/Pictures" | wc -l)" = 2 ] && break; sleep 0.1; done
+sleep 0.2; second=$(ls -t "$dir/home/Pictures/"*.png | head -1)
+[ "$(size "$second")" = 320x240 ] || fail "dragged 320x240, saved $(size "$second")"
+echo "ok: dragged with the pointer and saved at once"
+
+# The other screen has scale 1.5: the copy has its full resolution.
+"$desk" key -M logo -k Right -m logo; sleep 0.8
+rest HEADLESS-2 "$out/dense.png"
+"$desk" say shot; is "s['choosing'] and s['part'][:2]==[0,0]"
+key -k Return -k Return; is "s=={}"; sleep 0.3; paste "$out/dense-copy.png"
+[ "$(size "$out/dense-copy.png")" = 1500x900 ] || fail "the dense screen gave $(size "$out/dense-copy.png")"
+n=$(differs "$out/dense.png" "$out/dense-copy.png"); [ "$n" = 0 ] || fail "$n pixels of the dense screen differ"
+# An area with an odd number of pixels each way, so not a whole number of logical units.
+rest HEADLESS-2 "$out/dense.png"
+"$desk" say shot; is "s['choosing']"
+key -M ctrl -M shift -k Left -k Up -m shift -m ctrl; key -M ctrl -M shift -k Left -k Up -k Left -k Up -m shift -m ctrl
+key -k Return -k Return; is "s=={}"; sleep 0.4; paste "$out/odd.png"
+[ "$(size "$out/odd.png")" = 1497x897 ] || fail "an odd-sized area gave $(size "$out/odd.png")"
+magick "$out/dense.png" -crop 1497x897+0+0 +repage "$out/odd-want.png"
+n=$(differs "$out/odd-want.png" "$out/odd.png"); [ "$n" = 0 ] || fail "$n pixels of the odd-sized area differ"
+gone; echo "ok: a screen at scale 1.5 is kept at full resolution"

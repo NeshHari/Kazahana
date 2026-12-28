@@ -1,0 +1,70 @@
+# Every setting of Utakata, with its default.
+# This file is read again as soon as it is saved. A wrong line is ignored, and
+# "utakata settings" says what is wrong with it. In Utakata, Ctrl+comma shows all
+# settings with examples and writes your choices into this file.
+
+[sums]
+# Your currency, as three letters. Mixed currencies add up in it, an amount in another one
+# is converted to it, and $ means your own dollar. "none" uses the first one in the sum.
+currency = "none"
+# Money with its sign (£12.50) and not with its letters (12.50 GBP).
+currency_sign = false
+# How a long number is written. Where a comma comes before the fraction, 1.200 is read as
+# twelve hundred, and what you copy has the comma, too.
+numbers = "12 345.67"
+# How many digits there are after the point at most. Money always has two.
+# "auto" gives as many as it needs.
+decimals = "auto"
+# The units of a result when the sum does not name one.
+# "metric", or "imperial" with feet, pounds, US gallons and °F.
+units = "metric"
+
+[dates]
+# How a date is written, and what 03/04 means.
+# "day", "month" or "year".
+order = "day"
+# How the time of day is written.
+# "24" for 17:30, "12" for 5:30 pm.
+clock = "24"
+
+[notes]
+# What a new note begins with.
+# "empty", "math", "list" or "date".
+start = "empty"
+# A note goes into the bin when it was not changed for this many days. 0 is never.
+# A locked note, or one in a slot (1 to 9), always stays.
+goes_days = 0
+# How many days a note stays in the bin before it is deleted.
+bin_days = 30
+# The folder for the notes, one Markdown file each. Notes in the old folder are not moved.
+folder = "~/.local/share/utakata/notes"
+
+[window]
+# After this many minutes away, Utakata opens with a new note, not the last one. 0 is never.
+fresh_minutes = 0
+# The size of the text.
+# "ghostty" uses Ghostty's font size.
+size = 16
+# The font of the text.
+# "desktop", "ghostty", or the name of a font.
+font = "desktop"
+# The keys for writing and moving.
+# "usual" or "vim".
+keys = "usual"
+# A line you tick goes to the end of its list.
+ticked_to_end = false
+
+[around]
+# A timer rings when it ends. When this is off, it only shows a notice.
+bell = true
+# Collecting what you copy ends when nothing was copied for this many minutes.
+collect_minutes = 10
+# A command (::name) that takes longer than this many seconds is stopped.
+command_seconds = 10
+
+# Your own words that start a kind of note, as list, math, sum, average, count,
+# timer, paste and code do. For example:
+
+#   shopping = "list"
+#   py = "code python"
+[kinds]

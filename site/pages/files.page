@@ -1,0 +1,73 @@
+title: Files, clipboard and screenshots
+seek: File search, clipboard history and screenshots in the island
+short: Files and clipboard
+group: Every day
+order: 320
+says: File search, clipboard history, screenshots with annotation, and screen recording, all in the island.
+find: file finder search clipboard history copy paste screenshot record recording annotate ocr smaller compress shelf
+---
+## File Search
+
+{M-v} searches your home folder. It matches initials and words, and takes filters:
+
+| Filter | Result |
+| --- | --- |
+| `in:projects` | only inside that folder |
+| `ext:jpg,png` | only these extensions |
+| `kind:image` | also video, audio, document or code |
+| `=literal` | an exact match |
+| `-word` | excludes a word |
+
+Enter opens the file, {=Ctrl+Enter} its folder. {=Ctrl+Space} previews it, {=Ctrl+C} copies the path, and {=Ctrl+S} collects files across several searches. After a copy, "Copied" appears below the island. The index is held in memory and dropped when the panel closes.
+
+### Compressing a File
+
+{=Ctrl+O} creates a smaller copy for sharing: images become WebP, videos MP4. The original is never modified, and the copy is only kept if it is actually smaller. From a terminal:
+
+```sh
+watari smaller photo.jpg
+watari smaller --as avif --fit 2560 photo.jpg
+```
+
+*Note: the copies are lossy, and metadata such as the location of a photo is removed.*
+
+## Clipboard
+::find copy paste history
+
+{M-y} searches the last 200 of the 750 entries that are kept: text, links, colours, code, files and images, with a full preview next to the list. Enter copies an entry again.
+
+Entries that are marked as secret by their program, or copied in a password manager Watari recognises, are **never stored**. To exclude more programs, press {=Ctrl+E} in the list, or:
+
+```sh
+watari clipboard never APP
+watari clipboard forget everything
+```
+
+*Note: Watari cannot detect passwords copied from a browser's built-in password manager, from a browser extension or from a terminal. Refer to [Privacy](privacy#clipboard-history) for what is stored and where.*
+
+## Screenshots
+
+{<Print>} freezes the screen and preselects the focused window. Tab selects the next window, R the previous region. Arrow keys move the selection, Shift and arrow keys resize it. When you drag, it snaps to the edges of windows and their content. Enter confirms and opens the annotation tools:
+
+| Key | Tool |
+| --- | --- |
+| {=A} {=B} {=P} {=T} {=N} | arrow, box, pen, text, numbered steps |
+| {=M} | highlighter that snaps to lines of text |
+| {=H} | redact. The covered pixels are not in the saved file |
+| {=S} {=L} {=R} | spotlight, magnifier, ruler |
+| {=I} {=W} | copy a colour, copy text (OCR, done locally) |
+| {=G} | background with padding |
+
+Annotations stay editable, and {=Ctrl+Z} undoes every step. Enter copies the image, {=Ctrl+S} saves it as well.
+
+::keys <Print> C-<Print> C-S-<Print> S-<Print> M-<Print>
+
+## Screen Recording
+
+{M-<Print>} records the screen, a window or a region, with system audio, the microphone or neither. Enter starts it after a countdown of three, and the same key stops it. Recordings are saved to your Videos folder.
+
+## Screen Sharing
+
+Start from the program, e.g. a video call in the browser. On xmonad you can share a monitor, a region or a single window. A window is captured completely, even when others cover it. Nothing behind the lock screen is ever shared.
+
+If no prompt appears, run `watari doctor` to check the portal.

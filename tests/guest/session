@@ -1,0 +1,39 @@
+# Runs in the guest, as root: sets up a user's home, and starts Watari with the desktop $1 on the first console.
+mkdir -p /home/me/.config /home/me/.local/bin /home/me/.local/state/xw /home/me/.local/share
+tar xf /work/home.tar -C /home/me
+mkdir -p /usr/local/lib/watari; cp /work/veil.so /usr/local/lib/watari/
+echo ukiyo >/home/me/.local/state/xw/theme
+# Not the first login: that begins with a card (Welcome.qml).
+[ -e /home/me/.local/state/island.json ] || echo '{}' >/home/me/.local/state/island.json
+ln -s "$TOOLS/share/fonts" /home/me/.local/share/fonts
+# ISLAND_YUTORI as in tests/check/desk: the processors are always busy here, and nothing would be made ahead.
+cat >/home/me/env <<X
+export LC_ALL=C.UTF-8 HOME=/home/me USER=me LOGNAME=me SHELL=/bin/sh XDG_RUNTIME_DIR=/run/user/501 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/501/bus
+export PATH=/home/me/.local/bin:/work/bin:$TOOLS/bin:$BUILT/bin:/bin LIBSEAT_BACKEND=seatd
+export __EGL_VENDOR_LIBRARY_DIRS=$TOOLS/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$TOOLS/lib GBM_BACKENDS_PATH=$TOOLS/lib/gbm LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe QT_QUICK_BACKEND=${QT_QUICK-software}
+export ISLAND_YUTORI=0 WATARI_SLOW=40 XKB_DEFAULT_LAYOUT=${LAYOUT-fr}
+X
+printf '#!/bin/bash\n. /home/me/env\ndbus-daemon --config-file=%s --address=$DBUS_SESSION_BUS_ADDRESS &\nexec watari run %s >/tmp/watari.log 2>&1\n' "$BUILT/session.conf" "$1" >/home/me/go
+# In the user's own config: without a real graphics card blur and shadows take minutes, and key
+# releases arrive so late that every key would repeat.
+echo "hl.config({ decoration = { blur = { enabled = false }, shadow = { enabled = false } }, input = { repeat_rate = 0 } })" >/home/me/.config/hypr/own.lua
+# niri, with a Mesa that does not say that it is software (start.sh). This Mesa does not use the card's
+# second device, so niri must not find one; Hyprland draws only with it.
+mkdir -p /run/egl; cp /work/egl/libEGL_mesa.so.0 /run/egl/; chmod 777 /dev/dri
+echo '{ "file_format_version": "1.0.0", "ICD": { "library_path": "/run/egl/libEGL_mesa.so.0" } }' >/run/egl/50_mesa.json
+second() { printf '#!/bin/bash\n[ ! -e /dev/dri/%s ] || mv /dev/dri/%s /dev/dri/%s\n' "$1" "$1" "$2"; }
+{ second renderD128 hidden; printf '__EGL_VENDOR_LIBRARY_DIRS=/run/egl exec %s/bin/niri "$@"\n' "$TOOLS"; } >/home/me/.local/bin/niri
+{ second hidden renderD128; printf 'exec %s/bin/Hyprland "$@"\n' "$TOOLS"; } >/home/me/.local/bin/Hyprland
+chmod +x /home/me/.local/bin/niri /home/me/.local/bin/Hyprland
+printf '\ndebug { render-drm-device "/dev/dri/card0"; }\n' >>/home/me/.config/niri/config.kdl
+# me COMMAND : runs it as the user, on the running desktop
+cat >/bin/me <<'X'
+#!/bin/sh
+H=$(ls /run/user/501/ | grep -E "^wayland-[0-9]+$" | head -1)
+printf '. /home/me/env; export WAYLAND_DISPLAY=%s; cd ~\n%s\n' "$H" "$*" >/tmp/me.sh
+exec setpriv --reuid 501 --regid 100 --groups 100 /bin/bash /tmp/me.sh
+X
+chmod +x /home/me/go /bin/me; chown -R 501:100 /home/me; : >/tmp/watari.log; chmod 666 /tmp/watari.log
+# On the real first console: cttyhack would pick the serial line, and the desktop's console
+# calls would go there.
+setsid -c setpriv --reuid 501 --regid 100 --groups 100 /home/me/go </dev/tty1 >/dev/tty1 2>&1 &

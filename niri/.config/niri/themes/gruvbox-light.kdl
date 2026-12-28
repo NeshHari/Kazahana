@@ -1,0 +1,26 @@
+// Written by themes/build from themes/gruvbox-light.toml. Change that, not this.
+// watari theme copies this to theme.kdl, which config.kdl includes.
+layout {
+    border {
+        active-color "#b94c08"
+        inactive-color "#e5d5ad"
+        urgent-color "#bf4343"
+    }
+    insert-hint {
+        color "#9e5f0460"
+    }
+    tab-indicator {
+        active-color "#9e5f04"
+        inactive-color "#ddccab"
+    }
+    shadow {
+        on
+        softness 24
+        spread 0
+        offset x=0 y=8
+        color "#4f382947"
+    }
+}
+overview {
+    backdrop-color "#fbf1c7"
+}

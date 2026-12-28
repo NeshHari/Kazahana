@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Utakata's notes in a crossing: hidden, they do not count as a missing window; open, they come along.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+crossing_ready
+# Every desktop starts Utakata without a window (Watari's parts).
+if [ "$crossing" = guest ]; then other=hyprland; else other=niri; fi
+more=$(readlink -f "${UTAKATA_TOOLS:-$here/.tools}")
+for p in "$more"/lib/pkgconfig "$more"/share/pkgconfig; do [ ! -d "$p" ] || export PKG_CONFIG_PATH=$p:${PKG_CONFIG_PATH:-}; done
+(cd "$repo/utakata" && PATH="$PATH:$more/bin" cargo build -q --release -p utakata) || { echo "FAILED: utakata is not built"; exit 1; }
+_utakata=${CARGO_TARGET_DIR:-$repo/utakata/target}/release
+# It is beside watari only where both are built into one folder.
+if [ "$crossing" = guest ]; then cp -L "$_utakata/utakata" "$w/bin/"; else export PATH=$_utakata:$PATH; fi
+crossing_begin xmonad
+pane one 3a5a8a; pane two 8a3a5a
+notes() { inside utakata "$@" >/dev/null; }
+_open_() { [ "$(desk_says "sum(w['app'] == 'utakata' for w in wins)" 2>/dev/null)" = "$1" ]; }
+_away() { [ "$(desk_says "sum(w['app'] == 'utakata' for w in desk.get('pads', []))" 2>/dev/null)" = 1 ]; }
+# How many `utakata stay` processes there are: one, however many crossings there were.
+staying() { if [ "$crossing" = guest ]; then in_guest 'pgrep -f "[u]takata stay$" | wc -l'; else grep -lzxF "XDG_RUNTIME_DIR=$rt" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3 | while read -r p; do tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null | grep -E '^[^ ]*utakata stay $' || true; done | wc -l; fi; }
+along() { # what Watari has to say of the last crossing
+  _along() { _last | grep -q "^watari: $now is ready, $1 windows came along"; }
+  until_ 25 _along "$1" || fail "it is not \"$1\""
+}
+pad() { inside xmonad --send XMONAD_COMMAND pad utakata >/dev/null; }
+
+pad; until_ 10 _open_ 1 || fail "the notes did not open: $(windows)"
+pad; until_ 5 _away || fail "the notes were not hidden"
+go_only $other; lifted; along "2 of 2"
+_open_ 0 || fail "the hidden notes are open on $other"
+ok "hidden on xmonad, the notes are not waited for on $other"
+notes show; until_ 10 _open_ 1 || fail "the notes do not open on $other"
+go_only xmonad; lifted; along "3 of 3"
+until_ 5 _open_ 1 || fail "the notes were open and are not on xmonad"
+ok "open on $other, they are open on xmonad"
+go_only $other; lifted; along "3 of 3"; until_ 5 _open_ 1 || fail "the notes were open and are not on $other"
+sleep 1; n=$(staying); [ "$n" -le 2 ] || fail "$n processes keep the notes ready"
+ok "the same the other way, and no process is left over"

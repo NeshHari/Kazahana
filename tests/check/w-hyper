@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Caps Lock as Hyper on every desktop, by its key: held with a letter, held alone, tapped, off, and let go on another desktop.
+#   w-hyper             xmonad and niri, in windows of a bare Minato, on one keyboard that stays connected
+#   w-hyper hyprland    Hyprland, in a virtual machine (tests/guest), about twenty times slower
+#   w-hyper keyboards   there too, all three desktops: two keyboards of the kernel's, one let go first or pulled out, and their lights
+# What only the keymap can get wrong is in minato/checks/hyper.
+mode=${1:-} desks=(xmonad niri); case $mode in
+hyprland) export CROSSING=guest LAYOUT=us; desks=(hyprland) ;;
+keyboards) export CROSSING=guest LAYOUT=us; desks=(${ONLY:-xmonad hyprland niri}) ;;
+esac
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+SIZE=${SIZE:-1280x800}; [ "$crossing" != guest ] || SIZE=800x500
+crossing_ready
+# Stand-ins: a browser that only is a window, and a window that says what was typed.
+logs=$h; [ "$crossing" != guest ] || logs=/home/me
+# Watari starts them again on the next desktop by their command line alone, so their names are in their files.
+for n in web typed; do mkdir -p "$h/$n"; { echo "//@ pragma AppId $n"; cat "$here/w-hyper.qml"; } >"$h/$n/shell.qml"
+  # The lock's own idea of Caps Lock, by the same presses.
+  cp "$repo/quickshell/.config/quickshell/island/DoorKeys.qml" "$h/$n/"
+  printf 'pragma Singleton\nimport Quickshell\nSingleton { property bool byTap: false }\n' >"$h/$n/Hyper.qml"
+done
+printf '#!/bin/sh\necho web.desktop\n' >"$h/.local/bin/xdg-mime"
+printf '#!/bin/sh\necho started >>%s/started\nQT_QUICK_BACKEND=software exec qs -p ~/web >/dev/null 2>&1\n' "$logs" >"$h/.local/bin/gtk-launch"
+printf '#!/bin/sh\nQT_QUICK_BACKEND=software exec qs -p ~/typed >/dev/null 2>&1\n' >"$h/.local/bin/typed"
+mkdir "$h/door"; cp "$here/w-hyper.lock.qml" "$h/door/shell.qml"; cp "$h/typed/DoorKeys.qml" "$h/typed/Hyper.qml" "$h/door/"
+printf '#!/bin/sh\nQT_QUICK_BACKEND=software exec qs -p ~/door >/dev/null 2>&1\n' >"$h/.local/bin/door"
+chmod +x "$h"/.local/bin/*
+if [ "$mode" = keyboards ]; then
+  cp "$here/w-hyper.py" "$w/"
+fi
+crossing_begin "${desks[0]}"
+
+# Real key codes: Caps Lock 58, Super 125, Shift 42.
+if [ "$crossing" = guest ]; then
+  declare -A named=([58]=caps_lock [125]=meta_l [42]=shift [48]=b [30]=a [2]=1 [3]=2 [1]=esc)
+  down() { python3 "$guest/film.py" key "$out/qmp" "${named[$1]}" true; sleep 0.4; }
+  up() { python3 "$guest/film.py" key "$out/qmp" "${named[$1]}" false; sleep 0.4; }
+  read_() { in_guest "cat $logs/$1 2>/dev/null"; }
+else
+  mkfifo "$out/keys"; WAYLAND_DISPLAY=host setsid sh -c 'exec 3<>"$1"; exec vinput <&3' x "$out/keys" >"$out/vinput.log" 2>&1 &
+  sleep 0.5
+  down() { echo "d $1" >"$out/keys"; sleep 0.04; }
+  up() { echo "u $1" >"$out/keys"; sleep 0.04; }
+  read_() { cat "$logs/$1" 2>/dev/null || true; }
+fi
+# What the desktop gives every program that it starts, for those that the check starts.
+of_desk() {
+  echo "WATARI_DESK=$now"
+  [ "$now" != hyprland ] || echo "HYPRLAND_INSTANCE_SIGNATURE=$(in_guest "ls -t $rt/hypr | head -1")"
+}
+as_desk() { inside env $(of_desk) "$@"; }
+# Lines for the keyboard with nothing between them.
+fast() { printf '%s\n' "$@" >"$out/keys"; sleep 0.3; }
+if [ "$mode" = keyboards ]; then
+  in_guest "mkfifo /tmp/keys; setsid python3 /work/w-hyper.py /tmp/keys /tmp/lights >/work/keyboards.log 2>&1 & sleep 3; cat /work/keyboards.log"
+  fast() { in_guest "printf '%s\n' $(printf '%q ' "$@") >/tmp/keys"; sleep 0.5; }
+  down() { fast "${2:-a} down $1"; }; up() { fast "${2:-a} up $1"; }
+fi
+# In the guest two presses by themselves are too far apart for a tap.
+tap() { if [ "$mode" = keyboards ]; then fast "a press 58"; elif [ "$crossing" = guest ]; then HOLD=100 python3 "$guest/film.py" press "$out/qmp" caps_lock; else press 58; fi; }
+press() { local k; for k; do down "$k"; done; for k in $(printf '%s\n' "$@" | tac); do up "$k"; done; }
+shows() { [ "$(inside timeout 60 qs ipc -c island call island hyper 2>/dev/null | tail -1)" = "$1" ]; }
+at() { [ "$(desk_says "[w['app'] for w in wins if w.get('focus')]" 2>/dev/null)" = "$1" ]; }
+panel() { [ "$(inside timeout 60 qs ipc -c island call island panel 2>/dev/null | tail -1)" = "$1" ]; }
+started() { [ "$(read_ started | grep -c started)" = "$1" ]; }
+said_() { read_ said | grep -c "" || true; }
+more_said() { [ "$(said_)" -gt "$1" ]; }
+_shut() { [ "$(read_ at-door | tail -1)" = "$1" ]; }
+door() { until_ 15 _shut "$1" || fail "on $d the lock has $(read_ at-door | tail -1), not $1: $2"; }
+locks() { if [ "$crossing" = guest ]; then in_guest "me 'setsid door >/dev/null 2>&1 &'"; else { trap - ERR; inside setsid door || true; } & fi; door shut "it does not lock"; sleep 0.5; }
+settings() { # lines for ~/.config/keys/hyper
+  if [ "$crossing" = guest ]; then in_guest "printf '$1' >/home/me/.config/keys/hyper; chown 501 /home/me/.config/keys/hyper"; else printf "$1" >"$h/.config/keys/hyper"; fi
+  as_desk watari hyper now || fail "\"watari hyper now\" says no"; sleep 2
+}
+if [ "$crossing" = guest ]; then in_guest 'mkdir -p /home/me/.config/keys; chown 501 /home/me/.config/keys' >/dev/null; else mkdir -p "$h/.config/keys"; fi
+
+_sign() { [ "$(read_ sign | tail -1)" = "$1" ]; }
+sign() { until_ 5 _sign "$1" || fail "on $d the lock would say caps lock is $(read_ sign | tail -1), not $1; of the keyboard it saw: $(read_ pressed | tail -6 | tr '\n' ',')"; }
+lit() { for b in a b; do [ "$(in_guest "grep ^$b /tmp/lights | tail -1")" = "$b $1" ] || [ "$1$(in_guest "grep -c ^$b /tmp/lights")" = off0 ] || return 1; done; }
+light() { until_ 2 lit "$1" || fail "on $d the lights are not $1: $(in_guest "tail -4 /tmp/lights" | tr '\n' ',') $2"; }
+keyboards() {
+  down 58 a; down 58 b; up 58 a; fast "b press 48"; until_ 5 at web || fail "on $d one of two lets go, and the other is no Hyper"
+  up 58 b; types a "two keyboards held it on $d"
+  down 58 a; down 58 b; up 58 b; fast "a press 48"; until_ 5 at typed || fail "on $d the second of two lets go, and the first is no Hyper"
+  up 58 a; types a "two keyboards held it on $d"; ok "$d: held on two keyboards, it lasts until both let go"
+  down 58 a; sleep 2; fast "a gone"; press_on=b; types a "its keyboard is gone on $d"; until_ 5 shows false || fail "the letters stay on $d, their keyboard is gone"
+  fast "a back"; sleep 3; press_on=a; types a "its keyboard is back on $d"; ok "$d: its keyboard is pulled out while it is held, and nothing stays held"
+  if [ "$d" = xmonad ]; then tap; else fast "a press 42 58"; fi
+  light on "after the tap"; types A "caps lock does not come on, on $d"; tap; light off "after the second tap"; types a "caps lock stays on $d"
+  down 58; sleep 1; up 58; light off "held alone"; ok "$d: the lights of both keyboards follow Caps Lock"
+}
+n=0
+types() { # the letter that the key A has to give, and what is wrong otherwise
+  local before got; before=$(said_); if [ "$mode" = keyboards ]; then fast "${press_on:-a} press 30"; else press 30; fi; until_ 5 more_said "$before" || fail "$2: no letter arrives"
+  got=$(read_ said | tail -1); [ "$got" = "$1" ] || fail "$2: \"$got\" instead of \"$1\""
+}
+for d in "${desks[@]}"; do
+  if [ "$d" != "$now" ]; then
+    # Let go on another desktop than it was pressed on.
+    down 58; go "$d"; up 58; at typed || press 125 2; until_ 5 at typed || fail "on $d the window for typing is not in front: $(desk_says "[(w['app'], w['ws'], w.get('focus')) for w in wins]")"
+    types a "it is stuck after a change of desktop"; shows false || fail "the island still shows the letters on $d"
+    ok "held while the desktop changes to $d, nothing stays held"
+  else
+    _open env $(of_desk) typed; until_ 5 at typed || fail "the window for typing is not in front"
+  fi
+  if [ $n = 0 ]; then
+    press 58 48; until_ 20 at web || fail "held, with b, it does not start the browser on $d: $(windows)"
+    until_ 5 started 1 || fail "the browser was started $(read_ started | grep -c .) times"
+    press 125 3; until_ 5 at "" || at "[]" || true
+  fi
+  n=1
+  if [ "$mode" = keyboards ]; then keyboards; continue; fi
+  press 58 48; until_ 5 at web || fail "with b it does not go to the browser on $d: $(windows)"
+  press 58 48; until_ 5 at typed || fail "again, it does not lead back on $d: $(windows)"
+  started 1 || fail "the browser was started again on $d"
+  ok "$d: held, with b, it is the browser wherever that is, and again it is the window before"
+
+  # niri can bind no key that is only held.
+  down 58; if [ "$d" = niri ]; then sleep 1; else until_ 5 shows true || fail "held alone it does not show its letters on $d"; sleep 1; shot "$out/letters-$d.png"; fi
+  up 58; until_ 5 shows false || fail "the letters stay on $d"
+  types a "held alone it is Caps Lock on $d"
+  ok "$d: held alone it shows its letters until it is let go, except on niri"
+
+  # xmonad alone tells a tap from a hold; the others turn caps lock on with Shift.
+  if [ "$d" = xmonad ]; then press 58; else press 58; sign false; types a "a tap turns caps lock on"; press 42 58; fi
+  sign true; types A "caps lock does not come on, on $d"; press 58; sign false; types a "a tap does not end caps lock on $d"
+  down 58; sleep 0.6; up 58; sign false
+  ok "$d: a tap is Caps Lock, as far as docs/ARCHITECTURE.md says"
+
+  if [ "$d" != niri ]; then
+    settings 'tap escape\n'; as_desk watari ui keys; until_ 10 panel keys || fail "no list of keys"; sleep 1
+    tap; until_ 10 panel "" || fail "a tap is no Escape on $d"
+    sleep 0.6 # the window has the keyboard again only once the panel is gone
+    types a "and caps lock came on with it"; ok "$d: a tap can be Escape"
+  fi
+  settings 'hyper off\n'; press 58; types A "off, it is not the old Caps Lock on $d"; press 58; types a "nor off again"
+  settings ''; press 58 48; until_ 5 at web || fail "on again, it is no Hyper on $d"; press 58 48; until_ 5 at typed || fail "and not back"
+  ok "$d: it can be turned off and on while the desktop runs"
+
+  # The letter is held on, also longer than Hyper.
+  before=$(said_); down 58; down 48; sleep 1.5; up 58; sleep 1; up 48; until_ 5 at web || fail "with b held on it is not in the browser on $d: $(windows)"
+  [ "$(said_)" = "$before" ] || fail "a b arrives as Hyper is let go first on $d"
+  press 58 48; until_ 5 at typed || fail "and it does not lead back on $d"; types a "b was held on, on $d"; ok "$d: a letter held on does its thing once"
+  if [ "$crossing" != guest ]; then
+    before=$(said_); fast "d 30" "d 58" "u 30" "d 48" "u 58" "u 48"; until_ 5 at web || fail "typed fast, it is no Hyper on $d: $(windows)"
+    press 58 48; until_ 5 at typed || fail "and not back on $d"; [ "$(said_)" = $((before + 1)) ] || fail "typed fast, $(($(said_) - before)) letters arrive on $d instead of one"
+    types a "typed fast on $d"; ok "$d: keys that overlap"
+    inside python3 "$repo/minato/checks/tell.py" greedy '#f9e2af' keys all >"$out/greedy-$d" 2>&1 & until_ 10 grep -q "^all" "$out/greedy-$d" || fail "no program takes all keys on $d"
+    sleep 1; press 58 48; until_ 5 grep -q "^key 48 1" "$out/greedy-$d" || fail "a program that takes all keys does not get the letter on $d"
+    ! at web || fail "the desktop took it too on $d"; until_ 5 shows false || fail "the letters stay on $d"
+    pkill -f "tell.py greedy"; until_ 5 at typed || press 125 36; until_ 5 at typed || fail "the window for typing is not in front after it on $d: $(windows), $(desk_says "[w for w in wins if w.get('focus')]")"; types a "a program had all keys on $d"
+    ok "$d: a program that takes all keys gets Hyper's letters, and nothing stays held"
+  fi
+
+  # The lock comes while it is held; it is pressed there; and the lock goes while it is held.
+  down 58; [ "$d" = niri ] || until_ 5 shows true || fail "it does not show its letters on $d"
+  locks; up 58; press 30; door '"a"' "it is stuck on the lock"; until_ 5 shows false || fail "the letters stay under the lock on $d"
+  press 58 48; press 30; door '"aa"' "Hyper and b there"; sign false
+  if [ "$d" = xmonad ]; then press 58; else press 42 58; fi; sign true; press 30; door '"aaA"' "caps lock there"; press 58; sign false; press 30; door '"aaAa"' "and off again"
+  down 58; sleep 0.5; inside qs ipc -p "${logs}/door" call door open; door open "it does not open"; up 58
+  until_ 5 at typed || fail "after the lock the window for typing is not in front on $d: $(windows)"; types a "it is stuck after the lock on $d"; until_ 5 shows false || fail "the letters stay after the lock on $d"
+  ok "$d: the lock comes and goes while it is held, and Hyper does nothing there"
+done

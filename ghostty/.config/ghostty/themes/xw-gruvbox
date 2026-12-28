@@ -1,0 +1,25 @@
+# Written by themes/build from themes/gruvbox.toml. Change that, not this.
+palette = 0=#3c3836
+palette = 1=#ea6962
+palette = 2=#a9b665
+palette = 3=#d8a657
+palette = 4=#7daea3
+palette = 5=#e3a5b0
+palette = 6=#89b482
+palette = 7=#d4be98
+palette = 8=#716965
+palette = 9=#ea6962
+palette = 10=#a9b665
+palette = 11=#d8a657
+palette = 12=#7daea3
+palette = 13=#e78a4e
+palette = 14=#d8a657
+palette = 15=#bdab8c
+palette = 17=#1d2021
+background = 1d2021
+foreground = ddc7a1
+cursor-color = ddc7a1
+cursor-text = 1d2021
+selection-background = 563e2e
+selection-foreground = ddc7a1
+split-divider-color = 3c3836

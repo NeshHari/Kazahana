@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Uneri: the ring moves with the music, follows the theme and the accent, and draws nothing in silence; a song in a browser gets its name and cover.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+begin 1280x800
+node --test "$repo/seseragi/effects/uneri.test.mjs" >"$out/node.log" 2>&1 || { tail -30 "$out/node.log"; fail "the ring's calculations are wrong"; }
+file=$dir/home/.config/quickshell/island/uneri.qml
+uneri() { timeout 10 "$desk" run qs ipc -p "$file" call uneri "$@"; }
+# of NAME: this value from uneri's state
+of() { uneri state 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1" 2>/dev/null || true; }
+is() { for _ in $(seq 100); do [ "$(of "$1")" = "$2" ] && return; sleep 0.1; done; fail "$1 is $(of "$1"), not $2"; }
+line() { python3 -c 'import sys; l, b, k, v = map(int, sys.argv[1:]); print(l, b, k, *[max(0, v - 11 * i * (i % 3)) for i in range(32)])' "$@"; }
+tools=$(readlink -f "$here/.tools")
+start() {
+  "$desk" run env UNERI_EAR=off __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+    setsid qs -n -p "$file" --no-color >>"$out/uneri.log" 2>&1 &
+}
+start
+is moving False
+is title "Nothing is playing"
+sleep 2; a=$(of frames); sleep 1; [ "$(of frames)" = "$a" ] || fail "it draws in silence"
+ok "in silence it stands still, and says so"
+# Without a cover the ring shows the wallpaper, and the new one once another is chosen.
+wallpaper=$(cat "$dir/home/.cache/wallpaper/current"); is wall "file://$wallpaper"; sleep 0.8; shot wall
+"$desk" run watari wallpaper "$dir/home/wallpapers/ukiyo/susuki.png" >/dev/null; is wall "file://$dir/home/wallpapers/ukiyo/susuki.png"; sleep 1.2; shot wall-other
+differs() { [ "$(magick compare -metric AE -fuzz 4% \( "$out/$1-$themed.png" -gravity center -crop 200x200+0-40 +repage \) \( "$out/$2-$themed.png" -gravity center -crop 200x200+0-40 +repage \) null: 2>&1 | sed 's/[ (.].*//')" -gt 8000 ]; }
+differs wall wall-other || fail "the ring keeps the picture of the old wallpaper"
+"$desk" run watari wallpaper "$wallpaper" >/dev/null; is wall "file://$wallpaper"
+ok "for a song without a cover the ring shows the wallpaper"
+
+uneri hear "$(line 500 600 0 700)"; uneri hear "$(line 600 900 999 800)"
+is moving True; sleep 0.5; b=$(of frames); [ "$b" -gt "$a" ] || fail "nothing was drawn"
+shot playing
+# While it plays the title goes and the ring grows. Its picture must not go meanwhile.
+for i in $(seq 60); do uneri hear "$(line 500 $((500 + i % 7 * 60)) 0 700)"; [ "$(of tells)" = 0 ] && break; sleep 0.15; done
+is tells 0; is lost 0; shot grown
+ok "the picture stays while the ring grows"
+was=$(of accent); "$desk" run watari theme ukiyo-light >/dev/null; for _ in $(seq 60); do [ "$(of accent)" != "$was" ] && break; sleep 0.1; done
+[ "$(of accent)" != "$was" ] || fail "the accent does not change with the theme"
+sleep 0.6; was=$(of accent); ask accent >/dev/null; "$desk" say "accent sky"; for _ in $(seq 60); do [ "$(of accent)" != "$was" ] && break; sleep 0.1; done
+[ "$(of accent)" != "$was" ] || fail "the island's accent does not reach it"
+sleep 0.6; shot sky
+[ "$(of ring)" = "$(of accent)" ] || fail "without a song the ring is $(of ring), not in the accent"
+ok "it moves, and follows the theme and the accent meanwhile"
+
+uneri hear "$(line 0 0 0 0)"; is moving False
+sleep 0.5; a=$(of frames); sleep 1; [ "$(of frames)" = "$a" ] || fail "it still draws after the song"
+ok "after the song nothing is drawn"
+
+# --- A browser gives the page's title and sends the cover as text. The ring must show the song and the artist, shortened.
+magick "$repo/wallpapers/wallpapers/dark/nagisa.png" -resize 120x120^ -extent 120x120 "$out/cover.png"
+PLAYERS=web "$desk" run desk-python "$repo/tests/dev/live/player.py" "data:image/png;base64,$(base64 -w0 <"$out/cover.png")" >"$out/player.log" 2>&1 &
+is title "Slow Honey"; is artist "The Test Tones"
+for _ in $(seq 50); do c=$(of cover); [ -n "$c" ] && break; sleep 0.1; done
+cmp "${c#file://}" "$out/cover.png" || fail "the cover is $c"
+is wall ""; sleep 1; shot page
+[ "$(of crest)" != "$(of accent)" ] && [ "$(of ring)" != "$(of accent)" ] || fail "nothing of the cover comes into the ring"
+key n; is title "Low Tide"; is artist "The Test Tones"
+key n; sleep 1; is artist "The Test Tones"; t=$(of title); [[ ${#t} -gt 150 && ${#t} -le 160 && $t == *… ]] || fail "a title of ${#t} letters: $t"
+sleep 1; shot long
+
+# Opened while a song plays, it must not first say that nothing is playing.
+"$desk" run qs -p "$file" kill; sleep 0.5; start; is artist "The Test Tones"
+[[ $(of began) != Nothing* ]] || fail "it first said: $(of began)"
+sleep 0.6; [ "$(of first)" = "$(of ground)" ] || fail "its first frame was $(of first), not the theme's $(of ground)"
+ok "its first frame has the theme's ground"
+ok "opened in the middle of a song it shows that song from the start"
+pkill -f "$repo/tests/dev/live/player.py" || true
+is title "Nothing is playing"
+# A cover that cannot be read counts as none: the wallpaper stays.
+PLAYERS=web "$desk" run desk-python "$repo/tests/dev/live/player.py" "data:image/png;base64,$(printf 'no picture' | base64 -w0)" >"$out/player.log" 2>&1 &
+is title "Slow Honey"; for _ in $(seq 50); do [ -n "$(of cover)" ] && break; sleep 0.1; done; [ -n "$(of cover)" ] || fail "the broken cover was not even tried"
+sleep 1.5; [ "$(of wall)" = "file://$(cat "$dir/home/.cache/wallpaper/current")" ] || fail "a cover that cannot be read leaves the ring empty"
+pkill -f "$repo/tests/dev/live/player.py" || true
+ok "a browser's page becomes a song, its artist and its cover, and a long name is cut"
+# Its complaint that there is no sound server here is expected.
+! grep -E 'ERROR|TypeError|ReferenceError|[Bb]inding loop' "$out/uneri.log" | grep -v 'pipewire' || fail "uneri logs an error"
+"$desk" run qs -p "$file" kill

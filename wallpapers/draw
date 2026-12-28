@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Draws the wallpapers' still pictures with the living scenes' own shaders, so
+# that both are the same picture. It uses the test desktop (tests/check/desk).
+#
+#   wallpapers/draw                         all sixteen, at 3840x2400, into wallpapers/wallpapers, and a small copy of
+#                                           each, 640 wide, for the island (door/small)
+#   ONLY="gruvbox/yoake" wallpapers/draw    these only
+#   wallpapers/draw OUTDIR [WxH] [STATE]    elsewhere; STATE is a moment of the motion,
+#                                           such as "wakeAmt=1 parallax=-0.4" (seseragi/still.qml)
+#
+# After a change to a shader: seseragi/shaders/build.sh, seseragi/build, this, then
+# node wallpapers/contrast.mjs.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$here/..
+out=${1:-$here/wallpapers} size=${2:-3840x2400} state=${3:-}
+desk=$repo/tests/check/desk tools=$(readlink -f "${CHECK_TOOLS:-$repo/tests/check/.tools}")
+mkdir -p "$out"; out=$(cd "$out" && pwd)
+if [ -z "${DRAW_ON_DESK:-}" ]; then
+  trap '"$desk" stop' EXIT
+  "$desk" start 1280x800 >&2
+fi
+all=()
+for name in garyu nagisa; do all+=("dark $name 0 0" "light $name 1 0" "rose-pine $name 0 1" "rose-pine-light $name 1 1"); done
+for name in susuki yoake; do all+=("ukiyo $name 0 0" "ukiyo-light $name 1 0" "gruvbox $name 0 1" "gruvbox-light $name 1 1"); done
+for scene in "${all[@]}"; do
+  read -r theme name light dress <<<"$scene"
+  [[ -z "${ONLY:-}" || " $ONLY " == *" $theme/$name "* ]] || continue
+  mkdir -p "$out/$theme"
+  said=$("$desk" run env __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+    SCENE="$name" LIGHT="$light" DRESS="$dress" SIZE="$size" STATE="$state" OUT="$out/$theme/$name.png" timeout 60 qs -p "$repo/seseragi/still.qml" --no-color 2>&1) || true
+  [ -n "${1:-}" ] || case $said in *SAVED*)
+    "$tools/bin/magick" "$out/$theme/$name.png" -resize 640x400 -strip -quality 90 "$repo/quickshell/.config/quickshell/island/door/small/$theme-$name.jpg" ;; esac
+  case $said in *SAVED*) echo "$theme/$name.png" ;; *) echo "could not draw $theme/$name: $said" >&2; exit 1 ;; esac
+done

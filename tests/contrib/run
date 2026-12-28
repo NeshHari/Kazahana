@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Runs xmonad-contrib on a headless Minato with four windows: every trial in
+# Layouts.hs, Actions.hs, Hooks.hs, Asking.hs, Placed.hs and Rest.hs, with one line of result
+# each, and xmonad-extras: Extras.hs is what every install has of it, and Heavy.hs what the flags in
+# stack.yaml add (it needs a compiler with hint and libmpd, and for the last part an mpd). It does not pass or fail: read the output after a change to patches/.
+# docs/XMONAD.md is based on it.
+#
+#   tests/contrib/run Layouts              all trials of that file
+#   ONLY=Magnifier tests/contrib/run Layouts
+#   BIN=program tests/contrib/run Layouts      one built elsewhere, for example from changed patches
+#   SHOTS=folder tests/contrib/run Layouts     a picture of each
+#   tests/contrib/run Asking 3200x2000@2       at scale 2, with the usual logical size of 1600x1000
+#   SECOND=1600x1000 tests/contrib/run Placed  on a second screen, which begins at 1600, 300 for this
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+# A made-up screen with a brightness: only this run and what it starts see it.
+if [ "${1:-}" = Extras ] && [ -z "${LIT:-}" ]; then
+  exec unshare --user --map-current-user --keep-caps --mount env LIT=1 sh -c 'mount -t tmpfs none /sys/class; s=/sys/class/backlight/screen; mkdir -p $s; echo 1000 >$s/max_brightness; echo 500 >$s/brightness; exec "$@"' _ "$0" "$@"
+fi
+tools=$(readlink -f "${CHECK_TOOLS:-$here/../check/.tools}"); PATH="$tools/bin:$PATH"
+dir=${DESK_DIR:-/tmp/xmonad-wayland-contrib}-contrib what=${1:-Layouts} size=${2:-1600x1000}
+scale=1; [ "$size" = "${size#*@}" ] || scale=${size#*@}
+rm -rf "$dir"; mkdir -p "$dir/run" "$dir/home"; chmod 700 "$dir/run"
+# As xmonad/.config/xmonad/build does it with that flag, and why, is said there.
+linked=; [ "$what" != Heavy ] || linked=-dynamic
+if [ -n "${BIN:-}" ]; then cp "$BIN" "$dir/try"; else ghc --make "$here/$what.hs" -i"$here" -outputdir "${BUILD:-$dir}/$what-o" -o "$dir/try" -threaded -O0 $linked >"$dir/ghc.log" 2>&1 || { grep -A9 error "$dir/ghc.log"; exit 1; }; fi
+sound=
+case $what in
+  Extras) sound=$dir/sound; mkdir -p "$sound"; "$here/../check/sound-server" start "$sound" one || exit 1; trap '"$here/../check/sound-server" stop "$sound"' EXIT ;;
+  Heavy)
+    # What XMonad.Actions.Eval reads, as xmonad's own build leaves it there
+    mkdir -p "$dir/home/.cache/xmonad/build"; printf %s "${GHC_PACKAGES:-}" >"$dir/home/.cache/xmonad/build/packages"
+    # An mpd that plays into nothing, with a song each of two people.
+    mkdir -p "$dir/music"; for w in "Ada Dusk Harbour" "Bo Noon Stairs"; do set -- $w
+      ffmpeg -v error -f lavfi -i anullsrc=d=1 -metadata artist=$1 -metadata album=$2 -metadata title=$3 "$dir/music/$3.flac"; done
+    printf '%s\n' "music_directory \"$dir/music\"" "db_file \"$dir/mpd-db\"" "pid_file \"$dir/mpd-pid\"" "bind_to_address \"$dir/run/mpd\"" 'audio_output {' 'type "null"' 'name "none"' '}' >"$dir/mpd.conf"
+    mpd "$dir/mpd.conf" 2>"$dir/mpd.log" || cat "$dir/mpd.log"; trap 'kill "$(cat "$dir/mpd-pid")" 2>/dev/null' EXIT ;;
+esac
+second=; if [ "$what" = Placed ] && [ -n "${SECOND:-}" ]; then second='export SECOND_AT=1600,300; wlr-randr --output HEADLESS-2 --pos 1600,300'; fi
+cat >"$dir/init" <<INIT
+#!/bin/sh
+export HOME=$dir/home XDG_CONFIG_HOME=$dir/home/.config XDG_DATA_HOME=$dir/home/.local/share XDG_CACHE_HOME=$dir/home/.cache
+export LD_LIBRARY_PATH=$tools/lib __EGL_VENDOR_LIBRARY_DIRS=$tools/share/glvnd/egl_vendor.d QT_QUICK_BACKEND=software QT_WAYLAND_DISABLE_WINDOWDECORATION=1
+export TRIED=$dir/tried WINDOW=$here/window.qml SELF=$dir/try BAR=$dir/bar TYPED=$dir/typed ONLY="${ONLY:-}" ${SHOTS:+SHOTS=$SHOTS} ${PAUSE:+PAUSE=$PAUSE} ${sound:+PIPEWIRE_RUNTIME_DIR=$sound} XMONAD_XMESSAGE=true MPD_HOST=$dir/run/mpd WHERE=$here/where
+(sleep 1; for w in "#f38ba8 a" "#a6e3a1 b" "#89b4fa c" "#f9e2af d"; do WINDOW_COLOUR=\${w% *} WINDOW_TITLE=\${w#* } WINDOW_TYPED=\$([ "\${w#* }" = a ] && echo $dir/typed) qs -p $here/window.qml >/dev/null 2>&1 & done) &
+echo \$WAYLAND_DISPLAY >$dir/display
+$second
+exec $dir/try >$dir/xmonad.log 2>&1
+INIT
+chmod +x "$dir/init"; : >"$dir/tried"
+minato=$("$here/../check/build-minato") || exit 1
+XDG_RUNTIME_DIR=$dir/run MINATO_SIZE=${size%@*}@$scale${SECOND:+,$SECOND} __EGL_VENDOR_LIBRARY_DIRS=$tools/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$tools/lib LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+  setsid "$minato" --headless -c "exec '$dir/init'" >"$dir/minato.log" 2>&1 </dev/null &
+pid=$!
+for _ in $(seq "${FOR:-90}"); do sleep 1; grep -q '^DONE' "$dir/tried" && break; kill -0 $pid 2>/dev/null || break; done
+kill -- -$pid 2>/dev/null; sleep 0.3; kill -9 -- -$pid 2>/dev/null
+cat "$dir/tried"; grep -q '^DONE' "$dir/tried" || { echo "it stopped before the end:"; tail -20 "$dir/xmonad.log"; }
+sort "$dir/xmonad.log" | uniq -c | sort -rn | head -20

@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Dragging one of three tiles: Escape cancels, a drop swaps two tiles. Checks both
+# the layout and the pixels, so that a missing overlay or a floating window fails.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+PATH="$here/.tools/bin:$PATH"
+mkdir -p "$out"
+"$desk" start 1600x1000 >"$out/drag.log" 2>&1 || { tail -20 "$out/drag.log"; exit 1; }
+trap '"$desk" stop' EXIT
+for c in "#f9e2af three" "#a6e3a1 two" "#89b4fa one"; do
+  set -- $c
+  QT_QUICK_BACKEND=software WINDOW_COLOUR=$1 WINDOW_TITLE=$2 "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+  # Wait for each window, so that they always tile in the same order.
+  for _ in $(seq 60); do grep -q "\"title\": *\"$2\"" "$dir/run/xmonad/_DESK" && break; sleep 0.1; done
+done
+sleep 1
+layout() {
+  python3 - "$dir/run/xmonad/_DESK" <<'PY'
+import json,sys
+ws=json.load(open(sys.argv[1]))['ws'][0]
+print(' '.join(f"{w['title']}:{w['x']},{w['y']},{w['w']},{w['h']}" for w in sorted(ws['wins'],key=lambda w:(w['x'],w['y']))))
+PY
+}
+before=$(layout)
+[[ $before == "three:"*" two:"*" one:"* ]]
+# On a busy machine a fixed sleep is not enough.
+rest() { for _ in $(seq 150); do [[ $("$desk" run qs ipc -c island call island moving) == 0 ]] && return; sleep 0.1; done; echo "FAILED: it does not come to rest"; exit 1; }
+drag() {
+  printf 'm 390 500 1600 1000\ns 200\nd 125\ns 120\nb 272 1\ns 150\nm 510 500 1600 1000\ns 160\nm 960 300 1600 1000\ns 120\nm 1120 240 1600 1000\n' >"$dir/kin"
+  sleep 1; rest
+  [[ $(layout) == "$before" ]]
+  "$desk" shot "$out/drag-$1.png"
+  # The lens shows the yellow tile. The green destination has to show near its own
+  # upper left corner, well outside the circle and its wobble.
+  local tone
+  tone=$(magick "$out/drag-$1.png" -format '%[fx:p{270,300}.r>0.5]' info:)
+  [[ $1 == dark && $tone == 0 || $1 == light && $tone == 1 ]]
+  [[ $(magick "$out/drag-$1.png" -format '%[fx:p{1070,225}.r>p{1070,225}.g&&p{850,110}.g>p{850,110}.r]' info:) == 1 ]]
+  echo "ok: $1 lens contains the grabbed tile"
+}
+release() { printf 'b 272 0\ns 100\nu 125\n' >"$dir/kin"; sleep 1; }
+drag dark
+printf 'd 1\ns 100\nu 1\ns 100\nm 1160 750 1600 1000\ns 100\n' >"$dir/kin"
+sleep 0.5
+release
+[[ $(layout) == "$before" ]]
+grep -q '^return-tile ' "$dir/run/xmonad/_CARRY"
+echo "ok: Escape cancels even if the pointer keeps moving"
+printf light >"$dir/home/.local/state/xw/theme"
+"$desk" say theme light
+sleep 1; rest
+drag light
+release
+"$desk" shot "$out/land.png"
+expected=${before/three/temp}
+expected=${expected/two/three}
+[[ $(layout) == "${expected/temp/two}" ]]
+echo "ok: only the two indicated tiles exchanged places"
+"$desk" key -M logo -M shift -k j -m shift -m logo
+# A series of pictures, because a busy machine misses any single moment.
+for n in 1 2 3 4 5 6; do "$desk" shot "$out/arrow-$n.png"; done
+[[ $(layout) == "two:"*" one:"*" three:"* ]]
+# By now the arrow has moved into the bottom tile and disappeared.
+sleep 1
+"$desk" shot "$out/settled.png"
+magick "$out/settled.png" -crop 70x90+1150+802 +repage "$out/settled-cue.png"
+most=0
+for n in 1 2 3 4 5 6; do
+  delta=$(magick "$out/arrow-$n.png" -crop 70x90+1150+802 +repage "$out/settled-cue.png" -compose difference -composite -format '%[fx:mean]' info:)
+  most=$(awk -v d="$delta" -v m="$most" 'BEGIN {print (d>m ? d : m)}')
+done
+awk -v d="$most" 'BEGIN {exit !(d>0.025)}' || { echo "FAILED: no cue where the keys moved the tile ($most)"; exit 1; }
+echo "ok: the keyboard cue appears in the direction of travel and clears"
+for _ in $(seq 20); do
+  if [[ $("$desk" run qs ipc -c island call island moving) == 0 ]]; then
+    echo "ok: no springs ticking after the landing"
+    exit 0
+  fi
+  sleep 0.1
+done
+echo "FAILED: animation clock did not stop"
+exit 1

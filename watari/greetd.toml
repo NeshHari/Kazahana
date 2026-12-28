@@ -1,0 +1,9 @@
+# The login of watari. "setup.sh login" puts this in /etc/greetd/config.toml.
+[terminal]
+vt = 1
+
+[default_session]
+# "watari keyboard run" passes on the keyboard layout. The desktop leaves its wallpaper, theme and pointer
+# for the login screen in this folder (island/Greeting.qml): the pointer as "default", the only name cage knows.
+command = "/usr/local/bin/watari keyboard run env XDG_STATE_HOME=/var/cache/island-login XCURSOR_PATH=/var/cache/island-login/icons:/usr/share/icons XCURSOR_THEME=default XCURSOR_SIZE=24 cage -s -- qs -p /usr/share/watari/island/greeter.qml --no-color"
+user = "greeter"

@@ -1,0 +1,2 @@
+# The other half of moves: full screen, floating, the pointer, workspaces and the scratchpad.
+MORE=1; . "$MINATO_HERE/checks/moves"

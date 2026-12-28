@@ -1,0 +1,27 @@
+# The gap between two tiles can be dragged, and the pointer shows that. The gap is a surface of xmonad's, not a
+# window: when it goes from under a still pointer, that is an arrow again, even if nothing else happens.
+. "$MINATO_HERE/checks/common"; . "$MINATO_HERE/heard"
+"$try" start 1280x720
+"$try" window one '#89b4fa'; until_ windows 1; "$try" window two '#a6e3a1'; until_ windows 2; sleep 1.2
+read -r x1 _ w1 _ <<<"$(box 1)"; read -r x2 _ w2 _ <<<"$(box 2)"
+[ "$x1" -lt "$x2" ] || read -r x1 w1 x2 <<<"$x2 $w2 $x1"
+over() { o pointer 200 400; o pointer $(((x1 + w1 + x2) / 2)) 400; comes "$1" "shape Named(EwResize)" ask shape; }
+arrow() { comes "$1" "shape Named(Default)" ask shape; }
+over "over the gap it says that this can be moved"
+o key logo+3; arrow "on an empty workspace it is an arrow"
+"$try" window three '#f9e2af'; until_ windows 3; sleep 0.8; o pointer 200 400; o pointer $(((x1 + w1 + x2) / 2)) 400; sleep 0.4
+is "over a window of another workspace, too" "$(ask shape)" "shape Named(Default)"
+o key logo+shift+c; until_ windows 2; o key logo+1; sleep 1; over "back again"
+# The tabs of a tile are xmonad's as well.
+# whether anything is drawn right above the focused window
+bar() { look; magick "$TRY_DIR/now.png" -crop "1000x4+140+$((top - 8))" +repage -format '%[fx:maxima > 0.2 ? 1 : 0]' info:; }
+o key logo+ctrl+h; sleep 1.2; read -r _ top _ <<<"$(box "$(focused)")"
+comes "two windows in one tile have tabs above them" 1 bar
+o key logo+4; comes "on another workspace the tabs are gone" 0 bar
+o key logo+1; comes "and back again" 1 bar
+o key logo+ctrl+u; sleep 1.2; over "parted again, there is the gap"
+# Twice, because after the first time xmonad is back at once.
+sleep 5; pkill -9 -f "^$TRY_DIR/xmonad-"; sleep 0.2; until_ pgrep -f "^$TRY_DIR/xmonad-"; pkill -9 -f "^$TRY_DIR/xmonad-"
+sleep 0.4; is "xmonad falls over, and the gap with it: an arrow" "$(ask shape)" "shape Named(Default)"
+until_ pgrep -f "^$TRY_DIR/xmonad-"; comes "and once it is back it knows the gap again" "shape Named(EwResize)" ask shape
+clean

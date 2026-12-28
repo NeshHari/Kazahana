@@ -1,0 +1,45 @@
+[package]
+name = "minato"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "A Wayland compositor that speaks River's window management protocols."
+publish = false
+
+[dependencies]
+smithay = { version = "=0.7.1", default-features = false, features = ["wayland_frontend", "desktop", "renderer_gl", "backend_egl", "backend_drm", "backend_gbm", "backend_libinput", "backend_udev", "backend_session_libseat"] }
+wayland-server = { version = "0.31", features = ["libwayland_1_22"] }
+wayland-client = "0.31"
+wayland-backend = "0.3"
+wayland-scanner = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "server", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["server"] }
+bitflags = "2"
+calloop = { version = "0.14", features = ["signals"] }
+libc = "0.2"
+smallvec = "1"
+xcursor = "0.3"
+
+# What clippy says about taste is left to us. cmp_owned is wrong with serde_json: a number is not equal to its text.
+[lints.clippy]
+chunks_exact_to_as_chunks = "allow"
+cmp_owned = "allow"
+field_reassign_with_default = "allow"
+large_enum_variant = "allow"
+missing_transmute_annotations = "allow"
+new_ret_no_self = "allow"
+precedence = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+unit_arg = "allow"
+unnecessary_operation = "allow"
+wrong_self_convention = "allow"
+
+[profile.release]
+debug = 1
+
+# The published versions with a few patches, marked "Changed in minato": without them, a single
+# message from any program could end the compositor. See vendor/MINATO.md.
+[patch.crates-io]
+smithay = { path = "vendor/smithay" }
+wayland-backend = { path = "vendor/wayland-backend" }

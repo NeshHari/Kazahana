@@ -1,0 +1,55 @@
+title: xmonad, niri and Hyprland
+seek: xmonad, niri and Hyprland compared, with one shell on all three
+short: niri and Hyprland
+group: Every day
+order: 315
+says: The same island, the same theme and mostly the same bindings on each of them. Switch between them without logging out.
+find: niri hyprland switch move live desktop session umbriel
+---
+! xmonad is the default. niri and Hyprland are installed next to it and configured to match. For xmonad alone, there is the [XMonad Starter Kit](starter-kit).
+
+::shot niri | niri with two columns, Neovim and btop, under the same island | niri with the island, in the same theme. | all
+
+## Switching
+
+::keys Desktops
+
+Switching restarts your programs, except for whatever runs in a terminal. If a program needs to ask about unsaved changes, the switch is cancelled. [What carries over](watari#what-carries-over)
+
+{M-`} runs niri nested, in a window, or xmonad if you are on niri. It does not close anything. While it has focus it receives every key except {=Super+Shift+Esc}.
+
+## Differences
+
+| | xmonad | niri | Hyprland |
+| --- | --- | --- | --- |
+| **Version** | {version xmonad} | {version niri} | {version Hyprland} |
+| **Compositor** | Minato, written for it | built in | built in |
+| **Layouts** | seven, plus any from xmonad-contrib | scrolling columns | its own Tall, BSP and Tabs |
+| **Tabs within a tile** | yes | tabbed columns | groups |
+| **Configuration** | Haskell | KDL, reloaded on save | Lua |
+| **User config** | [a module and two lines](config#adding-a-part) | `~/.config/niri/own.kdl` | `~/.config/hypr/own.lua` |
+| **Window previews in the bar** | yes | boxes with icons | yes |
+| **Restart after a crash** | by a supervisor, and locked if it was locked | by Watari | by Watari |
+
+Bindings that are missing on one of them are marked in the [key list](keys), along with what they do instead.
+
+## Shared Between Them
+
+- The island with all panels and widgets, the lock screen and the idle timers.
+- Themes, accents, wallpapers and cursors. Changes carry over.
+- Window animations, from the same motion presets.
+- Clipboard history, notes and monitor scaling.
+
+## Choosing One at Login
+
+Press Tab on the login screen. From a TTY:
+
+```sh
+watari run niri
+```
+
+Without a name, it starts the one you used last.
+
+## Planned
+
+[Umbriel](https://docs.noctalia.dev/umbriel/) is next. It is not included yet.

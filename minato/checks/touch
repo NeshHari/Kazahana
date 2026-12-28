@@ -1,0 +1,64 @@
+# Fingers on a touch screen, and a pen on a tablet. Orders give the place on the glass, from 0 to 1.
+. "$MINATO_HERE/checks/common"; . "$MINATO_HERE/heard"
+HEARS='finger|seat|error|Traceback'
+"$try" start 1600x1000,1200x800
+o pointer 800 500
+tell one '#89b4fa' touch tablet; until_ windows 1; sleep 0.5; tell two '#a6e3a1' touch move; until_ windows 2; sleep 1
+forget one two; o device add touch glass; hears "a touch screen is plugged in, and programs learn of it" one "seat touch True;"
+forget two
+# finger NUMBER HOW X Y in the first screen's own pixels; pen X Y PRESSURE WHAT
+finger() { if [ "$2" = up ]; then o touch "$1" up; else o touch "$1" "$2" $(part "$3" "$4"); fi; }
+pen() { o pen $(part "$1" "$2") "$3" "$4"; }
+part() { python3 -c "print($1 / 1600, $2 / 1000)"; }
+read -r x1 y1 _ _ <<<"$(box 1)"; read -r x2 y2 _ _ <<<"$(box 2)"
+
+finger 0 down $((x1 + 100)) $((y1 + 200)); finger 0 by $((x1 + 110)) $((y1 + 190)); finger 0 up
+hears "a finger is reported where it touches" one "finger 0 down 100 200;finger 0 at 110 190;finger 0 up;"
+comes "touching a window gives it the keyboard" 1 focused
+finger 0 down $((x2 + 50)) $((y2 + 60)); finger 0 up
+comes "and the other one" 2 focused
+forget two; finger 0 down $((x1 + 5)) $((y1 + 50)); finger 0 by $((x2 + 300)) $((y2 + 50)); finger 0 up
+NOT='s/ at .*//' hears "a finger belongs to where it came down" one "finger 0 down 5 50;finger 0;finger 0 up;"
+hears "and the other hears nothing" two ""
+finger 0 down $((x1 + 5)) $((y1 + 60)); finger 0 up; sleep 0.6; before=$(ask where); forget one
+finger 0 down $((x1 + 10)) $((y1 + 100)); finger 1 down $((x1 + 200)) $((y1 + 300)); finger 1 up; finger 0 up
+hears "two fingers on one window" one "finger 0 down 10 100;finger 1 down 200 300;finger 1 up;finger 0 up;"
+is "the pointer stays where it was" "$(ask where)" "$before"
+finger 0 down $((x1 + 10)) $((y1 + 100)); finger 1 down $((x2 + 20)) $((y2 + 30)); finger 1 up; finger 0 up
+hears "two fingers on two windows" one "finger 0 down 10 100;finger 0 up;"
+hears "each gets its own" two "finger 1 down 20 30;finger 1 up;"
+
+# Dragging: what is dragged is drawn under the finger.
+tell three '#f9e2af' touch drag drop; until_ windows 3; sleep 1.2; HEARS='drag'; forget one two three
+read -r x3 y3 _ _ <<<"$(box "$(ask windows | sed -n 's/^window \([0-9]*\) .*/\1/p' | sort -n | tail -1)")"
+finger 0 down $((x3 + 100)) $((y3 + 100)); sleep 0.5; finger 0 by $((x3 + 150)) $((y3 + 120)); finger 0 by $((x3 + 160)) $((y3 + 130)); sleep 0.5; look HEADLESS-1
+is "a finger drags something" "$(at $((x3 + 180)),$((y3 + 150))) $(at $((x3 + 150)),$((y3 + 120)))" "00ff00 f9e2af"
+# Smithay also sends `leave` after the drop
+finger 0 up; NOT="/leaves/d" hears "and lets it fall" three "drag enters 150 120;drag is dropped;"
+sleep 0.5; look HEADLESS-1; is "then nothing is left of it" "$(at $((x3 + 180)),$((y3 + 150)))" "f9e2af"
+kill $!; until_ windows 2; sleep 1; HEARS='finger|seat|error|Traceback'
+
+# What a real device sends for a turned screen is in minato/hands, which uses the VM's.
+run wlr-randr --output HEADLESS-1 --transform 90; sleep 1.5
+where() { o touch 0 down "$1" "$2"; o touch 0 up; ask touched | tail -1; }
+is "a turned screen has its glass turned with it" "$(where 0.1 0.2)" "touched 800 160"
+run wlr-randr --output HEADLESS-1 --transform normal --scale 2; sleep 1.5
+is "on one with a scale it is under the finger" "$(where 0.5 0.5)" "touched 400 250"
+settings=$TRY_DIR/home/.config/minato/input; mkdir -p "${settings%/*}"; echo 'touch map-to-output HEADLESS-2' >"$settings"
+comes "it can be the second screen's" "touched $(run wlr-randr --json | python3 -c 'import json, sys; p = [s for s in json.load(sys.stdin) if s["name"] == "HEADLESS-2"][0]["position"]; print(p["x"], p["y"])')" where 0 0
+run wlr-randr --output HEADLESS-1 --scale 1
+
+# A tablet covers all screens unless it is mapped to one.
+echo 'tablet map-to-output HEADLESS-1' >"$settings"; o device add tablet paper; sleep 2
+read -r x1 y1 _ _ <<<"$(box 1)"; read -r x2 y2 _ _ <<<"$(box 2)"
+HEARS='pen|button|error|Traceback'; forget one two
+pen $((x1 + 100)) $((y1 + 100)) 0 there; pen $((x1 + 100)) $((y1 + 100)) 0.5 down; pen $((x1 + 120)) $((y1 + 90)) 0.8 there; pen $((x1 + 120)) $((y1 + 90)) 0 up
+NOT='/tilt/d' hears "a pen is reported as a pen, with its pressure" one "pen near True;pen at 100 100;pen down;pen at 100 100;pen pressure 0.5;pen at 120 90;pen pressure 0.8;pen at 120 90;pen pressure 0.0;pen up;"
+comes "and what it touches has the keyboard" 1 focused
+pen $((x1 + 120)) $((y1 + 90)) 0 press; pen $((x1 + 120)) $((y1 + 90)) 0 release; pen 0 0 0 away
+NOT='/ at \|tilt\|pressure/d' hears "its button, and that it is gone" one "pen button 0x14b 1;pen button 0x14b 0;pen away;"
+forget two; pen $((x2 + 30)) $((y2 + 30)) 0 there; pen $((x2 + 30)) $((y2 + 30)) 1 down; pen $((x2 + 30)) $((y2 + 30)) 0 up; pen $((x2 + 30)) $((y2 + 30)) 0 press; pen 0 0 0 away
+hears "to a program that knows no pens it is a mouse, and lets go when it is gone" two "button 0x110 1;button 0x110 0;button 0x111 1;button 0x111 0;"
+
+HEARS=seat; forget one; o device remove glass; hears "the touch screen is unplugged" one "seat touch False;"
+clean

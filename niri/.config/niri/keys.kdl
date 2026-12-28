@@ -1,0 +1,160 @@
+// Written by keys/build from keys/keys.toml. Change that file, then run keys/build.
+
+binds {
+
+    // Programs
+    Mod+Return repeat=false hotkey-overlay-title="Terminal" { spawn "sh" "-c" "exec ~/scripts/terminal.sh"; }
+    Mod+B repeat=false hotkey-overlay-title="Browser" { spawn "sh" "-c" "exec watari browser"; }
+    Mod+T repeat=false hotkey-overlay-title="Quick commands: a small terminal that comes and goes" { spawn "watari" "scratch" "quick.commands"; }
+    Mod+Ctrl+N repeat=false hotkey-overlay-title="Utakata: a scratchpad for notes and sums; again hides it" { spawn "utakata"; }
+    Mod+Ctrl+Shift+N repeat=false hotkey-overlay-title="Put the selected text in a new Utakata note" { spawn "utakata" "new" "--selected"; }
+    Print repeat=false hotkey-overlay-title="Screenshot: choose a window or part of the screen, draw on it, copy or save it" { spawn "watari" "ui" "shot"; }
+    Shift+Print repeat=false hotkey-overlay-title="Screenshot of every screen" { spawn-sh "~/scripts/screenshot.sh full"; }
+    Ctrl+Print repeat=false hotkey-overlay-title="Screenshot of a window or part of the screen, saved at once" { spawn "watari" "ui" "shot" "save"; }
+    Ctrl+Shift+Print repeat=false hotkey-overlay-title="Screenshot of the same part as last time, saved at once" { spawn "watari" "ui" "shot" "last"; }
+    Mod+Print repeat=false hotkey-overlay-title="Record the screen, or a window or part of it; again to stop" { spawn "watari" "ui" "record"; }
+
+    // Hyper
+    Mod+Alt+Ctrl+Shift+B repeat=false hotkey-overlay-title="Go to the browser, or start it; again for its next window, or back" { spawn "watari" "go" "browser"; }
+    Mod+Alt+Ctrl+Shift+E repeat=false hotkey-overlay-title="Go to the editor, or start it" { spawn "watari" "go" "editor"; }
+    Mod+Alt+Ctrl+Shift+F repeat=false hotkey-overlay-title="Go to the files, or open them" { spawn "watari" "go" "files"; }
+    Mod+Alt+Ctrl+Shift+T repeat=false hotkey-overlay-title="Go to the terminal, or start one" { spawn "watari" "go" "terminal"; }
+    Mod+Alt+Ctrl+Shift+N repeat=false hotkey-overlay-title="Notes: Utakata; again hides it" { spawn "utakata"; }
+    Mod+Alt+Ctrl+Shift+A repeat=false hotkey-overlay-title="Calendar" { spawn "watari" "ui" "calendar"; }
+    Mod+Alt+Ctrl+Shift+D repeat=false hotkey-overlay-title="To-dos" { spawn "watari" "ui" "tasks"; }
+    Mod+Alt+Ctrl+Shift+M repeat=false hotkey-overlay-title="Music" { spawn "watari" "ui" "music"; }
+
+    // Island
+    Mod+P repeat=false hotkey-overlay-title="Open anything: programs, windows, files, sums, emoji, commands and panels" { spawn "watari" "ui" "launcher"; }
+    Mod+Shift+P repeat=false hotkey-overlay-title="Emoji: find one by name and copy it" { spawn "watari" "ui" "emoji"; }
+    Mod+Shift+B repeat=false hotkey-overlay-title="Move the bar between the top and left edges" { spawn "watari" "ui" "side"; }
+    Mod+Alt+B repeat=false hotkey-overlay-title="Bar: bring out what is tucked away; again, or Escape, puts it back" { spawn "watari" "ui" "unfold"; }
+    Mod+Slash repeat=false hotkey-overlay-title="Today: your day at a glance; Tab goes on through all the widgets" { spawn "watari" "ui" "today"; }
+    Mod+Shift+A repeat=false hotkey-overlay-title="Calendar, and what is on" { spawn "watari" "ui" "calendar"; }
+    Mod+Shift+D repeat=false hotkey-overlay-title="To-dos and quick notes" { spawn "watari" "ui" "tasks"; }
+    Mod+Shift+M repeat=false hotkey-overlay-title="Music: what is playing, and its controls" { spawn "watari" "ui" "music"; }
+    Mod+Ctrl+R repeat=false hotkey-overlay-title="Uneri, the visualiser: what you hear as a ring of oil; again hides it" { spawn "sh" "-c" "exec ~/scripts/uneri.sh"; }
+    Mod+Shift+S repeat=false hotkey-overlay-title="Sound: every program, speaker and microphone" { spawn "watari" "ui" "sound"; }
+    Mod+Shift+I repeat=false hotkey-overlay-title="System: processor, memory, network and battery" { spawn "watari" "ui" "monitor"; }
+    Mod+Ctrl+C repeat=false hotkey-overlay-title="Connections: Wi-Fi, Bluetooth and VPN" { spawn "watari" "ui" "links"; }
+    Mod+Shift+U repeat=false hotkey-overlay-title="Clock: timers, alarms, stopwatch and world clock" { spawn "watari" "ui" "clock"; }
+    Mod+U repeat=false hotkey-overlay-title="Weather: by the hour and by the day" { spawn "watari" "ui" "weather"; }
+    Mod+Ctrl+V repeat=false hotkey-overlay-title="Sums, units and currencies" { spawn "watari" "ui" "convert"; }
+    Mod+V repeat=false hotkey-overlay-title="Files: find them by initials, folder or type" { spawn "watari" "ui" "files"; }
+    Mod+Y repeat=false hotkey-overlay-title="Clipboard: what you copied" { spawn "watari" "ui" "clipboard"; }
+    Alt+Tab repeat=false hotkey-overlay-title="Windows: pick one" { spawn "watari" "ui" "windows"; }
+    Mod+O repeat=false hotkey-overlay-title="Overview: all workspaces; drag a window to another" { spawn "watari" "ui" "overview"; }
+    Mod+Shift+O repeat=false hotkey-overlay-title="The desktop's own overview" { toggle-overview; }
+    Mod+I repeat=false hotkey-overlay-title="Control centre: switches, light, sound, theme, accent and power" { spawn "watari" "ui" "control"; }
+    Mod+Ctrl+Z repeat=false hotkey-overlay-title="Keep awake: the screen stays on and does not lock; again to stop" { spawn "watari" "ui" "awake"; }
+    Mod+Shift+Slash repeat=false hotkey-overlay-title="This list of keys" { spawn "watari" "ui" "keys"; }
+    Mod+Shift+W repeat=false hotkey-overlay-title="Wallpapers" { spawn "watari" "ui" "wallpapers"; }
+    Mod+Alt+Comma repeat=false hotkey-overlay-title="Settings: size, theme, fonts, sounds, currency and more" { spawn "watari" "ui" "settings"; }
+    Mod+Ctrl+W repeat=false hotkey-overlay-title="Change to the next wallpaper" { spawn "watari" "wallpaper" "next"; }
+    Mod+Ctrl+Shift+W repeat=false hotkey-overlay-title="Turn living wallpapers on or off" { spawn "watari" "ui" "living"; }
+    Mod+Ctrl+T repeat=false hotkey-overlay-title="Switch between dark and light" { spawn "watari" "theme" "toggle"; }
+    Mod+Ctrl+Shift+T repeat=false hotkey-overlay-title="Turn the fluid while typing on or off" { spawn "watari" "ui" "water"; }
+    Mod+Ctrl+Shift+S repeat=false hotkey-overlay-title="Change the sounds of the buttons: dew, drop, cream or off" { spawn "watari" "ui" "sounds"; }
+    Mod+Ctrl+Shift+P repeat=false hotkey-overlay-title="Change the pointer: round arrow, drop, feather or glass" { spawn "sh" "-c" "exec watari pointer next"; }
+    Mod+Ctrl+A repeat=false hotkey-overlay-title="Change to the next accent colour" { spawn "watari" "ui" "accent" "next"; }
+    Mod+N repeat=false hotkey-overlay-title="Put the notice away" { spawn "watari" "ui" "dismiss"; }
+    Mod+Shift+N repeat=false hotkey-overlay-title="Notices: every notice, by program" { spawn "watari" "ui" "notifications"; }
+    Mod+Ctrl+Space repeat=false hotkey-overlay-title="Show or hide the bar" { spawn "watari" "ui" "hide"; }
+    Mod+Escape repeat=false hotkey-overlay-title="Lock, sleep, log out, restart or shut down" { spawn "watari" "ui" "power"; }
+    Mod+Shift+Q repeat=false hotkey-overlay-title="Log out, after asking" { spawn "watari" "ui" "quit"; }
+
+    // Windows
+    Mod+C repeat=false hotkey-overlay-title="Close the window" { close-window; }
+    Mod+Shift+C repeat=false hotkey-overlay-title="Close every window on this workspace" { spawn "watari" "close" "workspace"; }
+    Mod+H hotkey-overlay-title="Focus the window on the left" { focus-column-left; }
+    Mod+L hotkey-overlay-title="Focus the window on the right" { focus-column-right; }
+    Mod+J hotkey-overlay-title="Focus the next window" { focus-window-down-or-column-right; }
+    Mod+K hotkey-overlay-title="Focus the previous window" { focus-window-up-or-column-left; }
+    Mod+Tab hotkey-overlay-title="Focus the next window" { focus-window-down-or-column-right; }
+    Mod+Shift+Tab hotkey-overlay-title="Focus the previous window" { focus-window-up-or-column-left; }
+    Mod+Semicolon repeat=false hotkey-overlay-title="Focus the window you used last, on any workspace; again to go back" { focus-window-previous; }
+    Mod+Apostrophe repeat=false hotkey-overlay-title="Focus the window that asks for attention" { spawn "watari" "urgent"; }
+    Mod+dead_acute repeat=false hotkey-overlay-title=null { spawn "watari" "urgent"; }
+    Mod+M repeat=false hotkey-overlay-title="Focus the main window" { focus-column-first; }
+    Mod+Shift+Return repeat=false hotkey-overlay-title="Make this the main window" { move-column-to-first; }
+    Mod+Shift+J hotkey-overlay-title="Swap with the next window" { move-column-right; }
+    Mod+Shift+K hotkey-overlay-title="Swap with the previous window" { move-column-left; }
+    Mod+Shift+H hotkey-overlay-title="Make the window narrower" { set-column-width "-5%"; }
+    Mod+Shift+L hotkey-overlay-title="Make the window wider" { set-column-width "+5%"; }
+    Mod+A hotkey-overlay-title="Make the window shorter" { set-window-height "-5%"; }
+    Mod+Z hotkey-overlay-title="Make the window taller" { set-window-height "+5%"; }
+    Mod+Shift+T repeat=false hotkey-overlay-title="Float the window, or put it back in the tiles" { toggle-window-floating; }
+
+    // Layouts
+    Mod+Space repeat=false hotkey-overlay-title="Change to the next layout: Tall, BSP, Tabs" { toggle-column-tabbed-display; }
+    Mod+Shift+Space repeat=false hotkey-overlay-title="Go back to the first layout and its original sizes" { set-column-width "50%"; }
+    Mod+F repeat=false hotkey-overlay-title="Maximise the window; again to go back" { maximize-column; }
+    Mod+Shift+F repeat=false hotkey-overlay-title="Make the window fullscreen, over the bar too; again to go back" { fullscreen-window; }
+    Mod+Ctrl+F repeat=false hotkey-overlay-title="Deep focus: the window alone in the middle, the rest away; again to go back" { spawn "sh" "-c" "exec watari focus toggle"; }
+    Mod+Ctrl+Shift+F repeat=false hotkey-overlay-title="Adjust deep focus" { spawn "watari" "ui" "adjust"; }
+    Mod+Ctrl+Equal hotkey-overlay-title="Make deep focus bigger" { spawn "sh" "-c" "exec watari focus size +5"; }
+    Mod+Ctrl+Minus hotkey-overlay-title="Make deep focus smaller" { spawn "sh" "-c" "exec watari focus size -5"; }
+    Mod+Comma repeat=false hotkey-overlay-title="Add a window to the main area" { consume-or-expel-window-left; }
+    Mod+Period repeat=false hotkey-overlay-title="Take a window out of the main area" { spawn "watari" "untab"; }
+
+    // Tabs
+    Mod+Ctrl+H repeat=false hotkey-overlay-title="Make tabs with the window on the left" { consume-or-expel-window-left; }
+    Mod+Ctrl+L repeat=false hotkey-overlay-title="Make tabs with the window on the right" { consume-or-expel-window-right; }
+    Mod+Ctrl+U repeat=false hotkey-overlay-title="Take the window out of its tabs" { spawn "watari" "untab"; }
+    Mod+Ctrl+Period hotkey-overlay-title="Focus the next tab" { focus-window-down-or-top; }
+    Mod+Ctrl+Comma hotkey-overlay-title="Focus the previous tab" { focus-window-up-or-bottom; }
+
+    // Workspaces
+    Mod+1 repeat=false hotkey-overlay-title="Go to workspace 1" { focus-workspace "one"; }
+    Mod+2 repeat=false { focus-workspace "two"; }
+    Mod+3 repeat=false { focus-workspace "three"; }
+    Mod+4 repeat=false { focus-workspace "four"; }
+    Mod+5 repeat=false { focus-workspace "five"; }
+    Mod+Shift+1 repeat=false hotkey-overlay-title="Send the window to workspace 1" { move-window-to-workspace "one" focus=false; }
+    Mod+Shift+2 repeat=false { move-window-to-workspace "two" focus=false; }
+    Mod+Shift+3 repeat=false { move-window-to-workspace "three" focus=false; }
+    Mod+Shift+4 repeat=false { move-window-to-workspace "four" focus=false; }
+    Mod+Shift+5 repeat=false { move-window-to-workspace "five" focus=false; }
+    Mod+6 repeat=false hotkey-overlay-title="Go to workspace 6" { focus-workspace 6; }
+    Mod+7 repeat=false hotkey-overlay-title="Go to workspace 7" { focus-workspace 7; }
+    Mod+8 repeat=false hotkey-overlay-title="Go to workspace 8" { focus-workspace 8; }
+    Mod+9 repeat=false hotkey-overlay-title="Go to workspace 9" { focus-workspace 9; }
+    Mod+Shift+6 repeat=false hotkey-overlay-title="Send the window to workspace 6" { move-window-to-workspace 6 focus=false; }
+    Mod+Shift+7 repeat=false hotkey-overlay-title="Send the window to workspace 7" { move-window-to-workspace 7 focus=false; }
+    Mod+Shift+8 repeat=false hotkey-overlay-title="Send the window to workspace 8" { move-window-to-workspace 8 focus=false; }
+    Mod+Shift+9 repeat=false hotkey-overlay-title="Send the window to workspace 9" { move-window-to-workspace 9 focus=false; }
+    Mod+Down hotkey-overlay-title="Go to the next workspace" { focus-workspace-down; }
+    Mod+Up hotkey-overlay-title="Go to the previous workspace" { focus-workspace-up; }
+    Mod+Shift+Down hotkey-overlay-title="Take the window to the next workspace" { move-window-to-workspace-down; }
+    Mod+Shift+Up hotkey-overlay-title="Take the window to the previous workspace" { move-window-to-workspace-up; }
+    Mod+Shift+Z repeat=false hotkey-overlay-title="Go back to the workspace you were on" { focus-workspace-previous; }
+    Mod+0 repeat=false hotkey-overlay-title="Go to the next empty workspace" { spawn "watari" "free"; }
+    Mod+Shift+0 repeat=false hotkey-overlay-title="Take the window to the next empty workspace" { spawn "watari" "free" "take"; }
+    Mod+Right hotkey-overlay-title="Go to the next screen" { focus-monitor-next; }
+    Mod+Left hotkey-overlay-title="Go to the previous screen" { focus-monitor-previous; }
+    Mod+Shift+Right hotkey-overlay-title="Take the window to the next screen" { move-window-to-monitor-next; }
+    Mod+Shift+Left hotkey-overlay-title="Take the window to the previous screen" { move-window-to-monitor-previous; }
+
+    // Desktops
+    Mod+D repeat=false hotkey-overlay-title="Desktops: xmonad, niri and Hyprland" { spawn "watari" "ui" "desktops"; }
+    Mod+Ctrl+1 repeat=false hotkey-overlay-title="Move to xmonad, with the windows" { spawn "watari" "to" "xmonad"; }
+    Mod+Ctrl+2 repeat=false hotkey-overlay-title="Move to niri, with the windows" { spawn "watari" "to" "niri"; }
+    Mod+Ctrl+3 repeat=false hotkey-overlay-title="Move to Hyprland, with the windows" { spawn "watari" "to" "hyprland"; }
+    Mod+Grave repeat=false hotkey-overlay-title="Show niri live over this desktop; again hides it" { spawn "sh" "-c" "exec watari show ${WATARI_LIVE:-xmonad}"; }
+    Mod+dead_grave repeat=false hotkey-overlay-title=null { spawn "sh" "-c" "exec watari show ${WATARI_LIVE:-xmonad}"; }
+    Mod+Q repeat=false hotkey-overlay-title="Restart the window manager with its new settings" { spawn "watari" "reload"; }
+
+    // Sound and light
+    XF86AudioLowerVolume allow-when-locked=true hotkey-overlay-title="Turn the volume down" { spawn "watari" "ui" "volume" "-1"; }
+    XF86AudioRaiseVolume allow-when-locked=true hotkey-overlay-title="Turn the volume up" { spawn "watari" "ui" "volume" "+1"; }
+    XF86AudioMute allow-when-locked=true repeat=false hotkey-overlay-title="Turn the sound off or on" { spawn "watari" "ui" "mute"; }
+    XF86AudioPlay allow-when-locked=true repeat=false hotkey-overlay-title="Play or pause" { spawn "watari" "ui" "play"; }
+    XF86AudioNext allow-when-locked=true repeat=false hotkey-overlay-title="Go to the next song" { spawn "watari" "ui" "next"; }
+    XF86AudioPrev allow-when-locked=true repeat=false hotkey-overlay-title="Go to the previous song" { spawn "watari" "ui" "previous"; }
+    XF86MonBrightnessUp allow-when-locked=true hotkey-overlay-title="Make the screen brighter" { spawn "watari" "ui" "brightness" "+5"; }
+    XF86MonBrightnessDown allow-when-locked=true hotkey-overlay-title="Make the screen darker" { spawn "watari" "ui" "brightness" "-5"; }
+
+    // Moves
+    Mod+Ctrl+Return repeat=false hotkey-overlay-title="Move the window to the middle" { center-window; }
+    Mod+Shift+Semicolon repeat=false hotkey-overlay-title="Move the focus between tiled and floating windows" { switch-focus-between-floating-and-tiling; }
+}

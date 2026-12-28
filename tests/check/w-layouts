@@ -1,0 +1,395 @@
+#!/usr/bin/env python3
+# Every layout with one to nine windows, resizing, tabs in a tile, the picker, all by keys and mouse.
+#
+# First the arithmetic alone (Tiles.hs), then the desktop, on a normal, a tall and a very
+# wide screen: no window covers another, the main one stays the main one, and the focus stays.
+# Windows grow by key and by mouse, a group of tabs survives a change of layout, the picker
+# previews at once and can go back, and a restart keeps everything.
+#   tests/check/w-layouts keys picker          only these parts, on the last screen
+#   SCREENS="1920x1080 1080x1920" COUNTS="1 2 3 5 9" PICTURES=1 tests/check/w-layouts screens
+import glob, json, os, socket, subprocess, sys, time
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+desk = here / "desk"
+home = Path(os.environ.get("DESK_DIR", "/tmp/xmonad-wayland-desk"))
+out = Path(os.environ.get("CHECK_OUT", "/tmp")) / "layouts"
+out.mkdir(parents=True, exist_ok=True)
+os.environ["PATH"] = f"{here}/.tools/bin:" + os.environ["PATH"]
+NAMES = ["Tall", "BSP", "Tabs", "Middle", "Grid", "Pair", "Strip"]
+COUNTS = [int(n) for n in os.environ.get("COUNTS", "1 2 3 5 9").split()]
+SCREENS = os.environ.get("SCREENS", "3440x1440 1080x1920 1920x1080").split()
+PICTURES = bool(os.environ.get("PICTURES"))
+COLOURS = ["#89b4fa", "#a6e3a1", "#f9e2af", "#f5c2e7", "#94e2d5", "#fab387", "#b4befe", "#eba0ac", "#74c7ec"]
+
+
+class Wrong(Exception):
+    pass
+
+
+def fail(what):
+    raise Wrong(what)
+
+
+bad = []
+
+
+def do(part, *with_):
+    """Runs one part. If it fails, takes a picture and goes on with the next."""
+    try:
+        part(*with_)
+    except Wrong as e:
+        bad.append(part.__name__)
+        print(f"FAILED: {e}\n  {json.dumps(tiles())[:900]}", flush=True)
+        shot("failed-" + part.__name__)
+
+
+def run(*words, **more):
+    return subprocess.run([str(desk), *map(str, words)], **more)
+
+
+def shot(name):
+    run("shot", out / f"{name}.png", stderr=subprocess.DEVNULL)
+
+
+def key(*mods_and_key):
+    *mods, k = mods_and_key
+    run("key", *[w for m in mods for w in ("-M", m)], "-k", k, *[w for m in mods for w in ("-m", m)])
+
+
+def send(text):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect(glob.glob(f"{home}/run/xmonad-river-*.sock")[0])
+    s.sendall(f"command {text}\n".encode())
+    s.recv(100)
+    s.close()
+
+
+def now():
+    for _ in range(20):
+        try:
+            d = json.loads((home / "run/xmonad/_DESK").read_text())
+            return d, d["ws"][d["screens"][d["focus"]]["ws"]]
+        except (ValueError, OSError):
+            time.sleep(0.02)
+    fail("the desktop says nothing")
+
+
+def tiles():
+    return {w["title"]: tuple(w.get(k, 0) for k in "xywh") for w in now()[1]["wins"]}
+
+
+def focus():
+    return next((w["title"] for w in now()[1]["wins"] if w.get("focus")), None)
+
+
+def soon(what, good, tries=60):
+    for _ in range(tries):
+        if good():
+            return
+        time.sleep(0.05)
+    fail(what)
+
+
+def go(name):
+    send(f"_ISLAND_LAYOUT go {name}")
+    soon(f"{name} did not come", lambda: now()[1]["layout"].split(" ")[0] == name.split(" ")[-1])
+
+
+def window(i):
+    env = dict(os.environ, QT_QUICK_BACKEND="software", WINDOW_TITLE=str(i + 1), WINDOW_COLOUR=COLOURS[i % 9])
+    subprocess.Popen([str(desk), "run", "setsid", "qs", "-p", str(here / "window.qml")], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    soon(f"window {i + 1} did not open", lambda: str(i + 1) in tiles() and tiles()[str(i + 1)][2] > 0, 200)
+
+
+def start(size):
+    with open(out / "desk.log", "w") as log:
+        if run("start", size, stdout=log, stderr=log).returncode:
+            sys.exit("FAILED: the desktop did not start\n" + (out / "desk.log").read_text()[-1500:])
+
+
+def meet(a, b):
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+def looks_right(name, size, n, had):
+    """The windows are on the screen below the bar, none covers another, and `had` still has the focus."""
+    w, h = map(int, size.split("x"))
+    order = [x["title"] for x in now()[1]["wins"]]
+    t = tiles()
+    if focus() != had:
+        fail(f"{name} at {size} with {n}: the focus went from {had} to {focus()}")
+    x, y, wide, high = t[had]
+    if x < 0 or y < 46 or x + wide > w or y + high > h:
+        fail(f"{name} at {size} with {n}: the window in use is off the screen")
+    if name in ("Tall", "BSP", "Middle", "Grid"):
+        all_ = list(t.items())
+        for i, (a, r) in enumerate(all_):
+            if r[0] < 0 or r[1] < 46 or r[0] + r[2] > w or r[1] + r[3] > h:
+                fail(f"{name} at {size} with {n}: {a} is off the screen or under the bar")
+            for b, q in all_[i + 1:]:
+                if meet(r, q):
+                    fail(f"{name} at {size} with {n}: {a} and {b} overlap")
+    if name in ("Tall", "Middle") and n > 1 and t[order[0]][2] * t[order[0]][3] < max(r[2] * r[3] for r in t.values()):
+        fail(f"{name} at {size} with {n}: the main window is not the largest")
+    if n == 1 and w >= 2 * h and wide > 1.6 * h:
+        fail(f"{name} at {size}: a window alone is {wide} wide")
+
+
+def arithmetic():
+    x = here.parent.parent / "xmonad/.config/xmonad/lib"
+    made = subprocess.run(["ghc", "--make", here / "Tiles.hs", f"-i{x}", "-outputdir", out / "ghc", "-o", out / "tiles", "-O0"], capture_output=True, text=True)
+    if made.returncode:
+        sys.exit("FAILED: Tiles.hs\n" + made.stderr[-3000:])
+    said = subprocess.run([out / "tiles"], capture_output=True, text=True)
+    if said.returncode:
+        sys.exit("FAILED: " + said.stdout)
+    print("ok:", said.stdout.strip().splitlines()[-1])
+
+
+def lit_tab(size, had):
+    """Takes a picture and returns the x of every pixel in the tab bar with the active tab's colour."""
+    shot("tabs")
+    w, y = int(size.split("x")[0]), tiles()[had][1]
+    row = subprocess.run(["magick", out / "tabs.png", "-alpha", "off", "-crop", f"{w}x1+0+{y - 19}", "+repage", "-fuzz", "4%", "-fill", "black", "+opaque", "#cba6f7", "-fill", "white", "-opaque", "#cba6f7", "-depth", "8", "gray:-"], capture_output=True).stdout
+    return [i for i, c in enumerate(row) if c > 128]
+
+
+def tabs_fit(size, n, had):
+    """One tab is lit, as wide as its share, and no old one is left over.
+
+    Tabs fade in, and until that is done only the pixels over something bright have the full
+    colour. So this may take a while, but then it has to be right twice in a row."""
+    x, _, wide, _ = tiles()[had]
+    end, right = time.time() + 12, 0
+    while right < 2:
+        time.sleep(0.25)
+        lit = lit_tab(size, had)
+        fits = lit and lit[0] >= x - 2 and lit[-1] <= x + wide + 2 and abs(lit[-1] - lit[0] + 9 - wide / n) <= 6
+        right = right + 1 if fits else 0
+        if not fits and time.time() > end:
+            fail(f"Tabs at {size} with {n}: the lit tab is from {lit[:1]} to {lit[-1:]}, in a tile from {x} to {x + wide}")
+
+
+def every_layout(size):
+    opened = 0
+    for n in COUNTS:
+        while opened < n:
+            window(opened)
+            opened += 1
+        # The window opened last has the focus and is the main one, first in the list. Go to another.
+        # Wait for both steps: a key that arrives late would move the focus during the test.
+        if n > 1:
+            soon(f"window {n} is not in use after it opened", lambda: focus() == str(n), 200)
+            key("logo", "j")
+            soon(f"M-j does not leave window {n}", lambda: focus() not in (None, str(n)), 200)
+        had = focus()
+        for name in NAMES:
+            go(name)
+            time.sleep(0.12)
+            looks_right(name, size, n, had)
+            if name == "Tabs" and n > 1:
+                tabs_fit(size, n, had)
+            if PICTURES:
+                time.sleep(0.8)
+                shot(f"{size}-{name}-{n}")
+        go("Tall")
+    print(f"ok: {size}: every layout with {', '.join(map(str, COUNTS))} windows")
+
+
+def bigger(what, press, side):
+    had = focus()
+    before = tiles()[had][side]
+    press()
+    soon(f"{what}: {had} stays {before}", lambda: tiles()[had][side] > before)
+
+
+def by_key_and_mouse():
+    for name in ("Tall", "BSP", "Middle", "Grid", "Pair", "Strip"):
+        go(name)
+        time.sleep(0.2)
+        bigger(f"M-S-l in {name}", lambda: key("logo", "shift", "l"), 2)
+        before = tiles()[focus()][2]
+        key("logo", "shift", "h")
+        soon(f"M-S-h in {name} does not make it narrower", lambda: tiles()[focus()][2] < before)
+    go("Tall")
+    key("logo", "alt", "equal")
+    time.sleep(0.3)
+    order = [w["title"] for w in now()[1]["wins"]]
+    stacked = next(t for t in order[1:])
+    send("_NET_ACTIVE_WINDOW " + next(w["id"] for w in now()[1]["wins"] if w["title"] == stacked) + " 2")
+    soon("the focus did not go to the stack", lambda: focus() == stacked)
+    bigger("M-z in Tall", lambda: key("logo", "z"), 3)
+    # Drags the gap between the main window and the stack 200 pixels to the right.
+    w, h = map(int, SCREENS[-1].split("x"))
+    x, y, wide, high = tiles()[order[0]]
+    right = min(r[0] for r in tiles().values() if r[0] > x)
+    edge, middle = (x + wide + right) // 2, y + high // 3
+    kin = home / "kin"
+    kin.write_text(f"m {edge - 60} {middle} {w} {h}\ns 200\nm {edge} {middle} {w} {h}\ns 250\nb 272 1\ns 150\n" + "".join(f"m {edge + d} {middle} {w} {h}\ns 60\n" for d in range(20, 201, 20)) + "s 300\nb 272 0\ns 100\n")
+    time.sleep(2)
+    moved = tiles()[order[0]][2] - wide
+    if abs(moved - 200) > 12:
+        fail(f"the mouse went 200 pixels to the right, the edge {moved}")
+    print("ok: wider, narrower and taller by key in every layout, and an edge that goes with the mouse")
+
+
+def next_tab():
+    """Goes to the next tab of the tile. Returns its title, and whether it has the same place."""
+    had = focus()
+    place = tiles()[had]
+    key("logo", "ctrl", "period")
+    time.sleep(0.35)
+    return focus(), tiles()[focus()] == place
+
+
+def groups():
+    go("Tall")
+    key("logo", "alt", "equal")
+    time.sleep(0.3)
+    had = focus()
+    key("logo", "ctrl", "i")
+    time.sleep(0.6)
+    other, same = next_tab()
+    if other == had or not same:
+        fail(f"M-C-i: {had} has no tab beside it, {other} is next")
+    shot("tabs-in-a-tile")
+    for name in ("Grid", "Middle", "Tabs", "BSP"):
+        go(name)
+        time.sleep(0.3)
+        for want in (had, other):
+            got, same = next_tab()
+            if got != want or not same:
+                fail(f"the tabs came apart in {name}: {got}, not {want}")
+    # A click on the other tab brings it up, and a middle click closes it.
+    x, y, wide, _ = tiles()[other]
+    w, h = map(int, SCREENS[-1].split("x"))
+    before = focus()
+
+    def click(part, button):
+        (home / "kin").write_text(f"m {int(x + wide * part)} {y - 12} {w} {h}\ns 150\nb {button} 1\ns 60\nb {button} 0\ns 60\n")
+        time.sleep(0.8)
+
+    click(0.25, 272)
+    first = focus()
+    click(0.75, 272)
+    if first == focus():
+        fail(f"a click on a tab does not bring its window up: {before}, {first}")
+    key("logo", "ctrl", "u")
+    time.sleep(0.4)
+    if next_tab()[0] != focus() or len({r for r in tiles().values()}) != len(tiles()):
+        fail("M-C-u does not take the window out of the tabs")
+    key("logo", "ctrl", "i")
+    time.sleep(0.6)
+    x, y, wide, _ = tiles()[focus()]
+    count = len(tiles())
+    click(0.25, 274)
+    if len(tiles()) != count - 1:
+        fail("a middle click on a tab does not close it")
+    window(30)
+    print("ok: tabs in a tile: joined, kept in every layout, clicked, taken out, and closed")
+
+
+def ask(what):
+    return run("run", "qs", "ipc", "-c", "island", "call", "island", what, capture_output=True, text=True).stdout.strip()
+
+
+# On a busy machine the picker opens late, and a key pressed before that goes to a window.
+def picking(there):
+    soon("the picker does not " + ("come" if there else "go"), lambda: (ask("panel") != "") == there and ask("moving") == "0", 200)
+
+
+def picker():
+    go("BSP")
+    before = tiles()
+    key("logo", "alt", "space")
+    soon("xmonad wrote no layouts for the picker", lambda: (home / "run/xmonad/_LAYOUTS").exists())
+    picking(True)
+    said = json.loads((home / "run/xmonad/_LAYOUTS").read_text())
+    if [l["name"] for l in said["layouts"]] != NAMES + ["Max"] or said["now"] != "BSP":
+        fail(f"the picker heard {said}")
+    key("Right")
+    soon("the desktop does not follow", lambda: now()[1]["layout"] == "Tabs")
+    key("5")
+    soon("5 is not Grid", lambda: now()[1]["layout"] == "Grid")
+    time.sleep(0.8)
+    shot("picker")
+    key("8")
+    soon("8 does not maximise", lambda: now()[1]["layout"] == "Max")
+    key("Escape")
+    soon("Escape does not go back", lambda: now()[1]["layout"] == "BSP" and tiles() == before)
+    picking(False)
+    key("logo", "alt", "space")
+    picking(True)
+    key("Down")
+    soon("Down is not the one below", lambda: now()[1]["layout"] == "Pair")
+    key("Return")
+    time.sleep(0.8)
+    if now()[1]["layout"] != "Pair":
+        fail("Enter does not keep it")
+    # Kept, and opened again while it is still closing.
+    picking(False)
+    key("logo", "alt", "space")
+    picking(True)
+    key("Right")
+    soon("Right is not the next one", lambda: now()[1]["layout"] == "Strip")
+    key("Return")
+    key("logo", "alt", "space")
+    picking(True)
+    time.sleep(0.5)
+    key("Escape")
+    picking(False)
+    time.sleep(0.5)
+    if now()[1]["layout"] != "Strip":
+        fail(f"opened again at once, Escape goes back to {now()[1]['layout']}, from before the first opening")
+    wrong = [l for l in (home / "island.log").read_text(errors="replace").splitlines() if "Layouts.qml" in l]
+    if wrong:
+        fail("the picker complains: " + wrong[0])
+    print("ok: the picker: live at once, Escape goes back, Enter keeps")
+
+
+def remembered():
+    key("logo", "2")
+    window(20)
+    window(21)
+    go("Grid")
+    key("logo", "shift", "l")
+    key("logo", "1")
+    time.sleep(0.3)
+    go("Middle")
+    key("logo", "shift", "l")
+    time.sleep(0.4)
+    first = tiles()
+    pid = (home / "run/xmonad/_DESK").stat().st_mtime
+    exe = next(home.glob("xmonad-*-linux"))
+    run("run", exe, "--restart", stdout=subprocess.DEVNULL)
+    soon("xmonad did not come back", lambda: (home / "run/xmonad/_DESK").stat().st_mtime > pid, 200)
+    time.sleep(3)
+    if now()[1]["layout"] != "Middle" or tiles() != first:
+        fail(f"after a restart the layout is {now()[1]['layout']}, or the windows are not where they were: {first}")
+    key("logo", "2")
+    soon("the second workspace forgot its layout", lambda: now()[1]["layout"] == "Grid")
+    key("logo", "1")
+    print("ok: each workspace has its layout and sizes, also after a restart")
+
+
+# Without arguments all of them.
+parts = sys.argv[1:] or ["arithmetic", "screens", "keys", "tabs", "picker", "restart"]
+more = {"keys": by_key_and_mouse, "tabs": groups, "picker": picker, "restart": remembered}
+try:
+    if "arithmetic" in parts:
+        arithmetic()
+    for size in SCREENS if "screens" in parts else SCREENS[-1:]:
+        start(size)
+        if "screens" in parts:
+            do(every_layout, size)
+        if size == SCREENS[-1]:
+            while len(tiles()) < 4:
+                window(len(tiles()))
+            for name, part in more.items():
+                if name in parts:
+                    do(part)
+        run("stop")
+finally:
+    run("stop")
+sys.exit(bool(bad))

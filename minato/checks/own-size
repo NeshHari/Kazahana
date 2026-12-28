@@ -1,0 +1,35 @@
+# A window whose program changes its height by itself, a little with every frame, as Utakata does. The program
+# makes that movement, so the border is where the content ends on every frame, however slow Minato's springs are.
+. "$MINATO_HERE/checks/common"
+export MINATO_SPEED=0.12
+"$try" start 1280x900
+cat >"$TRY_DIR/white.qml" <<'Q'
+import Quickshell
+import Quickshell.Wayland
+ShellRoot { PanelWindow { WlrLayershell.layer: WlrLayer.Background; exclusionMode: ExclusionMode.Ignore; anchors { top: true; bottom: true; left: true; right: true } color: "#ffffff" } }
+Q
+"$try" run qs -p "$TRY_DIR/white.qml" --no-color >"$TRY_DIR/white.log" 2>&1 </dev/null & until_ seen_at 640,700 ffffff
+"$try" run python3 "$MINATO_HERE/checks/patch.py" itself ff91c78d 0 </dev/null >"$TRY_DIR/itself.log" & it=$!
+until_ are 1; o key logo+shift+t
+# where it belongs and where it is drawn: x y width height, twice
+both() { ask windows | tail -1 | sed 's/drawn.*Physical>/|/; s/[.]0\b//g' | grep -oE -- '-?[0-9.]+|[|]' | tail -n +2 | tr '\n' ' '; }
+calm() { local a b; a=$(both); b=${a#*| }; [ "$(cut -d' ' -f1-4 <<<"$a")" = "$(cut -d' ' -f1-4 <<<"$b")" ]; }
+# the height xmonad tells the island, which offers a screenshot of that part of the screen
+told() { python3 -c 'import json, sys; print(*(w.get("h") for s in json.load(open(sys.argv[1]))["ws"] for w in s["wins"] if w["title"] == "itself"))' "$TRY_DIR/run/xmonad/_DESK"; }
+until_ calm; sleep 0.5; read -r x _ w h _ <<<"$(both)"; tall=$(told)
+tall_() { [ "$(both | cut -d' ' -f4)" = "$1" ]; }
+# run_ NAME: it changes its height, and twenty screenshots are taken meanwhile
+run_() { local n; kill -HUP "$it"; for n in $(seq 20); do o shot "$TRY_DIR/$1-$n.png"; sleep 0.09; done; rest; until_ tall_ $((h - 240)); }
+stripes() { local n; for n in $(seq 20); do magick "$TRY_DIR/$1-$n.png" -crop "1x900+$((x + w / 2))+0" +repage -rotate -90 +repage -depth 8 txt:-; done | python3 "$MINATO_HERE/checks/edge.py"; }
+# How far the border is behind the size the program has drawn. Two steps are none: the first of them, and one that
+# waits for xmonad's answer, and until then shows neither its border nor its content.
+behind() { local n; for n in $(seq 12); do both; echo; done | awk '{ d = $4 - $9; if (d < 0) d = -d; if (d > most) most = d; if ($4 != was) seen++; was = $4 } END { print (seen > 2 ? "" : "nothing moved, "), (most <= 8 ? "together" : most " apart") }' | xargs; }
+run_ lower
+is "a window that gets lower by itself is full down to its border" "$(stripes lower)" "20 pictures, none with a stripe"
+is "and has the height its program chose" "$(both | cut -d' ' -f4)" "$((h - 240))"
+tells() { [ "$(told)" = "$1" ]; }; until_ tells $((tall - 240)); is "which xmonad tells the island" "$(told)" "$((tall - 240))"
+kill -HUP "$it"; is "one that gets higher has its border with it" "$(behind)" together
+until_ tall_ "$h"; is "and is as high as before" "$(both | cut -d' ' -f4)" "$h"
+until_ tells "$tall"; is "for the island, too" "$(told)" "$tall"
+kill -HUP "$it"; is "and so on the way down" "$(behind)" together
+clean

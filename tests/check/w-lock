@@ -1,0 +1,703 @@
+#!/usr/bin/env bash
+# The lock and the login: what the lock learns from the island, a second password while one is checked, a song, and the login by keys.
+#
+# A copy of the lock asks a stand-in PAM rule (pam_exec with a made-up password) instead of
+# /etc/pam.d/login. No real password is involved.
+# Behind the lock is a window in a colour used nowhere else: not one pixel of it may show.
+#
+# This is long, so most parts are also separate checks, which can run side by side:
+# w-lock-hard, -states, -finger, -robust, -rough, -out, -calm, -place, -nap, -walls and -wrong run this file with ONLY=.
+#
+#   ONLY="glance queue song login hard states finger robust rough out calm place nap screens walls large wrong look"
+#                                                only these parts; look only takes pictures of the way in and out
+#   PICTURES=dark,light/garyu SIZE=1920x1080 SCALE=1     pictures of every state instead, with the theme's own wallpaper or the one named
+#   THEME=ukiyo                                  in that theme
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+desk=$here/desk tools=$here/.tools dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}/lock
+# Watari too: it tells the login which desktops there are.
+PATH="$tools/bin:${CARGO_TARGET_DIR:-$repo/watari/target}/release:$PATH"
+rm -rf "$out"; mkdir -p "$out/pam" "$out/stub" "$out/home/.config/quickshell"
+grep -q 'Opening {' "$repo/quickshell/.config/quickshell/island/shell.qml" && grep -q locking "$repo/scripts/scripts/lock.sh" ||
+  { echo "FAILED: shell.qml has no Opening, or lock.sh does not write to \"locking\""; exit 1; }
+pids=()
+cleanup() { pkill -f "$out/home/scripts/lock.sh" 2>/dev/null || true; pkill -f -- "-p $out/home/.config/quickshell/island/" 2>/dev/null || true; kill "${pids[@]}" 2>/dev/null || true; "$desk" stop; [ -n "${end:-}" ] || { echo "FAILED: the check did not reach its end"; exit 1; }; }
+trap cleanup EXIT
+trap 'echo "FAILED: line $LINENO: $BASH_COMMAND"' ERR
+wanted() { [[ " ${ONLY:-glance queue song login} " == *" $1 "* ]]; }
+fail() { echo "FAILED: $*"; "$desk" shot "$out/failed.png" || true; tail -15 "$run/lock.log" 2>/dev/null; exit 1; }
+trouble() { ! grep -E 'binding loop|TypeError|ReferenceError|is not a type|Cannot assign|Unable to assign|seseragi:' "$1" || fail "errors in $1"; }
+
+# --- The PAM rule. The file "mode" says how PAM behaves now; "open sesame" is the right password.
+word="open sesame"
+pam=$(grep -ho '/nix/store/[^ ]*/pam_unix.so' /etc/pam.d/login 2>/dev/null | head -1); pam=${pam:+${pam%/*}/}
+cat >"$out/pam/ask" <<ASK
+#!/bin/sh
+# pam_exec sets no PATH.
+PATH=$(dirname "$(command -v tr)"):/usr/bin:/bin
+echo x >>"$out/tries"
+said=\$(tr -d '\\000'); mode=\$(cat "$out/mode")
+case \$mode in
+slow) sleep 1.5; i=0; while [ -e "$out/still-checking" ] && [ \$i -lt 300 ]; do sleep 0.1; i=\$((i+1)); done ;;
+wait) echo "The account is locked due to 3 failed logins."; echo "(9 minutes left to unlock)"; exit 1 ;;
+esac
+[ "\$said" = "$word" ] || { sleep 0.2; exit 1; }
+ASK
+cat >"$out/pam/finger" <<FINGER
+#!/bin/sh
+PATH=$(dirname "$(command -v tr)"):/usr/bin:/bin
+[ "\$(cat "$out/mode")" = finger ] || exit 1
+echo "Place your finger on the fingerprint reader"
+i=0; while [ \$i -lt 80 ]; do [ ! -e "$out/finger-there" ] || exit 0; sleep 0.1; i=\$((i+1)); done; exit 1
+FINGER
+chmod +x "$out/pam/ask" "$out/pam/finger"
+# pam_exec reports a refusal as a system error; pam_deny reports it as pam_unix does.
+cat >"$out/pam/stand-in" <<RULE
+auth sufficient ${pam}pam_exec.so quiet stdout $out/pam/finger
+auth [success=1 default=ignore] ${pam}pam_exec.so quiet stdout expose_authtok $out/pam/ask
+auth requisite ${pam}pam_deny.so
+auth required ${pam}pam_permit.so
+account required ${pam}pam_permit.so
+RULE
+# A rule that refuses before it has asked for anything.
+printf '#!/bin/sh\necho x >>"%s"\nexit 1\n' "$out/tries" >"$out/pam/count"; chmod +x "$out/pam/count"
+printf 'auth optional %spam_exec.so quiet %s\nauth requisite %spam_deny.so\n' "$pam" "$out/pam/count" "$pam" >"$out/pam/never-asks"
+echo plain >"$out/mode"
+
+# faillock's list of failed logins, as many as the file "counted" says.
+printf '#!/bin/sh\necho "mika:"\necho "When                Type  Source     Valid"\ni=0; while [ $i -lt "$(cat "%s" 2>/dev/null || echo 0)" ]; do echo "2026-12-23 09:0$i:00 TTY   /dev/tty1      V"; i=$((i+1)); done\n' "$out/counted" >"$out/stub-faillock"
+printf 'deny = 3\nunlock_time = 600\n' >"$out/faillock.conf"
+
+# --- A home folder whose lock uses that rule.
+cp -rL "$repo/quickshell/.config/quickshell/island" "$out/home/.config/quickshell/island"; find "$out/home/.config" -name qmldir -exec grep -q "^prefer /" {} \; -delete
+ln -s "$repo/scripts/scripts" "$out/home/scripts"; ln -s "$repo/wallpapers/wallpapers" "$out/home/wallpapers"
+island=$out/home/.config/quickshell/island
+sed -i "s|^\t\tconfig: root.service|\t\tconfigDirectory: \"$out/pam\"; config: Quickshell.env(\"NO_RULE\") ? \"not-there\" : Quickshell.env(\"RULE\") \|\| \"stand-in\"|" "$island/lock.qml"
+# TIMES=1 logs the time of each step on the way out.
+if [ -n "${TIMES:-}" ]; then
+  sed -i 's|^\tfunction begin() {|&console.warn("TIME enter", Date.now()); |; s|if (result === PamResult.Success) {|& console.warn("TIME right", Date.now()); |; s|^\tfunction took(shot) {|&console.warn("TIME stopped", Date.now()); |; s|^\t\tlock.locked = false;|&console.warn("TIME open", Date.now(), seen); |' "$island/lock.qml"
+  sed -i 's|^\tfunction begin(list: var) {|&console.warn("TIME told", Date.now()); |; s|^\tfunction shown() {|&console.warn("TIME drawn", Date.now()); |; s|if (said.prepare) {|&console.warn("TIME prepare", Date.now()); Qt.callLater(() => console.warn("TIME prepared", Date.now())); |; s|^\tfunction over() {|&console.warn("TIME over", Date.now()); |' "$island/Opening.qml"
+fi
+# The lock logs every text it shows, for said() below.
+sed -i "s|/etc/security/faillock.conf|$out/faillock.conf|; s|^\t\tid: word\$|&; onSayChanged: console.warn(\"SAID\", say)|" "$island/lock.qml"
+sed -i "s|^\t\tid: word\$|&; onSayChanged: console.warn(\"SAID\", say)|" "$island/greeter.qml"
+grep -q "$out/pam" "$island/lock.qml" || { echo "FAILED: the lock could not be given its stand-in"; exit 1; }
+
+for c in systemctl loginctl systemd-inhibit; do printf '#!/bin/sh\nexit 0\n' >"$out/stub/$c"; done; printf '#!/bin/sh\necho "$@" >>"%s"\n' "$out/screens" >"$out/stub/wlopm"; mv "$out/stub-faillock" "$out/stub/faillock"
+# A stand-in for logind: it logs what the lock tells it, and what the file "locked" says at that moment.
+cat >"$out/stub/busctl" <<HINT
+#!/bin/sh
+case "\$*" in *org.freedesktop.login1*)
+  for last; do :; done; case "\$*" in *"/session/auto org.freedesktop.login1.Session SetLockedHint b "*) echo "\$last \$(cat "$dir/run/island/locked")" >>"$out/hints" ;; *) echo "asked for something else: \$*" >>"$out/hints" ;; esac
+  case \$(cat "$out/logind" 2>/dev/null) in gone) exit 1 ;; hangs) sleep 20 ;; esac; exit 0 ;; esac
+exec $(command -v busctl) "\$@"
+HINT
+chmod +x "$out"/stub/*
+python3 - "$out/state.json" <<'PY'
+import json, sys, time
+now = int(time.time() * 1000)
+json.dump({"weather": {"lat": 35.0, "lon": 135.7, "label": "Kyoto, Japan", "name": "Kyoto"}, "idle": {"charger": {"dark": 0, "lock": 0}, "battery": {"dark": 0, "lock": 0}},
+  "timers": [{"id": 1, "name": "Secret surprise", "total": 3000, "left": 3000, "end": now + 3000000, "hue": "peach"}]}, open(sys.argv[1], "w"))
+PY
+size=${SIZE:-1600x1000}
+# The folder where the desktop leaves its look for the login, made as setup.sh makes it.
+welcome=$out/welcome; mkdir -m 2750 "$welcome"
+gl="__EGL_VENDOR_LIBRARY_DIRS=$tools/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$tools/lib LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe"
+state=$dir/home/.local/state
+# As under Watari: when a lock dies, only the one that Minato starts may take its place. The other
+# parts run without this, and lock.sh starts it again by itself, as on other compositors.
+if [ "${ONLY:-}" = robust ]; then
+  printf '#!/bin/sh\nexec env PATH="%s:$PATH" HOME="%s" XDG_CONFIG_HOME="%s" XDG_STATE_HOME="%s" XDG_CACHE_HOME="%s" XDG_DATA_HOME="%s" USER=mika TZ=Europe/Berlin %s "%s"\n' \
+    "$out/stub:$tools/bin" "$out/home" "$out/home/.config" "$state" "$dir/home/.cache" "$dir/home/.local/share" "$gl" "$out/home/scripts/lock.sh" >"$out/heir"; chmod +x "$out/heir"
+  export MINATO_LOCK="exec $out/heir"
+fi
+# Minato looks up the pointer theme itself.
+export XCURSOR_PATH=$dir/home/.local/share/icons
+DESK_PATH=$out/stub DESK_STATE=$out/state.json DESK_ENV="TZ=Europe/Berlin USER=mika ISLAND_LOGIN=$welcome ${MORE:-}" "$desk" start "$size" >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+run=$dir/run/island
+# Runs a command as on the desktop, but in the other home.
+there() { "$desk" run env PATH="$out/stub:$PATH" HOME="$out/home" XDG_CONFIG_HOME="$out/home/.config" XDG_STATE_HOME="$state" XDG_CACHE_HOME="$dir/home/.cache" XDG_DATA_HOME="$dir/home/.local/share" USER=mika TZ=Europe/Berlin $gl ${WITH:-} "$@"; }
+# The weather that was fetched last: snow in Kyoto.
+python3 - "$state/weather.json" <<'PY'
+import datetime, json, sys, time
+n = 72; now = datetime.datetime.now(datetime.timezone.utc); day = now.replace(hour=0, minute=0, second=0)
+w = {"offset": 0, "wind": 4, "code": 73, "temperature": -2, "days": [{"date": (day + datetime.timedelta(days=i)).strftime("%Y-%m-%d"), "code": 73, "high": 1, "low": -4, "sunrise": "", "sunset": ""} for i in range(3)],
+  "hours": {"start": day.strftime("%Y-%m-%dT00:00"), "temperature": [-2] * n, "code": [73] * n, "day": [int(7 <= i % 24 < 17) for i in range(n)], "wind": [4] * n}}
+json.dump({k: {"got": int(time.time() * 1000), "weather": w} for k in ("35,135.7", "35.0,135.7", "35.00,135.70", "35.000,135.700")}, open(sys.argv[1], "w"))
+PY
+kill "$(cat "$run/pid")"; for _ in $(seq 100); do sleep 0.1; [ -S "$run"/door-*.sock ] && "$desk" run qs ipc -c island call island panel >/dev/null 2>&1 && break; done; sleep 1.5
+
+loud='#00ff00'
+# The window behind. It saves what is typed into it.
+mkdir -p "$out/behind"; cat >"$out/behind/shell.qml" <<QML
+import Quickshell
+import Quickshell.Io
+import QtQuick
+ShellRoot {
+	FileView { id: file; path: "$out/typed"; blockWrites: true; atomicWrites: false; printErrors: false }
+	FloatingWindow { title: "behind"; color: "$loud"; implicitWidth: 400; implicitHeight: 300
+		TextInput { focus: true; opacity: 0; onTextChanged: file.setText(text) } }
+}
+QML
+: >"$out/typed"
+QT_QUICK_BACKEND=software "$desk" run setsid qs -p "$out/behind/shell.qml" >"$out/behind.log" 2>&1 & pids+=($!)
+# How many pixels of a picture show that window.
+dots() { magick "$1" -alpha off -fuzz 8% -fill black +opaque "$loud" -fuzz 0 -fill white +opaque black -format '%[fx:mean*w*h]' info: | awk '{ printf "%d", $1 + 0.5 }'; }
+seen() { "$desk" run grim -t png -l 1 "$out/now.png"; dots "$out/now.png"; }
+for _ in $(seq 50); do [ "$(seen)" -gt 90000 ] && break; sleep 0.1; done
+[ "$(seen)" -gt 90000 ] || fail "the window behind is not there"
+
+again() { kill "$(cat "$run/pid")"; for _ in $(seq 100); do sleep 0.1; [ -S "$run"/door-*.sock ] && "$desk" run qs ipc -c island call island panel >/dev/null 2>&1 && break; done; sleep 1.5; }
+locked() { [ "$(cat "$run/locked" 2>/dev/null)" = locked ]; }
+door() { pgrep -f -- "-p $island/lock[.]qml" | head -1; }
+lock() { rm -f "$run/lock-tries"; there "$out/home/scripts/lock.sh" || fail "lock.sh says it is not locked"; locked || fail "lock.sh came back before it was locked"; [ "${1:-}" = 0 ] || drawn; sleep "${1:-1.2}"; }
+# On a busy machine the first frame takes a while, and until then nothing gets the keys.
+drawn() { for _ in $(seq 80); do "$desk" run grim -s 0.1 -t png -l 1 "$out/now.png"; [ "$(magick "$out/now.png" -alpha off -format %k info:)" -gt 40 ] && return; sleep 0.05; done; fail "the lock has no picture"; }
+key() { "$desk" key "$@"; sleep 0.1; }
+shut() { [ "$(seen)" = 0 ] || { cp "$out/now.png" "$out/leak.png"; fail "$1: something of the desktop shows"; }; [ -n "$(door)" ] || fail "$1: the lock is gone"; }
+# Two slow password checks in a row take about four seconds.
+opens() { for _ in $(seq 200); do locked || break; sleep 0.05; done; ! locked || fail "$1: it did not open"; for _ in $(seq 60); do [ -z "$(door)" ] && [ "$(seen)" -gt 90000 ] && break; sleep 0.1; done; [ -z "$(door)" ] || fail "$1: the lock is still there"; [ "$(seen)" -gt 90000 ] || fail "$1: the desktop did not come back"; }
+tries() { wc -l <"$out/tries" 2>/dev/null || echo 0; }
+until_tries() { for _ in $(seq 60); do [ "$(tries)" -ge "$1" ] && return; sleep 0.1; done; fail "PAM was asked $(tries) times, not $1"; }
+# Whether more than so many pixels differ between two pictures.
+differs() { [ "$(magick compare -metric AE -fuzz 4% "$1" "$2" null: 2>&1 | sed 's/[ (].*//' | python3 -c 'print(int(float(input() or 0)))')" -gt "$3" ]; }
+# The processor time a process has used, in hundredths of a second.
+used() { awk '{print $14+$15}' "/proc/$1/stat"; }
+# What it uses in five seconds once it is at rest. Not across a full minute, when the clock moves.
+work() { local p a b; p=${1:-$(door)}; [ "$(date +%-S)" -lt 42 ] || sleep $((61 - $(date +%-S))); for _ in $(seq 10); do a=$(used "$p"); sleep 1; b=$(used "$p"); [ $((b - a)) -gt 1 ] || break; done; a=$(used "$p"); sleep 5; b=$(used "$p"); echo $((b - a)); }
+rests() { local w; w=$(work); [ "$w" -le 3 ] || fail "the lock draws $1: $w hundredths of a second in five seconds"; }
+snap() { "$desk" shot "$out/$1.png"; }
+
+glance() {
+  # Each connection gets the counts and times, not only the first, and never a name or a text.
+  "$desk" run busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify susssasa{sv}i Signal 0 "" "Ana" "Dinner?" 0 0 100 >/dev/null || true
+  python3 - "$run"/door-*.sock <<'PY' || fail "what the lock learns from the island is wrong"
+import json, socket, sys, time
+for n in (1, 2, 3):
+    s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.settimeout(3); text = b""
+    end = time.time() + 1.2
+    while time.time() < end:
+        try: s.settimeout(0.3); text += s.recv(65536)
+        except socket.timeout: pass
+    s.close(); time.sleep(0.3); text = text.decode()
+    known = {}
+    for line in text.splitlines(): known = json.loads(line).get("known", known)
+    if not {"weather", "timer"} <= set(known): sys.exit(f"time {n}: it was told only {sorted(known)}")
+    for secret in ("Ana", "Dinner", "Signal", "Secret", "surprise", "Kyoto"):
+        if secret in text: sys.exit(f"it was told {secret}")
+    print("told:", " ".join(sorted(known)))
+PY
+  echo "ok: the lock learns only counts and times from the island, the same on each connection"
+}
+
+states() {
+  : >"$out/tries"
+  lock; shut "just locked"; snap asleep
+  rests "while nobody is there"
+  # The wallpaper behind it is not drawn either. (The island keeps running a timer meanwhile.)
+  local w n a b; frames() { "$desk" run qs ipc -c island call island backdropFrames; }
+  # Not across a full minute, as in work(): a new figure on the bar's clock is one frame.
+  [ "$(date +%-S)" -lt 37 ] || sleep $((61 - $(date +%-S)))
+  a=$(frames); w=; for n in 1 2 3 4; do sleep 5; b=$(frames); w+=" $((b - a))"; a=$b; done; echo "behind the lock, frames of the wallpaper in four times five seconds:$w; the island uses $(work "$(cat "$run/pid")") hundredths of a second in five seconds"
+  # The island has just started and still has widgets to create in advance: that has to wait too.
+  [ $((${w// /+})) = 0 ] || fail "the wallpaper is drawn behind the lock:$w frames"
+  key a; sleep 0.8; snap one; shut "a letter"
+  differs "$out/asleep.png" "$out/one.png" 300 || fail "the first key does not wake the lock"
+  key -k Return; until_tries 1; sleep 0.9; snap wrong; shut "wrong"
+  locked || fail "a wrong password opened it"
+  # The first key wakes the lock and is also the first letter of the password.
+  sleep 21; snap asleep-again; key "$word"; key -k Return; opens "the right password, begun while it was asleep"
+  echo "ok: asleep, a letter, wrong, and right with a password begun while it was asleep"
+
+  : >"$out/tries"; lock 0.6
+  for _ in 1 2 3; do key nope; key -k Return; sleep 0.7; done; snap wrong-again
+  key "$word"; key -k Escape; key -k Return; sleep 0.8; locked || fail "Escape did not clear the password"
+  key "$word"; key -M ctrl -k u -m ctrl; key x; key -k Return; sleep 0.8; locked || fail "Ctrl+U did not clear the password"
+  key ABC; sleep 0.6; snap capitals; key -k Escape
+  # The password is readable while Tab is held, and not after.
+  key abc; sleep 0.6; snap hidden; "$desk" key -P Tab -s 900 -p Tab & sleep 0.6; snap reading; wait $!; sleep 0.6; snap hidden-again; key -k Escape
+  differs "$out/hidden.png" "$out/reading.png" 120 || fail "Tab does not show what is typed"
+  echo wait >"$out/mode"; key nope; key -k Return; sleep 0.9; snap waiting; shut "wait"
+  # The password is checked until the picture is taken, however long that takes, and then the lock opens.
+  echo slow >"$out/mode"; touch "$out/still-checking"; key "$word"; key -k Return; sleep 0.8; snap checking; shut "checking"
+  locked || fail "it opened while the password was being checked"; rm "$out/still-checking"
+  opens "after all that"; echo plain >"$out/mode"
+  echo "ok: wrong again, Escape, Ctrl+U, capitals, the password shown while Tab is held, a wait, checking"
+}
+
+finger() {
+  echo finger >"$out/mode"; rm -f "$out/finger-there"; lock 0.6; key -k Return; sleep 0.9; snap finger; shut "a finger is asked for"
+  touch "$out/finger-there"; opens "a finger"; rm -f "$out/finger-there"; echo plain >"$out/mode"
+  WITH="NO_RULE=1 ISLAND_PAM=not-there" lock; snap no-rule; key "$word"; key -k Return; sleep 1; shut "without a rule in PAM"
+  locked || fail "it opened without a rule in PAM"
+  kill -9 "$(pgrep -f "$out/home/scripts/lock.sh" | tr '\n' ' ' | cut -d' ' -f1)" 2>/dev/null || true; pkill -9 -f "$out/home/scripts/lock.sh" || true; kill -9 "$(door)"; sleep 0.3
+  : >"$run/locked"; lock 0.6; key "$word"; key -k Return; opens "a new lock after one that was killed together with lock.sh"
+  trouble "$run/lock.log"
+  echo "ok: a finger, no PAM rule"
+}
+
+hard() {
+  # Misuse. The clipboard first: what was copied on the desktop must not get in.
+  : >"$out/tries"; printf %s "$word" | "$desk" run wl-copy; sleep 0.5
+  [ "$("$desk" run wl-paste -n)" = "$word" ] || fail "nothing could be copied"
+  lock 0.6; key a; key -k BackSpace; key -M ctrl -k v -m ctrl; key -M shift -k Insert -m shift; sleep 0.4; snap pasted; key -k Return; sleep 1.2
+  locked || fail "what was copied on the desktop can be pasted"; shut "pasting"
+  for _ in 1 2 3; do key -k Return; done; sleep 0.6; [ "$(tries)" = 0 ] || fail "Enter alone was tried $(tries) times"
+  key "$word"; key -k Return; opens "after Enter alone"
+  echo "ok: nothing can be pasted, and Enter alone is not a try"
+
+  lock 0.6; echo slow >"$out/mode"; key nope; key -k Return; sleep 0.4; key "$word"; key -k Return; key -k Return; opens "Enter twice while a wrong one was checked"; echo plain >"$out/mode"
+  : >"$out/tries"; WITH="RULE=never-asks" lock 0.6; key "$word"; key -k Return; sleep 2.5; [ "$(tries)" = 1 ] || fail "a rule that never asks was asked $(tries) times"
+  locked || fail "a rule that never asks opened it"; shut "never asks"
+  # The lock is told to quit, and does so without an error, but nobody opened it.
+  local was; was=$(door); there qs kill -p "$island/lock.qml" >/dev/null 2>&1 || true
+  for _ in $(seq 100); do [ -n "$(door)" ] && [ "$(door)" != "$was" ] && break; sleep 0.05; done; sleep 1; shut "told to quit"; [ "$(door)" != "$was" ] || fail "the lock did not quit"
+  # The desktop refuses a second lock, which says so by its exit status.
+  local how=0; there timeout 8 qs -p "$island/lock.qml" >"$out/second.log" 2>&1 || how=$?; [ $how = 1 ] || fail "a refused lock exits with $how, not 1"
+  shut "a second lock"; pkill -f "$out/home/scripts/lock.sh"; kill -9 "$(door)"; sleep 0.3
+  # From here on with the usual rule. Two ask at once: both calls return only once it is locked.
+  : >"$run/locked"; rm -f "$run/lock-tries"; there "$out/home/scripts/lock.sh" & local first=$!; sleep 0.05
+  there "$out/home/scripts/lock.sh" || fail "the second call fails"; locked || fail "the second call returns before it is locked"
+  wait $first; sleep 0.6; key "$word"; key -k Return; opens "asked for by two"
+  echo "ok: Enter twice, a rule that never asks, a lock told to quit, a second lock, two calls at once"
+
+  # What is typed while the windows fade out (the dusk) does not reach the window behind. The lock
+  # takes two seconds to start here, and typing begins once the dusk has had time to come.
+  sleep 1; mkdir -p "$out/slow-qs"; printf '#!/bin/sh\nsleep 2\nexec %s "$@"\n' "$(command -v qs)" >"$out/slow-qs/qs"; chmod +x "$out/slow-qs/qs"
+  rm -f "$run/lock-tries"; WITH="PATH=$out/slow-qs:$PATH" there "$out/home/scripts/lock.sh" & first=$!
+  sleep 0.4; : >"$out/typed"; local keys=0; while ! locked && [ $keys -lt 20 ]; do "$desk" key s; keys=$((keys + 1)); sleep 0.02; done; ! locked || fail "the slow lock was not slow"; wait $first
+  echo "ok: $keys keys typed under the dusk, the window behind got: '$(cat "$out/typed")'"
+  [ -z "$(cat "$out/typed")" ] || fail "what is typed under the dusk goes to the window behind"
+  sleep 0.5; key -k Escape; key "$word"; key -k Return; opens "typed under the dusk"
+  sleep 0.6; : >"$out/typed"; "$desk" key back; sleep 0.4; [[ $(cat "$out/typed") == *back ]] || fail "the window behind no longer gets what is typed"
+
+  # A rule that asks for a one-time code first. A stand-in replaces PAM itself: no module here asks for one.
+  cat >"$island/Asks.qml" <<'QML'
+import Quickshell
+import Quickshell.Services.Pam
+import QtQuick
+Scope {
+	id: root
+	property string config; property string configDirectory
+	property bool active: false
+	property string message: ""
+	property bool messageIsError: false
+	property bool responseRequired: false
+	property bool responseVisible: false
+	property int at: 0
+	property string got: ""
+	signal pamMessage(); signal completed(int result); signal error(int what)
+	readonly property var asks: ["Verification code: ", "Password: "]
+	function start(): bool { active = true; at = 0; got = ""; next.restart(); return true; }
+	function abort() { active = false; next.stop(); }
+	function respond(text: string) { responseRequired = false; got += text + "|"; at++; next.restart(); }
+	Timer { id: next; interval: 60; onTriggered: {
+		if (root.at < 2) { root.message = root.asks[root.at]; root.responseRequired = true; root.pamMessage(); return; }
+		root.active = false; root.completed(root.got === "1234|open sesame|" ? PamResult.Success : PamResult.Failed);
+	} }
+}
+QML
+  cp "$island/lock.qml" "$out/lock.good"; sed -i 's/^\tPamContext {/\tAsks {/' "$island/lock.qml"
+  lock 0.6; key "$word"; key -k Return; sleep 0.9; snap code; shut "a code is asked for"; key 1234; key -k Return; opens "the password typed although a code is asked for first"
+  lock 0.6; key -k Return; sleep 0.3; key 1234; key -k Return; sleep 0.3; key "$word"; key -k Return; opens "a code, then the password"
+  cp "$out/lock.good" "$island/lock.qml"; rm "$island/Asks.qml"
+  trouble "$run/lock.log"
+  echo "ok: nothing typed under the dusk goes to a window, and a password never answers for a code"
+}
+
+queue() {
+  # A password entered while an earlier one is being checked is tried next.
+  : >"$out/tries"; lock 0.6; echo slow >"$out/mode"; key nope; key -k Return; sleep 0.6; key "$word"; key -k Return; opens "the right password while a wrong one was checked"; echo plain >"$out/mode"
+}
+
+song() {
+  # A song at the edge of the lock: its keys work while it is locked, and its title can be hidden.
+  for i in 1 2; do magick "$repo/wallpapers/wallpapers/$([ $i = 1 ] && echo ukiyo-light/susuki || echo ukiyo/yoake).png" -resize 300x300^ -gravity center -extent 300x300 "$out/cover$i.png"; done
+  "$desk" run desk-python "$repo/tests/dev/live/player.py" "$out"/cover[12].png >"$out/player.log" 2>&1 & pids+=($!)
+  heard() { python3 - "$run"/door-*.sock <<'PY'
+import json, socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.settimeout(0.6); text = b""
+try:
+    while True: text += s.recv(65536)
+except socket.timeout: pass
+m = {}
+for line in text.decode().splitlines(): m = json.loads(line).get("known", {}).get("music", m)
+print(json.dumps(m))
+PY
+  }
+  sleep 2; local first next; lock 1.2; key a; sleep 1; key -k Escape; sleep 0.8; snap song; shut "a song"; first=$(heard)
+  key -k XF86AudioNext; sleep 1.2; snap song-next; next=$(heard); [ "$first" != "$next" ] || fail "the key for the next song does nothing: $first"
+  key -k XF86AudioPlay; sleep 0.8; [[ $(heard) == *'"playing": false'* ]] || fail "the key to pause does nothing: $(heard)"
+  key -k XF86AudioPlay; sleep 0.8; [[ $(heard) == *'"playing": true'* ]] || fail "the key to go on does nothing: $(heard)"
+  key "$word"; key -k Return; opens "a song"
+  "$desk" key -M logo -k 5 -m logo; sleep 2.5; snap song-empty; "$desk" key -M logo -k 1 -m logo; sleep 0.6
+  python3 - "$state/island.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["lockTitle"] = False; json.dump(d, open(sys.argv[1], "w"))
+PY
+  kill "$(cat "$run/pid")"; for _ in $(seq 100); do sleep 0.1; [ -S "$run"/door-*.sock ] && "$desk" run qs ipc -c island call island panel >/dev/null 2>&1 && break; done; sleep 2
+  [[ $(heard) == *'"title": ""'* ]] || fail "its title is told all the same: $(heard)"
+  echo "ok: a song: next and pause while locked, and no title with \"lockTitle\": false"
+}
+
+robust() {
+  : >"$out/tries"; : >"$out/hints"
+  # Killed at every stage, the lock never lets the desktop show.
+  lock 0; for t in 0.02 0.1 0.2 0.35 0.6 1; do kill -9 "$(door)"; for _ in 1 2 3 4; do [ "$(seen)" = 0 ] || fail "the desktop shows while the lock starts again"; done
+    for _ in $(seq 80); do [ -n "$(door)" ] && break; sleep 0.05; done; sleep $t; done
+  sleep 2.5; snap plain; shut "killed six times"
+  # Each lock that came up told logind so, always after it was locked, and none said that it is open.
+  sleep 0.3; [ "$(sort -u "$out/hints")" = "true locked" ] && [ "$(wc -l <"$out/hints")" -ge 2 ] || fail "logind was told, of a lock killed six times: $(tr '\n' ',' <"$out/hints")"
+  key "$word"; key -k Return; opens "after it was killed six times"
+  sleep 0.5; [ "$(grep -vx "true locked" "$out/hints")" = "false " ] && [ "$(tail -1 "$out/hints")" = "false " ] || fail "logind was told, once it was open: $(tr '\n' ',' <"$out/hints")"
+  # A logind that is missing or never answers holds nothing up.
+  local m a b; for m in gone hangs; do echo $m >"$out/logind"; a=$(date +%s%3N); lock 0; b=$(($(date +%s%3N) - a)); [ $b -lt 4000 ] || fail "with a logind that is $m it takes $b ms to lock"
+    sleep 1; key "$word"; key -k Return; opens "logind $m"; done; rm "$out/logind"
+  echo "ok: logind hears that it is locked, after a killed lock too, and that it is open only when it is; without logind the lock works the same"
+  # A lock that hangs is replaced after most of a minute of typing.
+  if [ -n "${MINATO_LOCK:-}" ]; then
+    local was n; lock 0.6; was=$(door); kill -STOP "$was"
+    for n in $(seq 80); do key a; [ "$(door)" = "$was" ] || [ -z "$(door)" ] || break; sleep 0.9; done
+    [ $n -gt 30 ] || fail "a lock that did not answer was replaced after only $n key presses"; [ $n -lt 80 ] || fail "a lock that hangs is not replaced"
+    sleep 3; drawn; shut "a new lock in place of one that hung"; key -k Escape; key "$word"; key -k Return; opens "after one that hung"
+    ! kill -0 "$was" 2>/dev/null || fail "the lock that hung is still running"
+    echo "ok: a lock that hangs is replaced, and the password opens the new one"
+  fi
+  # The scene (door/Scene.qml) is broken, never gets ready, throws at every step, or says all the time that the bird is gone.
+  cp "$island/door/Scene.qml" "$out/Scene.good"
+  for s in 'import QtQuick; Item { nonsense: 1 }' 'import QtQuick; Item { property bool ready: false; property string mood; signal gone() }' \
+    'import QtQuick; Item { property string mood; property int letters; readonly property bool ready: true; onMoodChanged: { throw new Error("mood"); } onLettersChanged: { throw new Error("letters"); } signal gone() }' \
+    'import QtQuick; Item { property string mood; readonly property bool ready: true; signal gone(); Timer { interval: 100; running: true; repeat: true; onTriggered: gone() } }'; do
+    echo "$s" >"$island/door/Scene.qml"; lock 1; shut "a broken scene"; locked || fail "a broken scene opened it"; key nope; key -k Return; sleep 0.7; shut "a broken scene, wrong"
+    key "$word"; key -k Return; opens "a broken scene"; done
+  cp "$out/Scene.good" "$island/door/Scene.qml"
+  # One file of the scene is broken, a place or the wallpaper: the rest still shows, and it opens as usual.
+  local f; for f in door/places/Nagisa.qml door/places/Place.qml door/Wall.qml parts/DoorWall.qml; do
+    cp "$island/$f" "$out/one.good"; echo 'import QtQuick; Item { nonsense: 1 }' >"$island/$f"; lock 1; shut "a broken $f"; locked || fail "a broken $f opened it"; key a; key -k BackSpace; sleep 0.8; snap "broken-$(basename "$f" .qml)"
+    [ "$(magick "$out/broken-$(basename "$f" .qml).png" -alpha off -format %k info:)" -gt 40 ] || fail "a broken $f leaves an empty picture"
+    key nope; key -k Return; sleep 0.7; shut "a broken $f, wrong"; key "$word"; key -k Return; opens "a broken $f"; cp "$out/one.good" "$island/$f"; done
+  # The picture cannot be read. The island would switch to another one at once, so only the lock gets this one.
+  mkdir -p "$out/told/wallpaper"; echo no picture >"$out/broken.jpg"; echo "$out/broken.jpg" >"$out/told/wallpaper/current"
+  WITH="XDG_CACHE_HOME=$out/told" lock 1; shut "a broken picture"; snap broken-picture
+  grep -aq "cannot read the wallpaper" "$run/lock.log" || fail "the log does not name the picture that cannot be read"
+  key "$word"; key -k Return; opens "a broken picture"
+  echo "ok: killed at every stage, four broken scenes, a broken place, wallpaper and picture: it never opens by itself, and the password always opens it"
+}
+
+rough() {
+  lock 0.5; there "$out/home/scripts/lock.sh"; [ "$(pgrep -fc -- "-p $island/lock[.]qml")" = 1 ] || fail "two locks"
+  : >"$out/tries"; for i in $(seq 20); do key n; key -k Return; until_tries "$i"; done; sleep 0.8; snap twenty; shut "20 wrong"
+  key "$(printf 'long%.0s' $(seq 100))"; sleep 0.8; snap very-long; shut "a very long one"; key -k Return; sleep 0.6; locked || fail "a very long password opened it"
+  key "zß漢é"; key -k Escape
+  "$desk" run wlr-randr --output HEADLESS-1 --custom-mode 1280x800; sleep 1; snap smaller; shut "another size of screen"
+  "$desk" run wlr-randr --output HEADLESS-1 --custom-mode "$size"; sleep 1
+  kill "$(cat "$run/pid")"; sleep 0.5; key "$word"; key -k Return; opens "while the island is gone"
+  for _ in $(seq 100); do sleep 0.1; "$desk" run qs ipc -c island call island panel >/dev/null 2>&1 && break; done; sleep 1
+  "$desk" say launcher; sleep 0.8; lock; shut "the launcher was open"; snap launcher; key "$word"; key -k Return; for _ in $(seq 60); do locked || break; sleep 0.1; done; sleep 1; "$desk" run qs ipc -c island call island close; opens "the launcher was open"
+  # A panel closed behind the lock, or just as it locks (as its Lock button does): the window
+  # behind has the keys as soon as the lock is open.
+  local when; for when in behind before; do
+    "$desk" say launcher; "$desk" keyed launcher || fail "the launcher does not get the keyboard"
+    if [ $when = before ]; then "$desk" run qs ipc -c island call island close; lock; else lock; "$desk" run qs ipc -c island call island close; sleep 0.8; fi
+    shut "a panel closed $when the lock"; key "$word"; : >"$out/typed"; "$desk" key -k Return
+    while locked; do sleep 0.01; done; "$desk" key hello; sleep 0.6
+    echo "ok: a panel closed $when the lock: the window behind got: $(cat "$out/typed")"
+    [[ $(cat "$out/typed") == *hello ]] || fail "a panel closed $when the lock still takes the keys afterwards"
+    opens "a panel closed $when the lock"
+  done
+  # A panel that is still open gets the keys again.
+  "$desk" say launcher; "$desk" keyed launcher || fail "the launcher does not get the keyboard"; lock 0.6; key "$word"; key -k Return
+  for _ in $(seq 60); do locked || break; sleep 0.1; done; "$desk" keyed launcher || fail "a panel left open has no keys after the lock"
+  "$desk" run qs ipc -c island call island close; opens "a panel left open"
+  echo "ok: asked for twice, 20 wrong passwords, a very long one, another screen size, no island, over the launcher, a panel closed behind it"
+}
+
+# Sets the lock's own times, in seconds, and after how many seconds the unlocked desktop turns the screens off.
+times() { python3 - "$state/island.json" "$1" "${2:-0}" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["lock"] = json.loads(sys.argv[2]); d["idle"] = {p: {"dark": float(sys.argv[3]) / 60, "lock": 0} for p in ("charger", "battery")}; json.dump(d, open(sys.argv[1], "w"))
+PY
+  # Restarted, or the island would write its old settings over this.
+  again
+}
+# How light the screen is, in thousandths.
+light() { "$desk" run grim -t png -l 1 "$out/now.png"; magick "$out/now.png" -alpha off -colorspace gray -format '%[fx:mean*1000]' info: | awk '{ printf "%d", $1 + 0.5 }'; }
+said() { grep -a "SAID" "$run/lock.log" | tail -1 | sed 's/.*SAID //'; }
+
+# Back to sleep: what was typed is wiped, the light goes step by step until the screen is black,
+# and the first key of the password both wakes the lock and counts.
+nap() {
+  local a l levels="" n; times '{"wipe":4,"tired":5,"sleep":7,"dim":10,"dark":15}'
+  : >"$out/tries"; lock 0.6; key "$word"; sleep 0.7; snap nap-typed; sleep 4; key -k Return; sleep 1
+  [ "$(tries)" = 0 ] && locked || fail "what was typed is still there after its time"
+  sleep 5; snap nap-tired; sleep 2.2; a=$(light); snap nap-asleep
+  for _ in $(seq 60); do l=$(light); if [ "$l" != "${levels##* }" ]; then levels+=" $l"; cp "$out/now.png" "$out/nap-light-$(date +%s.%N | cut -c7-12)-$l.png"; fi; [ "$l" != 0 ] || break; sleep 0.15; done; snap nap-dark; shut "in the dark"
+  echo "how light: $a asleep, then$levels"
+  # The picture may still settle a little, so a step may measure slightly lighter than the one before.
+  python3 -c 'import sys; a, *l = map(int, sys.argv[1:]); sys.exit(not (l[-1] == 0 and all(y < x + .05 * a for x, y in zip(l, l[1:])) and any(.42 * a < x < .58 * a for x in l) and any(.16 * a < x < .28 * a for x in l)))' "$a" $levels || fail "it does not go dark step by step"
+  n=$(magick "$out/now.png" -alpha off -format '%k %[hex:p{9,9}]' info:); [ "$n" = "1 000000" ] || fail "in the end it is not black: $n"
+  n=$(work); echo "drawing in the dark: $n hundredths of a second in five seconds"; [ "$n" -le 1 ] || fail "the lock still draws while the screen is black"
+  key "$word"; sleep 1.2; [ "$(light)" -gt $((a * 7 / 10)) ] || fail "a key does not bring the light back"; cp "$out/now.png" "$out/nap-woken.png"
+  key -k Return; opens "the right password, its first letter typed in the dark"
+  times '{}'; trouble "$run/lock.log"
+  echo "ok: wiped, asleep, dark step by step, nothing drawn, and woken by the first letter"
+}
+
+# A time of 0 switches that step off. "off" turns the screens off, and a key turns them on again.
+screens() {
+  times '{"wipe":0,"tired":0,"sleep":0,"dim":0,"dark":0,"off":5}'; : >"$out/screens"; lock 0.6; key "$word"; sleep 9
+  [ "$(tail -1 "$out/screens")" = "--off *" ] || fail "the screens do not go off after the time that is set: $(cat "$out/screens"), $("$desk" run qs ipc -c island call idle state)"
+  key -k Return; sleep 0.5; [ "$(tail -1 "$out/screens")" = "--on *" ] || fail "a key does not turn the screens on again: $(cat "$out/screens")"
+  opens "a password left standing because nothing is wiped"
+  # Screens that are off before it locks stay off until a key is pressed.
+  times '{}' 3; : >"$out/screens"; sleep 5; [ "$(cat "$out/screens")" = "--off *" ] || fail "the screens do not go off by themselves: $(cat "$out/screens")"
+  lock 3; [ "$(cat "$out/screens")" = "--off *" ] || fail "locking turns the screens on: $(cat "$out/screens")"
+  key "$word"; sleep 0.5; [ "$(tail -1 "$out/screens")" = "--on *" ] || fail "a key does not turn the screens on: $(cat "$out/screens")"
+  key -k Return; opens "locked while the screens were off"
+  times '{}'; trouble "$run/lock.log"
+  echo "ok: the screens go off after their time and on with a key, stay off when it locks, and with a time of 0 nothing is wiped"
+}
+
+# A wrong password: the text differs each time, and what is typed while it shows counts.
+wrong() {
+  local one two three; times '{}'; echo 0 >"$out/counted"; : >"$out/tries"; lock 0.6
+  key nope; key -k Return; until_tries 1; for i in 1 2 3; do sleep 0.12; "$desk" run grim -t png -l 0 "$out/wrong-1-$i.png"; done; sleep 0.8; one=$(said)
+  key nope; key -k Return; until_tries 2; sleep 0.5; snap wrong-2; sleep 0.5; two=$(said)
+  key nope; key -k Return; until_tries 3; sleep 0.5; snap wrong-3; sleep 0.5; three=$(said)
+  printf 'said: %s\n' "$one" "$two" "$three"
+  [ "$one" != "$two" ] && [ "$two" != "$three" ] && [[ $three == *"3 tries"* ]] || fail "the texts are the same, or the third does not say \"3 tries\""
+  key -k Caps_Lock; key nope; key -k Return; until_tries 4; sleep 1; snap wrong-capitals; echo "said: $(said)"; key -k Caps_Lock
+  # One try before PAM enforces a wait, by faillock's own list, and then the wait itself.
+  echo 2 >"$out/counted"; key nope; key -k Return; until_tries 5; sleep 1.2; snap wrong-last; echo "said: $(said)"; [[ $(said) == *"One more, and it makes you wait 10 minutes" ]] || fail "it does not warn that the next wrong one means a wait"
+  echo wait >"$out/mode"; key nope; key -k Return; until_tries 6; sleep 1; snap wrong-wait; echo "said: $(said)"; [[ $(said) == *"lets you in again at "*", in 9 minutes" ]] || fail "it does not say how long to wait"; shut "a wait"; echo plain >"$out/mode"
+  # The right password typed at once, while the lock still reacts to the wrong one.
+  key nope; "$desk" key -k Return; until_tries 7; "$desk" key "$word"; sleep 0.15; snap wrong-over; "$desk" key -k Return; opens "typed over the reaction to a wrong one"
+  ! grep -aq "nope\|sesame" "$run/lock.log" || fail "what was typed is in the log"
+  echo 0 >"$out/counted"; trouble "$run/lock.log"
+  echo "ok: wrong passwords, each with its own text, the warning before a wait, the wait, and typing straight on"
+}
+
+# Films the way out: the desktop may appear only once, and not all at once.
+film() {
+  for calm in $1; do
+    # Both the lock and the island read this when they start.
+    python3 - "$state/island.json" $calm <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["calm"] = sys.argv[2] == "true"; json.dump(d, open(sys.argv[1], "w"))
+PY
+    again; lock 1.5; key "$word"; key -k Return; opens "before the film"; sleep 1.5
+    lock 1.5; rests "at rest"
+    rm -f "$out"/film-"$calm"-*
+    key "$word"; ( n=0; for i in $(seq -w 200); do locked || n=$((n + 1)); [ $n -lt 30 ] || break; echo "$(locked && echo shut || echo open)" >"$out/film-$calm-$i.txt"; "$desk" run grim -t png -l 0 "$out/film-$calm-$i.png"; done ) & local film=$!
+    "$desk" key -k Return; wait $film
+    python3 - "$out" $calm <<'PY'
+import glob, subprocess, sys
+o, calm = sys.argv[1:]; n = []
+for f in sorted(glob.glob(f"{o}/film-{calm}-*.png")):
+    n.append((open(f[:-3] + "txt").read().strip(), round(float(subprocess.check_output(["magick", f, "-alpha", "off", "-fuzz", "8%", "-fill", "black", "+opaque", "#00ff00", "-fuzz", "0", "-fill", "white", "+opaque", "black", "-format", "%[fx:mean*w*h]", "info:"])))))
+print("pixels of the desktop:", " ".join(f"{d}{'' if s == 'open' else '*'}" for s, d in n))
+d = [x for _, x in n]
+first = next((i for i, x in enumerate(d) if x), None)
+if first is None: sys.exit("it never opened")
+if any(b < a * 0.97 - 50 for a, b in zip(d, d[1:])): sys.exit("the desktop goes away again on its way in")
+if first and d[first] > 0.9 * max(d) and calm == "false": sys.exit("the desktop is there all at once")
+PY
+    opens "on film"
+    trouble "$dir/island.log"
+  done
+}
+# The first unlock after the island has started: it has drawn the place once behind the lock, and
+# nothing of that may show over the desktop once it is open.
+cold() {
+  lock 6; key "$word"; key -k Return; opens "the first time"; local i n
+  for i in $(seq 25); do n=$(seen); [ "$n" -gt 90000 ] || fail "the first time something covers the open desktop: only $n pixels of the window show"; done
+}
+out_() { again; cold; film false; echo "ok: the desktop comes back through the sun"; }
+calm() {
+  # The desktop's own pointer shows over the lock too, as soon as the mouse moves.
+  local icons=$dir/home/.local/share/icons w=${size%x*} h=${size#*x} said n; there watari pointer drop; lock 1.5
+  for n in $(seq 30); do
+    printf 'm %s 700 %s %s\ns 40\nm %s 700 %s %s\n' $((w / 4 - 40)) "$w" "$h" $((w / 4)) "$w" "$h" >"$dir/kin"; sleep 0.2; "$desk" run grim -c -t ppm "$out/pointer.ppm"
+    said=$(python3 "$here/w-pointer.py" sees "$out/pointer.ppm" "$icons/xw-pointer" $((w / 4)) 700 default) && break
+  done; [ "$n" -lt 30 ] || fail "over the lock the pointer is not our drop; best match: $said"
+  key "$word"; key -k Return; opens "with the pointer over it"; echo "ok: the chosen pointer shows over the lock"
+  film true
+  # Typing goes to the desktop as soon as it is open, while the sun still opens, and none of it before.
+  # The time limit is for drawing on the processor; with a graphics card it takes less.
+  lock 1.5; key "$word"; : >"$out/typed"; "$desk" key -k Return; local a b; a=$(date +%s%3N)
+  while locked; do sleep 0.01; done; b=$(date +%s%3N); "$desk" key hello; sleep 0.4
+  echo "ok: from Enter to open: $((b - a)) ms; the window behind got: $(cat "$out/typed")"
+  [[ $(cat "$out/typed") == *hello ]] || fail "what is typed right after it opened is lost"
+  [[ $(cat "$out/typed") != *sesame* ]] || fail "the password went to the window behind"
+  [ $((b - a)) -lt 1300 ] || fail "it takes too long to open"
+  opens "typed at once"
+  echo "ok: the desktop comes back softly with less motion"
+}
+
+login() {
+  mkdir -p "$out/cache"; echo '{"user":"mika","desktop":"niri"}' >"$out/cache/last.json"
+  sleep 1; "$desk" key -M logo -k 6 -m logo; sleep 1
+  # What the desktop left for the login. Only its own group may read it.
+  for _ in $(seq 60); do [ -s "$welcome/island.json" ] && break; sleep 0.1; done
+  [ "$(cat "$welcome/xw/theme")" = "$(cat "$state/xw/theme" 2>/dev/null || echo dark)" ] || fail "the login does not get the theme: $(cat "$welcome/xw/theme")"
+  [ -z "$(find "$welcome" -perm /007)" ] || fail "others can read what is left for the login: $(ls -lR "$welcome")"
+  python3 "$here/w-lock-greetd.py" "$out/greetd.sock" "$word" "$out/greetd" >"$out/greetd.log" 2>&1 & pids+=($!); : >"$out/greetd"
+  WITH="XDG_STATE_HOME=$welcome ISLAND_GREETER=$out/cache GREETD_SOCK=$out/greetd.sock" there setsid qs -p "$island/greeter.qml" >"$out/login.log" 2>&1 & pids+=($!)
+  sleep 3; for _ in 1 2 3; do "$desk" key -M logo -k f -m logo; sleep 1.5; [ "$(seen)" = 0 ] && break; done; snap login
+  key -k Tab; sleep 0.7; snap login-other; differs "$out/login.png" "$out/login-other.png" 100 || fail "Tab does not choose another desktop"
+  key -k Escape; sleep 0.7; snap login-who; key Mika; sleep 0.6; snap login-name; key -k Return; key abc; sleep 0.6; snap login-word
+  # Wrong, then right: the light goes out behind the bird, because the desktop starts on a dark screen.
+  key -k Return; sleep 1.6; snap login-wrong; [ "$(cut -d' ' -f2- "$out/greetd")" = wrong ] || fail "greetd was told: $(cat "$out/greetd")"
+  key "too often"; key -k Return; sleep 1.2; snap login-wait; key "with a code"; key -k Return; sleep 0.8; snap login-code; key 123; key -k Return; sleep 0.8
+  sed -n 's/.*SAID //p' "$out/login.log" | grep -q "lets you in again at [0-9][0-9]:[0-9][0-9]$" || fail "the login does not say how long too many tries make you wait"
+  key "$word"; sleep 0.4; "$desk" key -k Return; local i; for i in $(seq -w 60); do "$desk" run grim -t png -l 0 "$out/login-out-$i.png"; ! grep -q start "$out/greetd" || break; done; snap login-gone
+  [[ $(tail -1 "$out/greetd" | cut -d' ' -f2-) =~ ^"start watari run "[a-z]+$ ]] || fail "it does not start the desktop: $(cat "$out/greetd")"
+  i=$(( $(tail -1 "$out/greetd" | cut -d' ' -f1) - $(tail -2 "$out/greetd" | head -1 | cut -d' ' -f1) )); echo "from right to the desktop's start: $i ms"; [ "$i" -lt 1500 ] || fail "the desktop takes too long to start"
+  trouble "$out/login.log"; pkill -f -- "-p $island/greeter[.]qml" || true; sleep 0.5; "$desk" key -M logo -k 1 -m logo; sleep 0.6
+  echo "ok: the login: the user, the desktop, a wrong password, and the right one"
+}
+
+# The way out in slow motion: the island's first frame has to match the lock's last one, pixel for pixel, and
+# in the end the desktop has to look as it did before. The lock holds its last frame half a second longer here,
+# because it lets go a few milliseconds after the island has drawn, too soon to take a picture of it.
+# SCALES="1 1.25 1.5 2" are the scales it is checked at.
+place() {
+  sed -i 's/onShown: { root.seen = true; root.unlock(); }/onShown: { root.seen = true; stays.start(); }/; s/^\tproperty bool seen: false$/&\n\tTimer { id: stays; interval: 500; onTriggered: root.unlock() }/' "$island/lock.qml"
+  grep -q "stays.start()" "$island/lock.qml" && grep -q "id: stays" "$island/lock.qml" || fail "the lock could not be changed to hold its last frame"
+  local scale slow=${SLOW:-0.1}; for scale in ${SCALES:-1 1.25 1.5 2}; do
+    "$desk" run wlr-randr --output HEADLESS-1 --scale "$scale"; sleep 1.5
+    "$desk" run grim -t ppm "$out/place-before.ppm"
+    # The island almost stands still, so that nothing differs only because it has moved.
+    "$desk" run qs ipc -c island call island speed 0.0001 >/dev/null
+    # Not across a full minute from the lock's first frame on: at this speed the clock's new figure would still be moving.
+    [ "$(date +%-S)" -lt 38 ] || sleep $((61 - $(date +%-S)))
+    WITH="ISLAND_MOTION_SPEED=$slow" lock 0.2; key "$word"; sleep 4
+    # At a scale like 1.5 the island's first sharp frame comes later.
+    local long=1500; [ "$scale" = 1 ] || [ "$scale" = 2 ] || long=4000
+    rm -f "$out"/place-[0-9]*; "$desk" key -k Return
+    local i n=0 a b; for i in $(seq -w "${FILM:-160}"); do a=$(cat "$run/locked"); "$desk" run grim -t ppm "$out/place-$i.ppm"; b=$(cat "$run/locked"); echo "${a:-open} ${b:-open}" >"$out/place-$i.txt"; [ -n "$b" ] || { [ $n != 0 ] || n=$(date +%s%3N); [ $(($(date +%s%3N) - n)) -lt $long ] || break; }; done
+    "$desk" run qs ipc -c island call island speed 6 >/dev/null; sleep 2.5; "$desk" run grim -t ppm "$out/place-end.ppm"; "$desk" run qs ipc -c island call island speed 1 >/dev/null
+    python3 "$here/w-lock-place.py" "$out" "$scale" || fail "scale $scale: the pictures do not match"
+    opens "in slow motion"
+  done
+  "$desk" run wlr-randr --output HEADLESS-1 --scale 1
+}
+
+# Waits until this wallpaper has arrived, as w-arrive does: it is the current one, only one is still in memory
+# (two while one replaces the other), it is fully open, and nothing moves.
+arrived() {
+  local n=0 now; for _ in $(seq 300); do
+    now=$("$desk" run sh -c 'qs ipc -c island call wallpaper state; qs ipc -c island call island moving' 2>/dev/null | python3 -c 'import json, sys; s = json.loads(sys.stdin.readline() or "{}"); print(s.get("current") == sys.argv[1] and s.get("kept") == 1 and s.get("opening") == 1 and not s.get("pouring") and sys.stdin.readline().strip() == "0")' "$1")
+    if [ "$now" = True ]; then ((++n < 3)) || return 0; else n=0; fi; sleep 0.1; done
+  fail "the wallpaper $1 does not arrive: $("$desk" run qs ipc -c island call wallpaper state)"
+}
+stands() { # waits for the same picture three times in a row, a second apart
+  local n=0 now was=; for _ in $(seq 40); do sleep 1; now=$("$desk" run grim -g "0,60 1000x600" -t ppm - | md5sum); if [ "$now" = "$was" ]; then ((++n < 2)) || return 0; else n=0; fi; was=$now; done
+  fail "it does not come to rest"
+}
+# The lock shows the desktop's own wallpaper, pixel for pixel: a living one, one with that switched off, and an
+# upright picture of your own. Compared is a part of the screen where the lock draws nothing over it.
+# WALLS="NAME,WxH+X+Y[,SCALE] ..." checks only those, each in that part.
+walls() {
+  local was; was=$(cat "$dir/home/.cache/wallpaper/current")
+  # Without the falling snow in front of it.
+  sed -i 's/\b73\b/0/g' "$state/weather.json"; again
+  # An empty workspace, where the wallpaper is sharp.
+  "$desk" key -M logo -k 5 -m logo; sleep 1
+  magick -size 1800x2600 -seed 3 plasma:orange-navy -attenuate 0.3 +noise Gaussian "$out/upright.jpg"
+  local one name free scale; for one in ${WALLS:-dark/nagisa,360x250+820+720 ukiyo/yoake,500x250+60+480 ukiyo-light/susuki,240x500+1340+480 dark/garyu,150x240+620+70 rose-pine-light/nagisa,360x250+820+720 gruvbox/yoake,500x250+60+480 own,300x200+1280+70 dark/nagisa,360x250+820+720,1.5 own,300x200+1280+70,1.5 still,500x250+60+480}; do
+    IFS=, read -r name free scale <<<"$one"; "$desk" run wlr-randr --output HEADLESS-1 --scale "${scale:-1}"
+    case $name in own) set -- "$out/upright.jpg" ;; still) set -- "$dir/home/wallpapers/ukiyo/yoake.png"; living false ;; *) set -- "$dir/home/wallpapers/$name.png" ;; esac
+    echo "$1" >"$dir/home/.cache/wallpaper/current"; arrived "$1"; stands
+    "$desk" run grim -t png -l 1 "$out/wall-${name//\//-}-desk.png"
+    # Until the bird has landed and the wallpaper is at rest again.
+    lock 3; stands; snap "wall-${name//\//-}-lock"; key "$word"; key -k Return; for _ in $(seq 60); do locked || break; sleep 0.05; done; sleep 2
+    local off; off=$(magick compare -metric AE -fuzz 2% \( "$out/wall-${name//\//-}-desk.png" -crop "$free" +repage \) \( "$out/wall-${name//\//-}-lock.png" -crop "$free" +repage \) null: 2>&1 | sed 's/[ (].*//' || true)
+    echo "$name${scale:+ at scale $scale}: $off pixels of ${free%%+*} differ"; [ "$off" = 0 ] || fail "$name: the lock does not show the desktop's wallpaper exactly"
+  done
+  "$desk" run wlr-randr --output HEADLESS-1 --scale 1; living true; echo "$was" >"$dir/home/.cache/wallpaper/current"; sleep 2; "$desk" key -M logo -k 1 -m logo; sleep 0.6; trouble "$run/lock.log"
+  echo "ok: the lock shows the desktop's own wallpaper, pixel for pixel, living or still"
+}
+# A picture so large that it takes long to load: the lock does not wait for it, no frame on the way
+# is black, and in the end the lock shows the same picture as the desktop.
+large() {
+  local was a b i n free=300x200+1280+70; was=$(cat "$dir/home/.cache/wallpaper/current")
+  sed -i 's/\b73\b/0/g' "$state/weather.json"; again; "$desk" key -M logo -k 5 -m logo; sleep 1
+  magick -size 1750x1150 -seed 4 plasma:teal-orange -attenuate 0.4 +noise Gaussian -resize 400% "$out/large.png"
+  echo "$out/large.png" >"$dir/home/.cache/wallpaper/current"; arrived "$out/large.png"; stands
+  "$desk" run grim -t png -l 1 "$out/large-desk.png"; rm -f "$run/lock-tries" "$out"/large-in-*
+  there "$out/home/scripts/lock.sh" & local asked=$!
+  for i in $(seq -w 50); do "$desk" run grim -t png -l 0 "$out/large-in-$i.png"; done; wait $asked || fail "lock.sh says it is not locked with a large picture"
+  # Once more, only to measure the time.
+  key "$word"; key -k Return; for _ in $(seq 80); do locked || break; sleep 0.05; done; sleep 3
+  rm -f "$run/lock-tries"; a=$(date +%s%3N); there "$out/home/scripts/lock.sh"; b=$(date +%s%3N)
+  echo "a large picture: loaded by the island in $(python3 -c 'import json, sys; print(round(next(iter(json.load(open(sys.argv[1]))["screens"].values()))["took"]))' "$run/wall.json") ms, locked $((b - a)) ms after it was asked for"
+  sleep 6; stands; snap large-lock; n=$(magick compare -metric AE -fuzz 2% \( "$out/large-desk.png" -crop $free +repage \) \( "$out/large-lock.png" -crop $free +repage \) null: 2>&1 | sed 's/[ (].*//' || true); [ "$n" = 0 ] || fail "with a large picture $n pixels of $free differ from the desktop"
+  for i in "$out"/large-in-*.png; do n=$(magick "$i" -alpha off -format '%[fx:maxima]' info:); awk -v n="$n" 'BEGIN { exit !(n > 0.02) }' || fail "the lock is black for a moment with a large picture: $i"; done
+  key "$word"; key -k Return; for _ in $(seq 80); do locked || break; sleep 0.05; done; ! locked || fail "a large picture: it did not open"; sleep 2
+  echo "$was" >"$dir/home/.cache/wallpaper/current"; "$desk" key -M logo -k 1 -m logo; trouble "$run/lock.log"
+  echo "ok: a large picture does not delay the lock, and no frame is black"
+}
+# Turns the living wallpapers on or off.
+living() { python3 - "$state/island.json" "$1" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1])); d["living"] = sys.argv[2] == "true"; json.dump(d, open(sys.argv[1], "w"))
+PY
+  again
+}
+
+# Pictures of the whole way in and out, to look at, in slow motion. SPEED=0.1 is a tenth of the speed.
+look() {
+  local v=${SPEED:-0.1} i a; "$desk" run wlr-randr --output HEADLESS-1 --scale "${SCALES:-1}"; sleep 1; pkill -f "$out/behind" || true; sleep 0.5
+  # Two plain windows, to see them leave and come back.
+  mkdir -p "$out/calm"; cat >"$out/calm/shell.qml" <<'QML'
+import Quickshell
+import QtQuick
+ShellRoot {
+	component Page: FloatingWindow { id: page; property color ink: "#cdd6f4"; color: "#1e1e2e"; implicitWidth: 500; implicitHeight: 400
+		Column { x: 36; y: 36; spacing: 14; Repeater { model: 13; Rectangle { required property int index; width: 120 + (index * 97) % 300; height: 9; radius: 4; color: page.ink; opacity: index % 4 ? 0.35 : 0.8 } } } }
+	Page { title: "one" }
+	Page { title: "two"; color: "#313244"; ink: "#fab387" }
+}
+QML
+  QT_QUICK_BACKEND=software "$desk" run setsid qs -p "$out/calm/shell.qml" >"$out/calm.log" 2>&1 & pids+=($!); sleep 2.5
+  "$desk" run qs ipc -c island call island speed "$v" >/dev/null
+  # The lock starts later, when the windows have faded out in slow motion.
+  mkdir -p "$out/late"; printf '#!/bin/sh\nsleep %s\nexec %s "$@"\n' "${LATE:-2.4}" "$(command -v qs)" >"$out/late/qs"; chmod +x "$out/late/qs"
+  rm -f "$run/lock-tries"; WITH="ISLAND_MOTION_SPEED=$v PATH=$out/late:$PATH" there "$out/home/scripts/lock.sh" &
+  local n=0; rm -f "$out"/in-*.ppm "$out"/out-*.ppm
+  for i in $(seq -w 400); do "$desk" run grim -t ppm "$out/in-$i.ppm"; ! locked || n=$((n + 1)); [ $n -lt "${INTO:-${AFTER:-90}}" ] || break; done; wait $! || true
+  [ -z "${IN:-}" ] || return 0
+  key "$word"; sleep 6; "$desk" key -k Return
+  n=0; for i in $(seq -w 260); do a=$(cat "$run/locked"); "$desk" run grim -t ppm "$out/out-$i.ppm"; echo "${a:-open}" >"$out/out-$i.txt"; [ -n "$a" ] || n=$((n + 1)); [ $n -lt ${AFTER:-90} ] || break; done
+}
+
+if [ -n "${PICTURES:-}" ]; then
+  "$desk" run wlr-randr --output HEADLESS-1 --scale "${SCALE:-1}"; sleep 1
+  for one in ${PICTURES//,/ }; do
+    theme=${one%/*}; mkdir -p "$state/xw"; echo "$theme" >"$state/xw/theme"; "$desk" say theme "$theme"; sleep 1
+    # Two themes can share a folder of wallpapers.
+    read -r folder own <<<"$(python3 -c 'import json, sys; t = next(t for t in json.load(open(sys.argv[1]))["themes"] if t["name"] == sys.argv[2]); print(t["walls"], t["wallpaper"][:-4])' "$repo/quickshell/.config/quickshell/island/themes/index.json" "$theme")"
+    [ "$one" = "$theme" ] || own=${one#*/}
+    echo "$dir/home/wallpapers/$folder/$own.png" >"$dir/home/.cache/wallpaper/current"; sleep 2; theme=${one//\//-}
+    echo plain >"$out/mode"
+    "$desk" run busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify susssasa{sv}i Signal 0 "" "Ana" "Dinner?" 0 0 100 >/dev/null || true
+    lock 6; snap "$theme-asleep"; key a; sleep 1.4; key bcde; sleep 1; snap "$theme-typing"; key -k Return; sleep 0.5; snap "$theme-shaking"; sleep 1.3; snap "$theme-wrong"
+    key ABCD; sleep 1; snap "$theme-capitals"; key -k Escape; sleep 1; snap "$theme-awake"
+    echo wait >"$out/mode"; key nope; key -k Return; sleep 1.6; snap "$theme-waiting"; echo slow >"$out/mode"; key "$word"; key -k Return; sleep 1; snap "$theme-checking"
+    for i in 1 2 3 4 5 6 7 8 9; do sleep 0.12; "$desk" run grim -t png -l 0 "$out/$theme-open-$i.png"; done; opens "pictures"; echo plain >"$out/mode"
+    trouble "$run/lock.log"
+    [ "$one" = "$theme" ] || continue
+    login; for f in login login-other login-who login-name login-word; do mv "$out/$f.png" "$out/$theme-$f.png"; done
+  done
+  end=1; exit 0
+fi
+if [ -n "${THEME:-}" ]; then mkdir -p "$state/xw"; echo "$THEME" >"$state/xw/theme"; "$desk" say theme "$THEME"; sleep 2; fi
+for p in glance queue song login hard states finger robust rough out calm place nap screens walls large wrong look; do
+  wanted $p || continue
+  s=$SECONDS; case $p in out) out_ ;; *) $p ;; esac; echo "$p took $((SECONDS - s)) s"
+done
+trouble "$dir/island.log"
+end=1

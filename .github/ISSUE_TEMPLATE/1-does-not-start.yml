@@ -1,0 +1,45 @@
+name: It does not start
+description: The setup stops, the screen stays black, or you land back at the login.
+title: "Does not start: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If the screen is black: **Ctrl+Alt+F3** opens a text console, where you can log in and run the commands below. Ctrl+Alt+F1 or F2 goes back.
+
+        **Everybody can read what you write here.** Read each text before you paste it, and take out any names, places, networks and files you want to keep private.
+  - type: textarea
+    id: happens
+    attributes:
+      label: What did you do, and what happened?
+      placeholder: I ran ./setup.sh, it was at the step "minato", and then…
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What does "watari doctor" say?
+      description: It says what is missing and changes nothing. It shortens your home folder to ~, but can name your own files, widgets and themes. If watari is not installed yet, paste the last thirty lines of the setup.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: machine
+    attributes:
+      label: Which computer, and which graphics card?
+      description: "The lines of: uname -mr; lspci | grep -iE 'vga|3d|display'. Say so if it is a virtual machine."
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: A report on the graphics card, if you have the time
+      description: Only for xmonad with a black or broken screen. Run minato/hardware/report from a text console; it takes about two minutes, and its first lines say what it needs. It removes your name and the computer's name and sends nothing. It does contain the card, its driver, and the maker and size of your screens.
+      render: text
+  - type: input
+    id: commit
+    attributes:
+      label: Which version of the repo?
+      description: "In its folder: git log -1 --format='%h %cs'"

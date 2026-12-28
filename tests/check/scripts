@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# The scripts in scripts/scripts, with stand-ins for every program they call, so no desktop is needed:
+# names with spaces, quotes and dashes, two runs at once, and missing programs.
+#
+#   tests/check/scripts [FOLDER]     the scripts of that folder instead
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+scripts=$(cd "${1:-$here/../../scripts/scripts}" && pwd)
+t=$(mktemp -d)
+trap 'kill $(jobs -p) 2>/dev/null; wait 2>/dev/null; rm -rf "$t"' EXIT
+bad=0; ok() { echo "ok: $1"; }; no() { echo "FAILED: $1"; bad=1; }
+is() { if [ "$2" = "$3" ]; then ok "$1"; else no "$1: \"$2\", not \"$3\""; fi; }
+
+# A home with a space, a quote and a dollar in its name.
+export HOME="$t/a home's \$one" XDG_RUNTIME_DIR="$t/run" STUB="$t" PATH="$t/bin:$PATH"
+unset XDG_STATE_HOME XDG_CONFIG_HOME WATARI_LIVE
+mkdir -p "$HOME/scripts" "$t/bin" "$t/run/island"; chmod 700 "$t/run"
+stub() { { echo '#!/usr/bin/env bash'; cat; } >"$t/bin/$1"; chmod +x "$t/bin/$1"; }
+stub notify-send <<<'printf "%s|" "$@" >>"$STUB/told"; echo >>"$STUB/told"'
+
+# --- idle.sh: swayidle passes its commands to a shell.
+stub swayidle <<<'while [ $# -gt 0 ]; do case $1 in before-sleep | lock) sh -c "$2"; shift ;; esac; shift; done'
+printf '#!/bin/sh\necho x >>"$STUB/locks"\n' >"$HOME/scripts/lock.sh"; chmod +x "$HOME/scripts/lock.sh"
+"$scripts/idle.sh" 2>/dev/null
+is "it locks before sleep, and when asked, also from a home with a space in its name" "$(wc -l 2>/dev/null <"$t/locks" | tr -d ' ')" 2
+
+# --- menu.sh: the stand-in for the island picks the second line.
+stub qs <<'S'
+while [ $# -gt 0 ]; do [ "$1" = dmenu ] && break; shift; done
+case $3 in -*) exit 109 ;; esac # an option it does not know
+printf '%s\n' "$3" >"$STUB/prompt"
+[ -e "$STUB/silent" ] && exit
+line=$(sed -n 2p "$2"); (printf '%s\n' "$line" | timeout 5 tee "$4" >/dev/null) &
+S
+echo 1 >"$t/run/island/pid"
+is "a line comes back as it was, with its spaces, quotes and backslashes" "$(printf '%s\n' one "  \\two  'three'\" \$x " | "$scripts/menu.sh" "Pick")|" "  \\two  'three'\" \$x |"
+is "a question may begin with a dash" "$(printf '%s\n' one two | timeout 5 "$scripts/menu.sh" "-5 or 5?")" two
+printf '%s\n' one "" | "$scripts/menu.sh" Pick >/dev/null; is "nothing chosen is exit 1" $? 1
+touch "$t/silent"; (sleep 0.5; echo 2 >"$t/run/island/pid") &
+echo one | timeout 6 "$scripts/menu.sh" Pick >/dev/null 2>&1; is "if the island ends meanwhile, menu.sh exits with 2 instead of waiting for ever" $? 2
+is "menu.sh leaves no file behind" "$(ls "$t/run/island" | grep -c menu)" 0
+
+# --- screenshot.sh
+export PICS="$t/My pictures"; mkdir -p "$PICS"
+stub xdg-user-dir <<<'echo "$PICS"'
+stub date <<<'case $1 in +%Y*) echo 2026-01-02-03:04:05 ;; *) exec /usr/bin/env -i /bin/date "$@" ;; esac'
+stub grim <<<'[ -e "$STUB/dark" ] && exit 1; sleep 0.2; echo "$$" >"$1"'
+stub wl-copy <<<'cat >"$STUB/copied"; [ ! -e "$STUB/nocopy" ]'
+stub watari <<<'case $1 in ui) echo "$5" >>"$STUB/kept" ;; shot) [ ! -e "$STUB/full" ] && cat "$3" >"$6" ;; esac'
+for _ in 1 2 3 4 5; do "$scripts/screenshot.sh" full & all+=($!); done; wait "${all[@]}"
+is "five at once are five pictures" "$(cat "$PICS"/*.png | sort -u | wc -l | tr -d ' ')" 5
+ls "$PICS" | grep -vqE '^2026-01-02-03:04:05( [2-5])?[.]png$' && no "their names: $(ls "$PICS")" || ok "each is named after its second, with a number from the second picture on"
+rm -f "${PICS:?}"/*; : >"$t/told"; touch "$t/dark"; "$scripts/screenshot.sh" full; rm "$t/dark"
+is "where the screens cannot be read, no empty picture stays" "$(ls "$PICS" | wc -l | tr -d ' ')$(grep -c 'No screenshot' "$t/told")" 01
+touch "$t/nocopy"; "$scripts/screenshot.sh" full; rm "$t/nocopy"
+is "a picture that was saved but not copied is reported as saved" "$(ls "$PICS" | wc -l | tr -d ' ')$(grep -c 'Saved, but not copied' "$t/told")" 11
+rm -f "${PICS:?}"/*; echo new >"$t/run/-a shot.ppm"
+is "save prints where the picture is" "$(cd "$t/run" && "$scripts/screenshot.sh" save "$t/run/-a shot.ppm" 1 1)" "$PICS/2026-01-02-03:04:05.png"
+rm -f "${PICS:?}"/*; echo new >"$t/run/b.ppm"; touch "$t/full"; "$scripts/screenshot.sh" save "$t/run/b.ppm" 1 1 2>/dev/null; is "save exits with 1 where the picture cannot be written" $? 1; rm "$t/full"
+is "and leaves no broken file" "$(ls "$PICS" | wc -l | tr -d ' ')" 0
+PICS=/proc/nowhere timeout 5 "$scripts/screenshot.sh" keep "$t/told" 2>/dev/null; is "a folder it may not write to does not make it hang" $? 1
+
+# --- terminal.sh
+stub busctl <<<'exit 0'
+stub ghostty <<<'printf "%s|" "$@" >"$STUB/term"'
+timeout 5 "$scripts/terminal.sh" --class=desk.sums -e prog --class=other "a b"
+is "what comes after -e is the program's" "$(ls "$t/run" | grep terminal-)$(cat "$t/term")" "terminal-desk.sums.lock+new-window|--class=desk.sums|-e|$(readlink -f "$scripts")/keep.sh|prog|--class=other|a b|"
+timeout 5 "$scripts/terminal.sh" --gtk-single-instance=false --class=desk.sums -e prog
+is "with --gtk-single-instance=false a new Ghostty starts, and no running one is asked" "$(cat "$t/term")" "--gtk-single-instance=false|--class=desk.sums|-e|$(readlink -f "$scripts")/keep.sh|prog|"
+grep -q '[^#]*/tmp' <(grep -v '^ *#' "$scripts/terminal.sh") && no "terminal.sh uses /tmp, where anybody can write" || ok "terminal.sh does not use /tmp"
+rm "$t/bin/ghostty"; : >"$t/told"
+if ! command -v ghostty >/dev/null; then
+  timeout 5 "$scripts/terminal.sh"; is "without Ghostty it says so" "$?$(grep -c 'No terminal' "$t/told")" 1271
+fi 2>/dev/null
+
+# --- shell.sh: leftovers of an earlier shell.sh that was killed.
+stub qs <<<'printf "%s" "$ISLAND_OWN" >"$STUB/own"; exec sleep 60'
+stub wlr-randr <<<'exit 0'
+mkdir -p "$HOME/.config/island/own/my tides" "$HOME/.config/island/own/two"$'\n'"names"
+sleep 60 & other=$!; echo $other >"$t/run/island/pid"
+"$scripts/shell.sh" & keeper=$!
+for _ in $(seq 50); do [ -s "$t/own" ] && break; sleep 0.1; done
+kill -0 $other 2>/dev/null && ok "a program that now has the process id of the last island is left alone" || no "it ended a program that is not the island"
+is "the island gets the names of your own folders, without one that holds a line break" "$(cat "$t/own")" "my tides"
+kill $keeper; wait $keeper 2>/dev/null
+rm "$t/own"; XDG_STATE_HOME=/proc/nowhere "$scripts/shell.sh" 2>/dev/null & keeper=$!
+for _ in $(seq 50); do [ -s "$t/own" ] && break; sleep 0.1; done
+[ -s "$t/own" ] && ok "where no log can be written, as on a full disk, the island still starts" || no "without a log the island does not start"
+kill $keeper; wait $keeper 2>/dev/null
+exit $bad

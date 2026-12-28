@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# Launcher, clipboard, emoji and files: the first view, sums and units, the kinds of copied text, and previews of files.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+unset XDG_CACHE_HOME
+rm -rf "${CHECK_OUT:=$(mktemp -d)}/w-tools.json"; export CHECK_OUT
+# The kinds of copied text, tested without a desktop.
+node --input-type=module - "$repo/quickshell/.config/quickshell/island/picker/kinds.mjs" <<'JS' || { echo "FAILED: picker/kinds.mjs"; exit 1; }
+import assert from "node:assert/strict";
+const K = await import(process.argv[2]);
+const kinds = {
+	colour: ["#e6736b", "#fff", "rgb(137, 180, 250)", "hsl(217 92% 76%)", "rgba(1, 2, 3, .5)"],
+	link: ["https://example.org/a#b", "www.example.org"],
+	files: ["file:///tmp/a%20b.png file:///tmp/c.csv", "/tmp/a folder/c.md"],
+	code: ["const tide = await fetch(\"/x\");", "fn main() {", "def f(x):", "SELECT * FROM t", "{\"a\": 1}", "git push origin", "<b>hi</b>", "x = 5;"],
+	text: ["Dear Ana, thank you for the photographs; the one (with the crane) is mine", "let me know (soon); thanks", "use the door; it is open", "12/24/2026", "from here to there", "class of 2026: hello", "and/or", "#hello", "rgb(300, 0, 0)", ""]
+};
+for (const [kind, all] of Object.entries(kinds)) for (const t of all) assert.equal(K.clip(t).kind, kind, t);
+assert.equal(K.clip("file:///tmp/a%20b.png file:///tmp/c.csv").title, "a b.png");
+assert.deepEqual(K.written(K.colour("#89b4fa")).map(w => w[1]), ["#89b4fa", "rgb(137, 180, 250)", "hsl(217 92% 76%)"]);
+assert.equal(K.answer("firefox 5", false, {}), null);
+assert.equal(K.copied(K.answer("5 km in miles", false, {})), "3.1069 miles");
+const s = K.sheet([{ name: "A", list: [..."abcdefghijkl"] }, { name: "none", list: [] }, { name: "B", list: [..."xyz"] }], 5, 40);
+assert.equal(s.flat.length, 15);
+assert.deepEqual([K.across(s.rows, 1, 1), K.across(s.rows, 9, 1), K.across(s.rows, 11, 1), K.across(s.rows, 0, -1), K.group(s.rows, 3, 1), K.group(s.rows, 13, -1)], [6, 11, 13, 0, 12, 12]);
+JS
+echo "ok: colours, links, code, files and plain text are told apart, and the arrows move correctly in the grid of emoji"
+
+python3 -c 'import json, time; t = time.time() * 1000; print(json.dumps({"used": {"com.mitchellh.ghostty": {"n": 3, "at": t}, "btop": {"n": 9, "at": t}}}))' >"$CHECK_OUT/w-tools.json"
+# A program that writes down where and with what it was started.
+apps=$CHECK_OUT/programs; rm -f "$apps/told"; mkdir -p "$apps/applications" "$apps/its folder"
+printf '#!/bin/sh\n{ pwd; env; } >"%s/new"; mv "%s/new" "%s/told"\n' "$apps" "$apps" "$apps" >"$apps/tell"; chmod +x "$apps/tell"
+printf '[Desktop Entry]\nType=Application\nName=Tell-tale\nExec=%s/tell\nPath=%s/its folder\n' "$apps" "$apps" >"$apps/applications/telltale.desktop"
+export DESK_STATE=$CHECK_OUT/w-tools.json DESK_ENV="XDG_DATA_DIRS=$apps:$(readlink -f "$here/.tools")/share"
+begin 1600x1000
+rm -f "$CHECK_OUT/w-tools.json"
+home=$dir/home
+run() { "$desk" run "$@"; }
+pasted() { run timeout 2 wl-paste --no-newline 2>/dev/null; }
+is_pasted() { [ "$(pasted)" = "$1" ]; }
+# The title of the focused window.
+front() { python3 -c 'import json, sys; print(next((w["title"] for s in json.load(open(sys.argv[1]))["ws"] for w in s["wins"] if w.get("focus")), ""))' "$dir/run/xmonad/_DESK"; }
+is_front() { [ "$(front)" = "$1" ]; }
+used() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["used"].get(sys.argv[2], {}).get("n", 0) >= float(sys.argv[3]))' "$home/.local/state/island.json" "$1" "$2" | grep -q True; }
+# Opens a panel, and waits until it has its data and is at rest.
+opens() { "$desk" say "$1"; opened "$1"; sleep 0.5; rest; }
+
+run cliphist wipe 2>/dev/null || true
+opens launcher; shot first-empty; key -k Escape; opened ""
+opens clipboard; shot clipboard-empty; key -k Escape; opened ""
+
+for t in "Travel plans" "Studio notes" "Research"; do
+  QT_QUICK_BACKEND=software WINDOW_TITLE="$t" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+  wait_ is_front "$t" || sleep 1
+done
+wait_ is_front Research || fail "the windows did not open: '$(front)' is in front"
+
+# The windows are below the programs, the previous one first.
+opens launcher; key -k Down; shot first; key -k Return; opened ""
+wait_ is_front "Studio notes" || fail "Down and Enter did not go to the previous window: '$(front)'"
+ok "one key down from the programs is the previous window"
+
+copy() { printf %s "$1" | run cliphist store; }
+copy "The very first line"; copy "https://example.org/tides?day=1"; copy "#e6736b"
+opens launcher; key -k Down -k Right -k Return; opened ""
+wait_ is_pasted "#e6736b" || fail "the last copied text was not copied again: '$(pasted)'"
+ok "beside the windows is the last copied text"
+
+opens launcher; key -k Down -k Down -k Down; key -k Return
+sleep 0.4; now=$(ask panel)
+[ "$now" != launcher ] && python3 "$here/contracts" --names widgets | grep -qx "$now" || fail "the bottom row did not open a widget: '$now'"
+key -k Escape; opened ""
+ok "the bottom row is the widgets, and Enter goes to one ($now)"
+
+opens launcher; key "Tell-tale"; sleep 0.6; key -k Return; opened ""
+wait_ test -s "$apps/told" || fail "the program was not started from the launcher"
+[ "$(head -1 "$apps/told")" = "$apps/its folder" ] || fail "it was started in the wrong folder: $(head -1 "$apps/told")"
+grep -q "^WAYLAND_DISPLAY=." "$apps/told" && ! grep "^MALLOC_CONF" "$apps/told" || fail "it lacks its display, or it inherited how the island gives its memory back"
+tr '\0' '\n' <"/proc/$(cat "$dir/run/island/pid")/environ" | grep -q "^MALLOC_CONF=background_thread:true" || fail "the island itself was started without it"
+ok "a program from the launcher starts in its own folder, and without the island's setting for memory"
+
+opens launcher; key -k Next; sleep 0.3; shot every; key -k Escape; sleep 0.2; is_open launcher || fail "Escape from all programs closed the launcher"
+key -k Escape; opened ""
+ok "Page Down shows all programs, Escape goes back"
+
+opens launcher; key "18% of 50"; sleep 0.6; shot sum; key -k Return; opened ""
+wait_ is_pasted 9 || fail "the sum is '$(pasted)', not 9"
+opens launcher; key "5 km in miles"; sleep 0.6; key -k Return; opened ""
+wait_ is_pasted "3.1069 miles" || fail "the units are '$(pasted)'"
+ok "sums and units are answered without a prefix, and Enter copies the answer"
+opens launcher; key ">zzqq"; sleep 0.4; shot no-command; key -k Return; sleep 0.3; is_open launcher || fail "Enter without a match closed the launcher"
+key -k Escape; opened ""
+
+# Emoji: down keeps the column, Page Down goes to the next group.
+opens emoji; key -k Right -k Right -k Return; opened ""
+wait_ is_pasted "😄" || fail "two to the right is '$(pasted)'"
+opens emoji; sleep 0.2; shot emoji; key -k Next; sleep 0.2; key -k Next; rest; shot emoji-group; key -k Return; opened ""
+got=$(pasted); case $got in 👋*|🐵*|🍇*) ;; *) fail "Page Down did not go to the start of a group: '$got'" ;; esac
+wait_ used "e-😄" 1 || fail "an emoji that was used is not remembered"
+opens emoji; key "octopus"; sleep 0.4; shot emoji-typed; key -k Return; opened ""
+wait_ is_pasted "🐙" || fail "octopus is '$(pasted)'"
+opens emoji; key "zzqq"; sleep 0.4; shot emoji-none; key -k Escape; opened ""
+ok "emoji by the arrows, by the group and by name"
+
+# The clipboard: the whole text beside the list, and Enter right after opening.
+long=$(python3 -c 'print("\n".join(f"line {i} of a long letter about the harbour" for i in range(1, 80)))')
+copy "$long"
+opens clipboard; shot clipboard; key -M shift -k Down -m shift; rest; shot clipboard-below
+magick compare -metric AE "$out/clipboard-dark.png" "$out/clipboard-below-dark.png" null: 2>"$out/moved" || true
+[ "$(cut -d' ' -f1 "$out/moved" | cut -d. -f1)" != 0 ] || fail "Shift Down does not scroll the text"
+key -k Return; opened ""
+wait_ is_pasted "$long" || fail "the long text was not copied whole"
+"$desk" say clipboard; opened clipboard; key -k Return; opened ""
+wait_ is_pasted "$long" || fail "Enter at once copied '$(pasted | head -c 60)'"
+opens clipboard; key "example"; sleep 0.4; shot clipboard-link; key -k Return; opened ""
+wait_ is_pasted "https://example.org/tides?day=1" || fail "the link is '$(pasted)'"
+opens clipboard; key "zzqq"; sleep 0.4; shot clipboard-none; key -k Escape; opened ""
+ok "the clipboard shows the whole text and scrolls it, and Enter works at once"
+
+# Files: a preview beside the list.
+mkdir -p "$home/Projects/Harbour"
+printf 'The crane by the water\nneeds paint\n' >"$home/Projects/Harbour/Harbour plans.md"
+magick -size 600x400 xc:'#00ff80' "$home/Projects/Green.png"
+ffmpeg -v error -f lavfi -i color=c=0x10f030:size=640x360:rate=10 -t 0.5 "$home/Projects/Voyage.mp4" </dev/null
+opens files; key "green"; sleep 0.7; key -M ctrl -k space -m ctrl; sleep 0.6; shot look-picture
+share=$(magick "$out/look-picture-dark.png" -fx '(r<0.1&&g>0.9)?1:0' -format '%[fx:mean]' info:)
+awk -v s="$share" 'BEGIN {exit !(s > 0.01)}' || fail "there is no preview of the picture beside the list ($share)"
+key -k Escape; sleep 0.3; is_open files || fail "Escape closed the files, not only the preview"
+key -M ctrl -k a -m ctrl; key "voyage"; sleep 0.7; key -M ctrl -k space -m ctrl; sleep 1.2; shot look-film
+share=$(magick "$out/look-film-dark.png" -fx '(r<0.15&&g>0.85&&b<0.35)?1:0' -format '%[fx:mean]' info:)
+awk -v s="$share" 'BEGIN {exit !(s > 0.01)}' || fail "there is no preview of the film beside the list ($share)"
+key -k Escape; sleep 0.3
+key -M ctrl -k a -m ctrl; key "hbp"; sleep 0.6; key -M ctrl -k space -m ctrl; sleep 0.5; shot look-text; key -k Escape; key -k Escape; opened ""
+opens files; key "zzqq"; sleep 0.6; shot files-none; key -k Escape; opened ""
+ok "a preview opens beside the list, and Escape closes that first"
+
+for t in light ukiyo ukiyo-light rose-pine rose-pine-light gruvbox gruvbox-light; do
+  theme $t
+  opens launcher; shot first; key "re"; sleep 0.6; shot typed; key -k Escape; opened ""
+  opens clipboard; shot clipboard; key -k Escape; opened ""
+done
+[ "$(ask moving)" = 0 ] || rest
+clean
+ok "it opens by night and by day without an error, and nothing moves at rest"

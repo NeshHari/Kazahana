@@ -1,0 +1,72 @@
+# Builds utakata from the repository this file lies in: makepkg -si, in this folder.
+pkgname=utakata-scratchpad
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="A scratchpad for Wayland: plain Markdown notes, sums with units and money, always one key away"
+arch=(x86_64 aarch64)
+# Names as SPDX has them. The first is this repository's own. The rest are those of others whose work is built in, and
+# ../../minato/pkg/notices stops the build when one is missing.
+license=(
+	'GPL-3.0-or-later'
+	'MIT' 'Apache-2.0' 'Zlib' 'Unicode-3.0' 'HPND-sell-variant'
+)
+depends=(glibc gcc-libs hicolor-icon-theme wayland libxkbcommon fontconfig wl-clipboard libnotify xdg-utils)
+makedepends=(jq rust pkgconf wayland-protocols)
+optdepends=(
+	'tesseract-data-eng: the words in a picture'
+	'slurp: select a part of the screen to read'
+	'grim: take a picture of that part'
+	'libpipewire: the bell of a timer'
+	'inter-font: the font for text'
+	'ttf-jetbrains-mono: the font for code'
+)
+options=(!lto !debug)
+source=()
+
+# for those who have Rust from rustup
+export RUSTUP_TOOLCHAIN=stable
+
+# Panic messages name source files: make their paths start at this folder, not in the home of whoever built it.
+_paths() {
+	local flags
+	read -ra flags <<<"${RUSTFLAGS:-}"
+	flags+=("--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo" "--remap-path-prefix=$(realpath ..)=." "--remap-path-prefix=$(realpath ../../suikin)=suikin")
+	CARGO_ENCODED_RUSTFLAGS=$(IFS=$'\x1f'; echo "${flags[*]}")
+	export CARGO_ENCODED_RUSTFLAGS CARGO_TARGET_DIR="$srcdir/target"
+	# ../minato/pkg/notices reads the symbol names to see what is built in. makepkg strips them afterwards.
+	export CARGO_PROFILE_RELEASE_STRIP=none
+}
+prepare() {
+	cd "$startdir/.."
+	cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+build() {
+	cd "$startdir/.."
+	_paths
+	cargo build --frozen --release -p utakata
+	../minato/pkg/notices "$srcdir/target/release/utakata" "${license[@]:1}" >"$srcdir/NOTICES.txt"
+}
+check() {
+	cd "$startdir/.."
+	_paths
+	cargo test --frozen --release -p utakata
+}
+package() {
+	cd "$startdir/.."
+	local utakata="$srcdir/target/release/utakata"
+	install -Dm755 "$utakata" "$pkgdir/usr/bin/utakata"
+	install -Dm644 pkg/utakata.desktop "$pkgdir/usr/share/applications/utakata.desktop"
+	install -Dm644 pkg/utakata.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/utakata.svg"
+	"$utakata" finish fish | install -Dm644 /dev/stdin "$pkgdir/usr/share/fish/vendor_completions.d/utakata.fish"
+	"$utakata" finish bash | install -Dm644 /dev/stdin "$pkgdir/usr/share/bash-completion/completions/utakata"
+	"$utakata" finish zsh | install -Dm644 /dev/stdin "$pkgdir/usr/share/zsh/site-functions/_utakata"
+	# What others wrote. NOTICES.txt has all that is in the program.
+	local to="$pkgdir/usr/share/licenses/$pkgname" of
+	install -Dm644 "$srcdir/NOTICES.txt" ../THIRD-PARTY.md -t "$to"
+	of=$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html
+	[[ ! -e $of ]] || install -Dm644 "$of" "$to/rust.html"
+	# this repository's own
+	install -Dm644 ../LICENSE -t "$to"
+	install -Dm644 README.md "$pkgdir/usr/share/doc/utakata/README.md"
+	install -Dm644 docs/*.md -t "$pkgdir/usr/share/doc/utakata"
+}

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The lock killed at every stage, and with broken files: it never opens by itself, and the password always opens it.
+ONLY=robust exec "$(dirname "$0")/w-lock"

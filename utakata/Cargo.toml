@@ -1,0 +1,34 @@
+# Utakata, a scratchpad for the desktop, in five crates that can be built, tested and
+# changed one by one. docs/built.md says how.
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+
+[workspace.dependencies]
+utakata-keep = { path = "crates/keep" }
+utakata-think = { path = "crates/think" }
+utakata-ink = { path = "crates/ink" }
+utakata-face = { path = "crates/face" }
+
+# What clippy says about taste is left to us. cmp_owned is wrong with serde_json: a number is not equal to its text.
+[workspace.lints.clippy]
+chunks_exact_to_as_chunks = "allow"
+cmp_owned = "allow"
+missing_transmute_annotations = "allow"
+new_ret_no_self = "allow"
+precedence = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+unit_arg = "allow"
+unnecessary_operation = "allow"
+wrong_self_convention = "allow"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

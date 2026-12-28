@@ -1,0 +1,39 @@
+# Touchpad gestures other than Minato's own swipes: which program gets them. The fingers are made up by orders.
+. "$MINATO_HERE/checks/common"; . "$MINATO_HERE/heard"
+HEARS='swipe|pinch|rest|error|Traceback'
+"$try" start 1600x1000
+tell left '#89b4fa' gestures; until_ windows 1; tell right '#a6e3a1' gestures; until_ windows 2; sleep 1
+o pointer 400 500; o pointer 402 500
+over() { grep -l 'pointer enters' "$TRY_DIR/left.log" "$TRY_DIR/right.log"; }
+# the last one entered: the pointer only passed over the one before it
+until_ over; sleep 0.5; a=left b=right; [ "$(grep pointer "$TRY_DIR/left.log" | tail -1 | cut -d' ' -f2)" = enters ] || a=right b=left
+
+o pinch down 2; o pinch 1.5 10; o pinch 2 -4; o pinch up
+hears "a pinch goes to the window under the pointer" $a "pinch begins 2;pinch 0 0 1.5 10;pinch 0 0 2.0 -4;pinch ends well;"
+o rest down 2; o rest up; hears "so do fingers that rest" $a "rest begins 2;rest ends well;"
+o swipe down 4; o swipe 0 -30; o swipe 5 -30; o swipe up
+hears "and four fingers, up and down too" $a "swipe begins 4;swipe 0 -30;swipe 5 -30;swipe ends well;"
+o swipe down; o swipe 5 1; hears "three fingers: nobody knows yet where they go" $a ""
+o swipe 20 1; o swipe 9 0; o swipe up
+hears "sideways they are the window's, with all they did" $a "swipe begins 3;swipe 25 2;swipe 9 0;swipe ends well;"
+o swipe down; o swipe 0 -20; o swipe 0 -20; o swipe 60 0; o swipe 0 40; o swipe up; sleep 0.6
+hears "up and down they are Minato's, whatever follows" $a ""
+
+# A gesture ends on the surface where it began.
+forget $b; o pinch down 2; o pinch 1.5 0; o pointer 1200 500; o pinch 1.75 0; o pinch up
+hears "the pointer is taken away in the middle: it is told that it ended" $a "pinch begins 2;pinch 0 0 1.5 0;pinch ends cancelled;"
+hears "and the other hears nothing of the rest" $b ""
+
+cat >"$TRY_DIR/lock.qml" <<'Q'
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+ShellRoot { WlSessionLock { locked: true; WlSessionLockSurface { color: "#cba6f7" } } }
+Q
+o pinch down 2; o pinch 1.25 0
+"$try" run qs -p "$TRY_DIR/lock.qml" >"$TRY_DIR/lock.log" 2>&1 &
+until_ grep -q '^minato: locked' "$TRY_DIR/minato.log"
+hears "a lock ends it" $b "pinch begins 2;pinch 0 0 1.25 0;pinch ends cancelled;"
+o pinch 1.5 0; o pinch up; o swipe down; o swipe 30 0; o swipe up; o swipe down 4; o swipe 9 9; o swipe up; o rest down 3; o rest up; o pinch down 2; o pinch 3 3; o pinch up
+hears "and nothing gets through it" $a ""; hears "nor to the other" $b ""
+clean

@@ -1,0 +1,48 @@
+title: Licences
+group: Further in
+order: 430
+says: GPL for the code, CC BY-SA for the images. The name, logo and mascot are reserved.
+find: license licence gpl bsd cc by-sa mit copyright font ofl trademark logo brand
+---
+Copyright (C) 2026 NeshHari, except for third-party work. This page is a summary; the licence texts are what counts.
+
+## Overview
+
+| What | Licence |
+| --- | --- |
+| **Original code:** Minato, Watari, Utakata, Suikin, Seseragi, the island, scripts, configs, themes and docs | GPL-3.0-or-later |
+| **Minato's own protocol,** `minato/protocols/minato-looks-v1.xml` | MIT |
+| **`patches/` and `xmonad/`,** which derive from xmonad | BSD-3-Clause |
+| **Rendered images:** static wallpapers, banners, screenshots | CC BY-SA 4.0 |
+| **The name Kazahana, the logo and Enaga** as the mascot | not covered by any of these |
+| **Third-party work** | see `THIRD-PARTY.md` |
+
+*Note: the living wallpapers and the bird on the lock screen are shaders, i.e., code, so they are under the GPL.*
+
+## This Site
+
+The generator and scripts are under the GPL and include the desktop's own shaders and motion presets. The source is in the folder `site` of the repository.
+
+## Name, Logo and Mascot
+
+**Allowed without asking:** using and modifying Kazahana, showing it in screenshots, articles, videos and reviews (paid ones included) with credit and a link, and stating truthfully that something is based on it.
+
+**Please do not** distribute a modified version under the name Kazahana, use the logo or the bird to represent something else, or suggest that the project endorses something it does not.
+
+This does not restrict the GPL. You may use and modify the code that draws the bird, but not use the bird as your brand.
+
+## Fonts
+
+This site serves subsets of the original fonts, under the SIL Open Font License. Their copyright notices:
+
+::fonts
+
+The licence text is the same for all of them:
+
+::licence site/assets/fonts/nunito-OFL.txt
+
+## Hash without Sine
+
+Some shaders on this site include a few lines by Dave Hoskins:
+
+::mit

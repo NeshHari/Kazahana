@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# The wallpaper bubbles are drawn in advance on niri and Hyprland too, in a window that closes once that is done.
+#
+#   tests/check/w-ready                     on niri
+#   CROSSING=guest tests/check/w-ready      on Hyprland, in a virtual machine: slow
+# On xmonad that window stays; there w-shabon waits for the bubbles (ahead in common.sh).
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+# With the guest's usual 2 GB less is free than the island wants for this (ROOM in yutori.mjs), and it would rightly not do it.
+export MEMORY=${MEMORY:-3072}
+# Beside other checks Watari rightly says there is little work to spare, and then nothing is drawn ahead (w-yutori).
+export ISLAND_YUTORI=0
+crossing_ready
+on=niri; [ "$crossing" != guest ] || on=hyprland
+crossing_begin $on
+_ipc() { inside timeout "$([ "$crossing" = guest ] && echo 60 || echo 10)" qs ipc -c island call "$@" 2>/dev/null | tail -1; }
+layers() {
+  if [ $on = niri ]; then inside env NIRI_SOCKET="$(ls "$rt"/niri.*.sock)" niri msg -j layers
+  else in_guest 'me "HYPRLAND_INSTANCE_SIGNATURE=\$(ls -t /run/user/501/hypr | head -1) hyprctl layers"'; fi
+}
+_gone() { local l; l=$(layers) && [[ $l == *island* && $l != *island-veil* ]]; }
+_there() { [[ $(layers) == *island-veil* ]]; }
+_all() { local r; r=$(_ipc shabon ready); [[ $r =~ ^([1-9][0-9]*)\ of\ ([1-9][0-9]*)$ && ${BASH_REMATCH[1]} = "${BASH_REMATCH[2]}" ]]; }
+
+until_ 60 _all || fail "$on: the bubbles are not all drawn in advance: $(_ipc shabon ready), with this much memory free: $(_ipc yutori state)"
+ok "$on: the bubbles are drawn in advance"
+until_ 5 _gone || fail "$on: their window stays, transparent, over the whole screen"
+sleep 3; _gone || fail "$on: their window came back"
+_all || fail "$on: the bubbles are drawn again for no reason: $(_ipc shabon ready)"
+ok "$on: their window is gone, and does not come back"
+_ipc island open wallpapers >/dev/null; until_ 5 _there || fail "$on: the bubbles do not open"
+_ipc island close >/dev/null; until_ 10 _gone || fail "$on: their window stays after they are closed"
+_all || fail "$on: closing them has them all drawn again: $(_ipc shabon ready)"
+ok "$on: the bubbles open and close"

@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# Fluid while typing: Ghostty loads the shader at every strength, in open terminals too, in the theme's colours, and at rest draws no more than it does by itself.
+#   w-typing [choices clear]       what tests/check/run does: how the strength is chosen and kept, and the look at the middle one
+#   w-typing quiet|clear|strong    the look at that strength in four of the themes, every theme at one of them, about a minute each
+#   SHADER=FILE w-typing ...       another shader, to try it
+# It runs with its own process ids: Watari signals every Ghostty of this user, and would otherwise
+# make the terminals of other desktops on the machine reload their config all the time. It does not
+# help the other way round: their signals still reach this terminal, see idle.
+apart=(unshare --user --map-current-user --pid --fork --mount-proc --kill-child)
+if [ -z "${APART:-}" ] && "${apart[@]}" true 2>/dev/null; then APART=1 exec "${apart[@]}" "$0" "$@"; fi
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+parts=("$@"); [ $# -gt 0 ] || parts=(choices clear)
+tools=$here/.tools state=$dir/home/.local/state
+# A stand-in for UPower: first without a battery, later running on one.
+bus=$dir-links; power() { "$here/links-bus" stop "$bus"; LINKS=$1 "$here/links-bus" start "$bus" >"$out-bus" 2>&1 || { cat "$out-bus"; exit 1; }; }
+mkdir -p "$(dirname "$out")"; power empty; trap '"$here/links-bus" stop "$bus"' EXIT
+# The wallpaper shows through the terminal, so it has to stand still.
+echo '{"living":false}' >"$out-seed.json"
+export DESK_STATE=$out-seed.json DESK_ENV="DBUS_SYSTEM_BUS_ADDRESS=$("$here/links-bus" address "$bus")"; begin 1000x640
+trap '"$desk" stop; "$here/links-bus" stop "$bus"' EXIT
+conf=$dir/home/.config/ghostty; mkdir -p "$conf"; cp -rL "$repo/ghostty/.config/ghostty/." "$conf/"; rm -f "$conf/"{own,theme,water}
+[ -z "${SHADER:-}" ] || cp "$SHADER" "$conf/shaders/fluid.glsl"
+watari_() { "$desk" run env XDG_STATE_HOME="$state" watari "$@"; }
+watari_ theme dark >/dev/null 2>&1 || true
+is_() { [ "$(watari_ water)" = "$1" ]; }
+said() { wait_ is_ "$1" || fail "$2: it is not $1, but $(watari_ water)"; }
+press() { key -M logo -M ctrl -M shift -k t -m shift -m ctrl -m logo; }
+
+# One terminal for everything. It moves its cursor where it is told, and prints nothing itself.
+log=$out/ghostty.log; mkfifo "$out/to"; exec 4<>"$out/to"
+"$desk" run env WAYLAND_DEBUG=client __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+  ghostty --gtk-single-instance=false -e env -u LD_LIBRARY_PATH sh -c 'cat "$1"' x "$out/to" >"$log" 2>&1 4>&- &
+frames() { grep -cE 'wl_surface[#@][0-9]+\.commit' "$log" || true; }
+drawn() { local a; a=$(frames); sleep "$1"; echo $(($(frames) - a)); }
+# Ghostty's clock for a cursor that blinks runs while it has the focus, also when none blinks: a
+# frame every 0.6 s, with or without a shader. More than that is ours.
+quiet() { [ "$(drawn 1.2)" -le 3 ]; }
+resting() { for _ in $(seq 15); do quiet && return; done; fail "the terminal does not stop drawing: $(drawn 2) frames in two seconds"; }
+to() { printf '\033[%s' "$1" >&4; }
+# The inside of the terminal, without the island and the border.
+crop() { magick "$out/$1.png" -alpha off -shave 12x60 +repage "$out/$1.ppm"; }
+inside() { "$desk" shot "$out/$1.png"; crop "$1"; }
+# The same once nothing moves: equal to the picture 0.5 s before, and, if a second name is given, different from that one.
+still() {
+  rm -f "$out/before.ppm"
+  for _ in $(seq 20); do
+    inside "$1"
+    ! cmp -s "$out/$1.ppm" "$out/before.ppm" || { [ -n "${2:-}" ] && cmp -s "$out/$1.ppm" "$out/$2.ppm"; } || return 0
+    cp "$out/$1.ppm" "$out/before.ppm"; sleep 0.5
+  done
+  fail "the picture '$1' does not come to rest"
+}
+focused() { grep -E 'wl_keyboard[#@][0-9]+\.(enter|leave)' "$log" | tail -1 | grep -q '\.enter'; }
+kept() { grep -q "\"$1\":$2" "$state/island.json" 2>/dev/null; }
+wait_ test -s "$log"; resting
+to '2J'; to '12;20Hfluid while typing'; to '3;5H'; resting; inside without
+reloads() { grep -c 'received SIGUSR2' "$log" || true; }
+# Counts frames in six seconds without a reload of the config, because a reload draws too.
+idle() {
+  local n r
+  wait_ focused || fail "the terminal does not have the focus, so this proves nothing"
+  for _ in $(seq 12); do
+    r=$(reloads); n=$(drawn 6)
+    [ "$(reloads)" = "$r" ] || continue
+    [ "$n" -le 11 ] || fail "at rest the terminal draws $n frames in 6 s"
+    ok "$1: at rest $n frames in 6 s, and Ghostty alone draws ten"; return
+  done
+  fail "something keeps making the terminal reload its config: $(reloads) times"
+}
+idle "off, as it is at first"
+
+press; said on "after the key"
+# The path says which strength a terminal has: the last one it loaded.
+has_() { grep 'loaded custom shader' "$2" | tail -1 | grep -q "typing/$1-"; }
+has() { wait_ has_ "$1" "${2:-$log}" || fail "a terminal has not loaded $1: $(grep 'custom shader' "${2:-$log}" | tail -3)"; }
+alive() { [ "$(drawn 1)" -ge 6 ]; }
+shader() { grep -E 'loaded custom shader|spirv(-cross)? error|error (loading|initializing)' "$log" >"$out/shader"; }
+wait_ shader && ! grep -q error "$out/shader" || fail "Ghostty does not load the shader: $(cat "$out/shader")"
+wait_ alive || fail "it is on, and nothing moves"
+same() { inside "$1"; cmp -s "$out/$1.ppm" "$out/without.ppm"; }
+wait_ same with || fail "at rest the picture differs with the fluid on ($out/with.png, without.png)"
+ok "one key gives an open terminal the shader, and at rest it looks the same as without"
+
+# The cursor makes a long jump: the fluid has the colour of the accent, and is gone afterwards.
+hex() { python3 -c '
+import json, sys
+t = json.load(open(sys.argv[1]))
+print(t["accents"][t["accentNames"].index(sys.argv[2])])' "$repo/quickshell/.config/quickshell/island/themes/$1.json" "$2"; }
+# How many pixels differ from the picture at rest by going from the background towards this colour.
+seen() { python3 - "$out/$1.ppm" "$out/rest.ppm" "$2" <<'P'
+import sys
+def read(f):
+    b = open(f, "rb").read(); w, h = map(int, b.split(b"\n", 3)[1].split()); return w, b[-w * h * 3:]
+(w, now), (_, rest) = read(sys.argv[1]), read(sys.argv[2])
+ground = rest[-3 * (w * 8 + 20):][:3]
+way = [int(sys.argv[3][i:i + 2], 16) - g for i, g in zip((1, 3, 5), ground)]
+long = lambda v: sum(x * x for x in v) ** 0.5
+n = 0
+for i in range(0, len(now), 3):
+    if now[i:i + 3] != rest[i:i + 3]:
+        d = [now[i + k] - rest[i + k] for k in range(3)]
+        n += long(d) > 12 and sum(x * y for x, y in zip(d, way)) > 0.9 * long(d) * long(way)
+print(n)
+P
+}
+accented() { grep -q "^$1 " "$state/xw/accent"; }
+themed() { [ "$(head -1 "$state/xw/theme")" = "$1" ] && grep -q "^cursor-color = $2" "$conf/theme"; }
+# The look at one strength.
+look() {
+  local strength=$1 look colour most landed n since i looks
+  case $strength in
+    quiet) looks=("light green" "ukiyo sky" "rose-pine pink" "gruvbox-light peach") ;;
+    clear) looks=("dark peach" "ukiyo-light pink" "rose-pine-light yellow" "gruvbox teal") ;;
+    *) looks=("dark sapphire" "ukiyo-light red" "rose-pine blue" "gruvbox-light yellow") ;;
+  esac
+  watari_ typing on; watari_ typing strength "$strength"; has "$strength"; sleep 0.6
+  for look in "${looks[@]}"; do
+    set -- $look; colour=$(hex $1 $2)
+    watari_ theme $1 >/dev/null 2>&1; "$desk" say accent $2; wait_ accented $2 || fail "the accent is not $2"
+    wait_ themed $1 "$colour" || fail "the terminals do not have $look"
+    sleep 1; to '3;5H'; sleep 0.5; still rest; most=0
+    to '20;70H'; still there rest; landed=$(seen there "$colour")
+    # The wake lasts 0.3 s, so the screenshots come first, one right after the other, and are measured afterwards.
+    for _ in 1 2 3 4 5 6; do
+      to '3;5H'; sleep 1
+      to '20;70H'; n=0 since=${EPOCHREALTIME/[.,]/}
+      while [ $((${EPOCHREALTIME/[.,]/} - since)) -lt 700000 ]; do n=$((n + 1)); "$desk" shot "$out/move-$n.png"; done
+      for i in $(seq $n); do crop "move-$i"; n=$(seen "move-$i" "$colour"); [ "$n" -le "$most" ] || { most=$n; cp "$out/move-$i.png" "$out/$strength-$1-$2.png"; }; done
+      [ "$most" -le $((landed * 4)) ] || break
+    done
+    [ "$most" -gt $((landed * 2)) ] || fail "in $look, $strength, the fluid does not have the colour $colour: $most pixels on its way, $landed once it is there"
+    to '3;5H'; still again there; cmp -s "$out/again.ppm" "$out/rest.ppm" || fail "in $look, $strength, some of the fluid is left"
+    ok "$look, $strength: the fluid has the colour $colour ($most pixels on its way, $landed once it is there), and nothing is left of it"
+  done
+}
+
+# How the strength is chosen, changed and kept.
+strength_is() { [ "$(watari_ typing)" = "$1" ] && [ "$(ask typingStrength)" = "${1#*, }" ]; }
+words() { "$desk" say launcher; opened launcher; key "$1"; sleep 0.6; key -k Return; opened ""; }
+choices() {
+  # A second terminal, without the focus: every change must reach both.
+  "$desk" run env __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+    ghostty --gtk-single-instance=false -e env -u LD_LIBRARY_PATH sh -c 'until [ -e "$1" ]; do sleep 0.2; done' x "$out/enough" >"$out/second.log" 2>&1 4>&- &
+  has clear "$out/second.log"
+  for s in strong quiet clear; do
+    watari_ typing strength $s; wait_ strength_is "on, $s" || fail "asked for $s: Watari has $(watari_ typing), the island $(ask typingStrength)"
+    has $s; has $s "$out/second.log"; wait_ kept fluid "\"$s\"" || fail "$s is not kept"
+  done
+  touch "$out/enough"; wait_ focused || fail "the first terminal does not get the focus back"
+  ok "watari changes the strength in both open terminals, and the island keeps it"
+  ! watari_ typing strength loud >/dev/null 2>&1 || fail "watari accepts a strength that does not exist"
+  words stronger; wait_ strength_is "on, strong" || fail "the launcher does not make it stronger: $(watari_ typing)"
+  words quieter; wait_ strength_is "on, clear" || fail "the launcher does not make it quieter: $(watari_ typing)"
+  watari_ water off; wait_ strength_is "off, clear" && wait_ kept water false || fail "watari water off: $(watari_ typing)"
+  words "fluid while typing"; wait_ strength_is "on, clear" && wait_ kept water true || fail "the launcher does not turn it on: $(watari_ typing)"
+  ok "the launcher changes it, and the older command watari water still works"
+
+  # Less motion turns it off and back on, and so does the key.
+  calm() { ask open control; shown control; key r; says "s['calm']==$1"; key -k Escape; opened ""; }
+  calm True; said off "less motion"; calm False; said on "motion again"
+  ok "Less motion turns it off, and back on"
+  wait_ kept water true || fail "the choice is not kept"
+  started() { ask typing >/dev/null 2>&1; }
+  anew() { ask again || true; sleep 0.5; for _ in $(seq 60); do started && { risen; return; }; sleep 0.25; done; fail "the island is not back"; }
+  rm "$conf/water"; anew; said on "after a restart"
+  # The setting in its older form, without a strength.
+  sleep 0.5; printf '{"living":false,"water":true}' >"$state/island.json"; rm "$conf/water"; anew
+  wait_ strength_is "on, clear" || fail "the older form of the setting is not understood: $(watari_ typing)"
+  power full; anew; said off "on battery"; [ "$(ask typing)" = "waits for the charger" ] || fail "it does not say why it is off: $(ask typing)"
+  power empty; anew; said on "with the charger again"
+  press; said off "the key again"; to '3;5H'; resting
+  ok "it is kept over a restart, and waits while on battery"
+  watari_ typing on; said on "after watari typing on"
+  # So many restarts in a row bring up the plain bar, until the island has stayed up for a while.
+  # It pushes the island's own bar over the terminal, so no screenshots before it has gone.
+  for _ in $(seq 120); do plain || return 0; sleep 0.5; done; fail "the plain bar does not go away"
+}
+plain() { pgrep -f "$dir/home/.config/quickshell/fallback/shell.qml" >/dev/null; }
+for p in "${parts[@]}"; do case $p in choices) choices ;; *) look "$p" ;; esac; done
+press; said off "the key at the end"; to '3;5H'; resting
+idle "off again"
+clean

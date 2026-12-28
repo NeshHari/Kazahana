@@ -1,0 +1,16 @@
+#!/bin/sh
+# Minato, the compositor, runs this at the start of the session, and again if it ends with
+# an error. watari then keeps xmonad and the rest running, see ~/.config/watari/parts.
+
+export PATH="$HOME/.local/bin:$PATH"
+export XDG_CURRENT_DESKTOP=river XDG_SESSION_TYPE=wayland
+export XCURSOR_THEME="${XCURSOR_THEME:-xw-pointer}" XCURSOR_SIZE="${XCURSOR_SIZE:-24}"
+export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland;xcb}" QT_QPA_PLATFORMTHEME="${QT_QPA_PLATFORMTHEME:-qt6ct}" MOZ_ENABLE_WAYLAND=1 ELECTRON_OZONE_PLATFORM_HINT=auto
+export _JAVA_AWT_WM_NONREPARENTING=1
+
+export WATARI_DESK=xmonad
+command -v watari >/dev/null && exec watari parts
+
+# Without watari only xmonad runs, and the session ends with it.
+xmonad
+kill "$PPID"

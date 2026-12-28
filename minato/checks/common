@@ -1,0 +1,29 @@
+# What every part of minato/check starts with.
+set -eu
+try=$MINATO_HERE/try
+TOOLS=$(cd "$MINATO_HERE/../tests/check/.tools" && pwd -P)
+export PYTHONDONTWRITEBYTECODE=1
+trap '"$try" stop' EXIT
+o() { "$try" order "$@"; }
+said() { "$try" log | tail -"${1:-1}"; }
+at() { magick "$TRY_DIR/now.png" -format "%[hex:p{$1}]" info: | cut -c1-6 | tr A-Z a-z; }
+look() { "$try" shot "$TRY_DIR/now.png" "$@"; }
+is() { if [ "$2" = "$3" ]; then echo "ok: $1"; else echo "NOT ok: $1 (wanted $3, got $2)"; fi; }
+# ask ORDER: gives the order and prints Minato's answer, however long that takes
+ask() { local n end=end-$RANDOM$RANDOM; n=$("$try" log | wc -l); o "$@"; o echo "$end"; until_ grep -q "^$end$" "$TRY_DIR/minato.log"; "$try" log | tail -n +$((n + 1)) | grep -v "^end-"; }
+# rest: waits until all that was asked for has happened and been drawn, however slow the machine is
+rest() { local n end=rest-$RANDOM$RANDOM; o rest "$end"; for n in $(seq 600); do ! grep -q "^$end$" "$TRY_DIR/minato.log" || return 0; sleep 0.1; done; echo "NOT ok: it comes to rest"; }
+window() { ask windows | grep "^window $1 " | tail -1; }
+# film: twelve screenshots in a row, for what is over in a moment; film_at X,Y: every colour there in them
+film() { local n; for n in $(seq 12); do o shot "$TRY_DIR/film-$n.png"; sleep 0.01; done; rest; sleep 1; }
+film_at() { local n; for n in $(seq 12); do magick "$TRY_DIR/film-$n.png" -format "%[hex:p{$1}]" info: | cut -c1-6 | tr A-Z a-z; echo; done | grep . | sort -u; }
+run() { "$try" run "$@"; }
+# at_once ORDER...: several orders in one go. A program started for each may take a second for a few of them.
+at_once() { printf '%s\n' "$@" >"$TRY_DIR/run/minato"; }
+# are N: so many windows are open
+are() { [ "$(ask windows | grep -c '^window ')" = "$1" ]; }
+# until_ COMMAND: waits until it succeeds, for 30 s at most
+until_() { for _ in $(seq 300); do "$@" >/dev/null 2>&1 && return; sleep 0.1; done; }
+# seen_at X,Y COLOUR [SCREEN]: whether that pixel has that colour now, for until_
+seen_at() { look ${3:-}; [ "$(at "$1")" = "$2" ]; }
+clean() { is "nothing went wrong on the way" "$("$try" log | grep -cE 'panicked|broke the protocol|failed|could not')" 0; }

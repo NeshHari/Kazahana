@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Deep focus on niri and on Hyprland: afterwards every window is where it was, whatever happened in between.
+#
+#   tests/check/w-focus [niri [CASE...]]              three minutes, on several desktops at once
+#   CROSSING=guest tests/check/w-focus [CASE...]      Hyprland: over an hour, as everything there is drawn some twenty
+#                                                     times slower; skipped where there is no room for the virtual machine
+#   SIZE=1600x1000 SCALE=1.5 THEME=ukiyo-light        that screen, scale and theme
+#
+# The cases are in w-focus.py, which runs on the desktop itself. The last one, "crossing", is here: to
+# another desktop and back while in deep focus. tests/check/focus checks xmonad.
+here=$(cd "$(dirname "$0")" && pwd); export SIZE=${SIZE:-1600x1000}; . "$here/crossing.sh"
+[ "${1:-}" != niri ] || shift
+if [ $# = 0 ] && [ "$crossing" != guest ] && [ -z "${IN_LANE:-}" ]; then
+  . "$here/lanes.sh"; lanes crossing 1/5 2/5 3/5 4/5 5/5; exit
+fi
+crossing_ready
+# crossing.sh only writes down which theme it is. `watari theme` also gives niri its colours, and without them niri
+# would begin with those of the dark theme and get the right ones in the middle of the case "looks".
+[ "$crossing" = guest ] || cp "$repo/niri/.config/niri/themes/${THEME:-ukiyo}.kdl" "$h/.config/niri/theme.kdl"
+mkdir -p "$h/.config/watari"; echo 'idle =' >"$h/.config/watari/parts" # it would lock in the middle
+# While the bridge is down every request to it brings a notice, and those would lie over the windows for minutes.
+mkdir -p "$h/.local/state"; echo '{"quiet":true}' >"$h/.local/state/island.json"
+export WATARI_SLOW=${WATARI_SLOW:-3}
+
+run=1 cross=1; case $* in "") ;; crossing) run= ;; *) cross= ;; esac
+
+# In deep focus niri has the floating window as a tile; it has to come along floating, as it was before.
+_afloat() { [ "$(desk_says "w['title'] for w in wins if w.get('float')")" = three ]; }
+afloat() { until_ 5 _afloat || fail "on $now these float, and not three: $(desk_says "w['title'] for w in wins if w.get('float')" | tr '\n' ' ')"; }
+away() { # to another desktop and back while in deep focus: no deep focus is left, and no window is lost
+  desk_says "[s.get('layout') for s in desk['ws']]" | grep -q Focus || fail "it is not in deep focus"
+  go xmonad; afloat; go "$1"; afloat
+  ! desk_says "[s.get('layout') for s in desk['ws']]" | grep -q Focus || fail "back on $1 it still says it is in deep focus"
+  ok "$1: a crossing in deep focus takes every window along, and back there it is an ordinary desktop"
+}
+
+if [ "$crossing" = guest ]; then
+  cp "$here"/w-focus.{py,qml} "$w/"; crossing_begin hyprland
+  if [ -n "$run" ]; then
+    # In the background, as one command in the guest may take only two minutes.
+    printf 'mkdir -p ~/pics\n(setsid python3 /work/w-focus.py ~/pics 10 %s >~/said 2>&1; echo $? >~/ended) >/dev/null 2>&1 &\n' "$*" >"$w/do"
+    in_guest 'me "export HYPRLAND_INSTANCE_SIGNATURE=\$(ls -t /run/user/501/hypr | head -1); . /work/do"' >/dev/null
+    seen=
+    while :; do
+      sleep 10; at=$(in_guest 'cat /home/me/said; [ ! -f /home/me/ended ] || echo "ended $(cat /home/me/ended)"')
+      [ "$at" = "$seen" ] || { diff <(echo "$seen") <(echo "$at") | sed -n 's/^> //p' | grep -v '^$\|^ended' || true; seen=$at; }
+      case $at in *"ended "*) break ;; esac
+    done
+    in_guest 'cd /home/me && tar cf /work/pics.tar pics .local/state/*.log' >/dev/null; mkdir -p "$out"; tar xf "$w/pics.tar" -C "$out"
+    [ "${at##*ended }" = 0 ] || exit 1
+  fi
+  [ -n "$cross" ] || exit 0
+  pane one 3a5a8a; pane two 8a3a5a; pane three 3a8a5a
+  in_guest 'me "export HYPRLAND_INSTANCE_SIGNATURE=\$(ls -t /run/user/501/hypr | head -1); hyprctl dispatch \"hl.dsp.window.float({})\"; watari focus in"' >/dev/null; sleep 5
+  away hyprland; keep_made
+else
+  # A copy, as the layouts are written there.
+  rm "$h/.config/niri"; cp -rL "$repo/niri/.config/niri" "$h/.config/niri"; rm -f "$h/.config/niri"/{deep,theme}.kdl
+  crossing_begin niri
+  # A new copy of the repo has no theme.kdl yet.
+  cmp -s "$h/.config/niri/themes/${THEME:-ukiyo}.kdl" "$h/.config/niri/theme.kdl" || fail "niri begins without the colours of the theme"
+  on() { inside env NIRI_SOCKET="$(ls "$rt"/niri.*.sock)" XDG_CURRENT_DESKTOP=niri "$@"; }
+  # Keys pressed on the desktop around niri reach it like real ones.
+  mkfifo "$rt/kin"; WAYLAND_DISPLAY=host setsid sh -c 'exec 3<>"$1"; exec vinput <&3' x "$rt/kin" >/dev/null 2>&1 </dev/null &
+  [ -z "$run" ] || on env KIN="$rt/kin" python3 "$here/w-focus.py" "$out" 2 "$@" || exit 1
+  [ -n "$cross" ] || exit 0
+  pane one 3a5a8a; pane two 8a3a5a; pane three 3a8a5a; on niri msg action move-window-to-floating
+  on watari focus in; sleep 1; away niri
+  [ ! -e "$h/.config/niri/deep.kdl" ] || fail "a layout of deep focus is left"
+fi

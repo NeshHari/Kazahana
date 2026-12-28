@@ -1,0 +1,53 @@
+title: Uneri
+seek: Uneri, a music visualizer that moves like water
+sign: うねり
+said: u · ne · ri
+group: The parts
+order: 240
+says: A fluid engine for music. It listens to whatever plays: the bass moves the bottom of the ring, high notes the top, and every beat kicks drops out of it.
+what: fluid music engine: a ring of thick liquid, and every beat kicks drops out of it
+word: A swell, i.e., the long waves that keep rolling after the wind has dropped.
+why: The sound travels around the ring as slow, heavy waves.
+try: Pick a cover, and the ring takes its colours. This page has no sound: the ring reacts to a generated beat.
+find: cover colours album art volume quiet music visualiser visualizer spectrum audio ring glava player
+---
+::: stage ring
+The ring reacts to a generated beat here, in the colours of the cover you pick. This demo needs JavaScript.
+:::
+
+! The ring is one body of liquid, not a row of bars. Drops that a beat has thrown off are pulled back in and merge with it again.
+
+## On the Desktop
+
+{M-C-r} opens it as a regular window, and {M-S-f} makes it fullscreen.
+
+| Keys | Action |
+| --- | --- |
+| {=Space} | play or pause |
+| {=N} {=P} | next, previous |
+| {=Q} | close |
+
+It reacts to any program that plays sound and draws nothing during silence. The clicks of the desktop itself ([Suikin](suikin)) do not move it.
+
+## Colours From the Cover
+
+The song's colours are those of its cover, in Uneri, in the [music widget](widgets#music-and-sound) and in [the liquid in the bar](seseragi#the-song-in-the-bar).
+
+- **The hue comes from the cover, the brightness from the theme.** So a dark cover can still be read on a dark theme, and a loud one does not glare.
+- **The ring itself stays calm.** The full colours appear where it is loud, and in the drops.
+- **While the next cover loads,** the last song's colours stay, so nothing turns grey in between.
+- **Without a cover, or with a grey one,** it is your accent.
+
+The control centre keeps the colours of the theme, as it has nothing to do with the song.
+
+## Audio Input
+
+`watari hear` captures the system's output and prints the spectrum as numbers, sixty lines a second, so you can also use it for something of your own. The audio is neither recorded nor sent anywhere.
+
+**It works at any volume.** On many sound cards the captured signal already has the volume in it, and 5% is 78 dB quieter than 100%. So `watari hear` measures against what it has heard in the last seconds, and the ring moves as much at 5% as at 60%.
+
+## Player Metadata
+
+Title, artist and cover come from the player, e.g. Spotify, an Apple Music client such as Cider, mpv, or a browser tab. {M-S-m} opens the music widget.
+
+::shot music | The music widget with the song that plays, its cover and its progress | The music widget. | panel

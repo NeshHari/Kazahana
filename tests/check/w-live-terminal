@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# With niri live over xmonad each desktop opens its own terminals, the second from the Ghostty already running there, and both take a new theme.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"; . "$here/own-pids.sh"
+begin 1600x1000; tools=$here/.tools conf=$dir/home/.config sock=
+# niri runs in its own session (setsid), so it has to be asked to quit. Its windows go with it.
+trap '[ ! -S "$sock" ] || NIRI_SOCKET=$sock niri msg action quit --skip-confirmation || true; "$desk" stop' EXIT
+cp -rL "$repo/ghostty/.config/ghostty" "$conf/ghostty"; rm -f "$conf/ghostty/theme"
+cp -rL "$repo/niri/.config/niri" "$conf/niri"
+# Only niri itself, without the programs it starts.
+sed -i '/^spawn/d' "$conf/niri/config.kdl"
+gl=(env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$tools/lib" XDG_STATE_HOME="$dir/home/.local/state")
+"$desk" run "${gl[@]}" setsid watari live niri >"$out/niri.log" 2>&1 &
+for _ in $(seq 100); do sock=$(ls "$dir"/run/niri.*.sock 2>/dev/null | head -1); [ -S "${sock:-}" ] && break; sleep 0.1; done
+[ -S "${sock:-}" ] || { tail -5 "$out/niri.log"; fail "niri did not start"; }
+lay=$(basename "$sock" | cut -d. -f2)
+# Runs a command as a key on that desktop would, with its environment.
+in_xmonad() { "$desk" run "${gl[@]}" "$@"; }
+in_niri() { "$desk" run "${gl[@]}" WATARI_LIVE=niri WATARI_DESK=niri NIRI_SOCKET="$sock" WAYLAND_DISPLAY="$lay" "$@"; }
+count() { python3 -c 'import json,sys; d=json.load(sys.stdin); print(sum(str(w.get("app") or w.get("app_id")).startswith("com.mitchellh.ghostty") for w in ([w for s in d["ws"] for w in s["wins"]] if isinstance(d, dict) else d)))'; }
+there() { echo "$(count <"$dir/run/xmonad/_DESK") $(in_niri niri msg -j windows | count)"; }
+are() { for _ in $(seq 150); do [ "$(there)" = "$1" ] && return; sleep 0.1; done; fail "$2: there are $(there) terminals in xmonad and in niri, not $1"; }
+many() { own_pids "$dir/run" "ghostty --class=com.mitchellh.ghostty.niri" | wc -l; }
+are "0 0" "at first"
+# niri has the first workspace of xmonad to itself, and xmonad's own terminals are on the second.
+space() { key -M logo -k "$1" -m logo; sleep 0.8; }
+space 2; in_xmonad "$repo/scripts/scripts/terminal.sh"; are "1 0" "the first, in xmonad"
+space 1; in_niri "$repo/scripts/scripts/terminal.sh"; are "1 1" "the first in niri"
+space 2; in_xmonad "$repo/scripts/scripts/terminal.sh"; are "2 1" "another in xmonad"; space 1
+s=$EPOCHREALTIME; in_niri "$repo/scripts/scripts/terminal.sh"; are "2 2" "another in niri"; took=$(((${EPOCHREALTIME/[.,]/} - ${s/[.,]/}) / 1000))
+[ "$(many)" = 1 ] || fail "niri's second terminal is another Ghostty: $(many)"
+ok "each terminal opens on its own desktop, and the second comes from the Ghostty already running ($took ms)"
+"$desk" shot "$out/niri.png"; space 2; "$desk" shot "$out/xmonad.png"; space 1
+# The background of the terminal shows its theme: 1 is light, 0 is dark.
+ground() { in_niri grim -t ppm - 2>/dev/null | magick - -gravity center -crop 40x40+0+300 -format '%[fx:mean>0.5?1:0]' info:; }
+[ "$(ground)" = 0 ] || fail "niri's terminal is not dark at first"
+in_xmonad watari theme light >/dev/null 2>&1
+light() { [ "$(ground)" = 1 ]; }; wait_ light || fail "a new theme does not reach the terminal in niri"
+"$desk" shot "$out/niri-light.png"; space 2
+window() { "$desk" run grim -t ppm - | magick - -gravity center -crop 40x40+300+300 -format '%[fx:mean>0.5?1:0]' info: | grep -qx 1; }; wait_ window || fail "a new theme does not reach the terminals in xmonad"
+"$desk" shot "$out/xmonad-light.png"
+ok "a new theme reaches both"

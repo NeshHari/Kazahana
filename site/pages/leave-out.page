@@ -1,0 +1,50 @@
+title: Leaving parts out
+short: Leaving parts out
+group: Every day
+order: 346
+says: You do not have to take all of it. Leave out a desktop, a widget or a program, and bring it back whenever you like.
+find: without with remove disable hide minimal lighter smaller parts widgets desktops choose uninstall bloat what is here
+---
+Two steps, and the first is often enough:
+
+| | |
+| --- | --- |
+| **Hide it** | `watari without NAME`, or the settings under "What is here". Works at once, needs no password, takes no memory. It stays on the disk |
+| **Take it off the disk** | `./setup.sh without NAME`, in the cloned folder. Removes its packages and everything built for it |
+
+Your own files stay either way: notes, to-dos and settings are where they were, and back in place when the part is.
+
+## What You Can Leave Out
+
+Turn off what you do not want. The two commands are written below.
+
+::without
+
+## Hide It
+
+{M-M1-,} opens the settings. "What is here" has a switch for every part. In a terminal:
+
+```sh
+watari without                          # what there is, and what is left out
+watari without hyprland widget-convert  # leave these out
+watari with widget-convert              # bring one back
+```
+
+The part is gone from the island, the launcher, the switcher and the list of keys, and nothing is loaded for it. Its key stays bound but opens nothing.
+
+The names are kept in `~/.config/watari/without`, one per line. You can edit that file yourself, and no update changes it.
+
+## Take It off the Disk
+
+```sh
+./setup.sh without niri
+./setup.sh with niri        # and back
+```
+
+It lists the packages that go, how much room that gives you and what of yours stays, then asks once. Packages that something else needs, or that you had before Kazahana, are kept.
+
+*Note: the login screen and the two-in-one keys belong to the whole machine, so `watari without` alone does not remove them. `setup.sh` does, and it asks for your password.*
+
+## What Has to Stay
+
+One desktop always stays, whichever you like, and you cannot leave out the one you are on. The island and Watari stay, since everything else runs in them. So do the shelf, where recordings start, and the control centre, which the bar opens.

@@ -1,0 +1,9 @@
+title: Changelog
+group: Begin
+order: 125
+says: What each release adds, changes and still lacks, newest first.
+find: changelog release version update news history what is new changes upgrade
+---
+Read this before updating. Changes that need something from you (e.g. a moved file or a renamed key) are marked **Action required**.
+
+::releases

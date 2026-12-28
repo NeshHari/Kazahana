@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# The still wallpapers match what the living scenes' shaders draw at rest, a terminal stays readable
+# over the scenes at the extremes of their motion, and no blade of the meadow is cut off in a gust.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$here/../..
+out=${CHECK_OUT:-$(mktemp -d)}/stills
+desk=$here/desk
+mkdir -p "$out"
+trap '"$desk" stop' EXIT
+"$desk" start 1280x800 >"$out/desk.log" 2>&1 || { tail "$out/desk.log"; exit 1; }
+export DRAW_ON_DESK=1
+"$repo/wallpapers/draw" "$out/rest" 1920x1200 >"$out/draw.log" 2>&1 || { cat "$out/draw.log"; exit 1; }
+for drawn in "$out/rest"/*/*.png; do
+  name=${drawn%/*}; name=${name##*/}/${drawn##*/} f=$repo/wallpapers/wallpapers/$name
+  [ -e "$f" ] || { echo "there is no $name: run wallpapers/draw"; exit 1; }
+  # Compared at a small size, so that grain and hairlines do not count.
+  far=$({ magick compare -metric RMSE \( "$f" -resize 480x300! \) \( "$drawn" -resize 480x300! \) null: 2>&1 || true; } | sed 's/.*(\(.*\)).*/\1/')
+  awk -v d="$far" 'BEGIN { exit !(d != "" && d + 0 < 0.02) }' || { echo "$name is not what its shader draws (off by $far): run wallpapers/draw"; exit 1; }
+done
+echo "ok: every still picture matches its scene at rest"
+# The extremes each value reaches with Seseragi's springs, in both directions.
+n=0
+for state in "wakeAmt=1 mistFlow=0.5 sunShift=0.85 windBias=1" "parallax=0.5 mistFlow=1.3 partAmt=0.6 sunShift=-0.85" "parallax=-0.5 mistFlow=-1.3 partAmt=1 wakeAmt=1 windBias=1 x=0.2 y=0.8"; do
+  n=$((n + 1))
+  "$repo/wallpapers/draw" "$out/moment$n" 960x600 "$state" >"$out/draw.log" 2>&1 || { cat "$out/draw.log"; exit 1; }
+  node "$repo/wallpapers/contrast.mjs" --check --in "$out/moment$n" >"$out/moment$n.txt" 2>&1 || { echo "in motion ($state):"; cat "$out/moment$n.txt"; exit 1; }
+done
+echo "ok: a terminal stays readable over every scene in motion"
+# On battery the scenes are drawn more cheaply. The picture must be the same, also in
+# motion: only the grain, two or three levels of 255, may be missing.
+n=0
+for state in "" "parallax=0.4 mistFlow=0.8 partAmt=0.6 wakeAmt=0.5 sunShift=-0.4 windBias=0.7 x=0.3 y=0.7"; do
+  n=$((n + 1))
+  for quality in 1 0; do
+    "$repo/wallpapers/draw" "$out/fine$n-$quality" 960x600 "quality=$quality $state" >"$out/draw.log" 2>&1 || { cat "$out/draw.log"; exit 1; }
+  done
+  for f in "$out/fine$n-1"/*/*.png; do
+    name=${f%/*}; name=${name##*/}/${f##*/}
+    differs=$({ magick compare -metric AE -fuzz 3% "$f" "$out/fine$n-0/$name" null: 2>&1 || true; } | sed 's/ .*//')
+    awk -v d="$differs" 'BEGIN { exit !(d != "" && d + 0 < 60) }' || { echo "$name looks different on battery ($differs pixels, state: ${state:-at rest})"; exit 1; }
+  done
+done
+echo "ok: every scene is the same picture on battery"
+# The meadow's vertex shader says for each tile which blades reach it. In a hard gust those stand far apart. A blade
+# that one tile forgets is cut off at its edge, and elsewhere if the tiles are smaller: both must be one picture.
+n=0
+for state in "partAmt=0.8 windBias=0.5 wakeAmt=1 parallax=-0.4 mistFlow=1.3" "partAmt=1.35 windBias=1 parallax=0.5 mistFlow=-2 x=0.3" "partAmt=-1.2 windBias=0.2 parallax=-0.5 x=0.6"; do
+  n=$((n + 1))
+  for parts in 1 3; do
+    ONLY="gruvbox-light/susuki" "$repo/wallpapers/draw" "$out/gust$n-$parts" 960x600 "quality=0 parts=$parts $state" >"$out/draw.log" 2>&1 || { cat "$out/draw.log"; exit 1; }
+  done
+  differs=$({ magick compare -metric AE -fuzz 3% "$out/gust$n-1/gruvbox-light/susuki.png" "$out/gust$n-3/gruvbox-light/susuki.png" null: 2>&1 || true; } | sed 's/ .*//')
+  awk -v d="$differs" 'BEGIN { exit !(d != "" && d + 0 < 5) }' || { echo "blades of the meadow are cut off in a gust ($differs pixels, state: $state)"; exit 1; }
+done
+echo "ok: no blade of the meadow is cut off in a gust"

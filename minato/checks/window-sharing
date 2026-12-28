@@ -1,0 +1,59 @@
+# Capture of a single window: covered, on another workspace, moving, resized, closed; and the pointer.
+. "$MINATO_HERE/checks/common"
+"$try" start 1280x720@1.25,720x1280
+film_() { run python3 "$MINATO_HERE/checks/capture.py" "$@"; }
+colours() { magick "$1" -format %c histogram:info: | sort -rn | awk '{ sub(/.*#/, ""); print tolower(substr($1, 1, 6)) }' | head -"${2:-1}" | tr '\n' ' ' | sed 's/ $//'; }
+# starts them in order, however busy the machine is
+grep_() { run python3 "$MINATO_HERE/checks/capture.py" list | grep -q " $1$"; }
+"$try" window one '#89b4fa'; until_ grep_ one; "$try" window two '#a6e3a1'; until_ grep_ two; sleep 1.5
+is "both are listed, by name" "$(film_ list | awk '{ print $NF }' | sort | tr '\n' ' ')" "one two "
+name() { film_ list | awk -v t="$1" '$NF == t { print $1 }'; }
+is "by the names that the window manager has too" "$(film_ list | cut -d' ' -f1 | sort | tr '\n' ' ')" "$(grep -rhoE '"shot": ?"[^"]+"' "$TRY_DIR/run/xmonad" | sed -E 's/.*"([^"]+)"$/\1/' | sort -u | tr '\n' ' ')"
+size() { window "$1" | sed -E 's/.*size: Size<[^>]*> \{ w: ([0-9]+), h: ([0-9]+).*/\1 \2/; s/^window [0-9]+ at [^{]*\{ x: [-0-9]+, y: [-0-9]+, width: ([0-9]+), height: ([0-9]+).*/\1 \2/' | awk '{ printf "%dx%d", $1 * 1.25 + 0.5, $2 * 1.25 + 0.5 }'; }
+
+one=$(name one); run grim -T "$one" "$TRY_DIR/one.png"
+is "one is taken alone, square, at its own size" "$(magick identify -format %wx%h "$TRY_DIR/one.png") $(colours "$TRY_DIR/one.png")" "$(size 1) 89b4fa"
+# the second is on the other screen
+o key logo+3; sleep 1.2; run grim -T "$one" "$TRY_DIR/away.png"
+is "on another workspace it is the same" "$(compare -metric AE "$TRY_DIR/one.png" "$TRY_DIR/away.png" null: 2>&1 | cut -d' ' -f1)" 0
+o key logo+1; sleep 1
+
+# filmed while it moves, and while it changes its size
+film_ film one 3 "$TRY_DIR/moved.png" >"$TRY_DIR/moved.said" & f=$!; until_ grep -q ^frame "$TRY_DIR/moved.said"; o key logo+shift+j; wait $f
+is "moving alone is no change" "$(tail -1 "$TRY_DIR/moved.said")" "frames 1"
+film_ film one 5 "$TRY_DIR/sized.png" >"$TRY_DIR/sized.said" & f=$!; until_ grep -q ^frame "$TRY_DIR/sized.said"; o key logo+j; sleep 0.2; o key logo+f; sleep 1; o key logo+f; wait $f
+is "a film follows its size there and back" "$(grep ^size "$TRY_DIR/sized.said" | tr '\n' ' ')$(colours "$TRY_DIR/sized.png")" "size 598x615 size 1280x663 size 598x615 89b4fa"
+
+# a program that draws all the time, on a hidden workspace
+"$try" run dbus-run-session ghostty --background-opacity=0.6 --title=busy --gtk-single-instance=false -e sh -c 'while :; do date +%N; sleep 0.02; done' "$TRY_DIR/busy" >"$TRY_DIR/ghostty.log" 2>&1 9>&- & disown
+until_ sh -c "'$try' run python3 '$MINATO_HERE/checks/capture.py' list | grep -q busy"; sleep 1; o key logo+3; sleep 1
+film_ film busy 2 "$TRY_DIR/busy.png" >"$TRY_DIR/busy.said"
+is "one that nobody sees goes on drawing for its film" "$(tail -1 "$TRY_DIR/busy.said" | awk '{ print ($2 > 20) ? "many frames" : $2 }')" "many frames"
+is "a translucent window is captured with its alpha, without what is behind it" "$(magick "$TRY_DIR/busy.png" -crop 1x1+300+150 -format '%[fx:round(100 * a)]' info:)" 60
+pkill -f "^[^ ]*ghostty .*$TRY_DIR/busy\$" || true; o key logo+1; sleep 1
+
+# the pointer
+read -r x y < <(window 1 | sed -E 's/^window [0-9]+ at [^{]*\{ x: (-?[0-9]+), y: (-?[0-9]+).*/\1 \2/')
+o pointer $((x + 100)) $((y + 80)); sleep 0.3
+film_ pointer one 4 "$TRY_DIR/pointer.png" >"$TRY_DIR/pointer.said" & f=$!; until_ grep -q ^frame "$TRY_DIR/pointer.said"; o pointer $((x + 120)) $((y + 80)); until_ grep -q "^position 150" "$TRY_DIR/pointer.said"; o pointer 1200 900; wait $f
+is "the pointer is reported to enter, move and leave" "$(grep -E '^(enter|leave|position)' "$TRY_DIR/pointer.said" | tr '\n' ' ')" "enter position 125 100 position 150 100 leave "
+is "and has a picture of its own" "$(grep -c '^frame ' "$TRY_DIR/pointer.said") $(magick "$TRY_DIR/pointer.png" -format '%[fx:maxima.a > 0.9 && minima.a < 0.1]' info:)" "1 1"
+o pointer $((x + 100)) $((y + 80)); sleep 0.3; run grim -c -T "$one" "$TRY_DIR/with.png"; run grim -T "$one" "$TRY_DIR/without.png"
+is "it is in a window's picture only if it was asked for" "$(compare -metric AE "$TRY_DIR/without.png" "$TRY_DIR/one.png" null: 2>&1 | cut -d' ' -f1) $(compare -metric AE "$TRY_DIR/with.png" "$TRY_DIR/one.png" null: 2>&1 | awk '{ print ($1 > 20 && $1 < 500) ? "a little" : $1 }')" "0 a little"
+
+film_ wrong one "$(size 1)" size damage nothing twice option gone >"$TRY_DIR/wrong.said"
+is "careless programs are told, and only they are hurt" "$(tr '\n' ' ' <"$TRY_DIR/wrong.said")" "size: size failed 1 damage: error 2 nothing: error 1 twice: error 1 option: error 1 gone: gone "
+
+all=$(size 1 | awk -Fx '{ print $1 * $2 }')
+film_ film one 6 "$TRY_DIR/last.png" >"$TRY_DIR/last.said" & f=$!; until_ grep -q ^frame "$TRY_DIR/last.said"; o key logo+c
+wait $f
+is "the film ends when the window closes" "$(tail -3 "$TRY_DIR/last.said" | tr '\n' ' ')" "frame changed $all of $all stopped frames 1 "
+is "nothing went wrong on the way" "$("$try" log | grep -vE 'ext_image_copy_capture_(manager|session|frame)_v1' | grep -cE 'panicked|broke the protocol|failed|could not|no picture')" 0
+
+# the island's overview, which shows every window as it looks, asks for them by those names
+"$try" stop; ISLAND=1 "$try" start 1920x1080; "$try" window one '#89b4fa'; until_ grep_ one; "$try" window two '#a6e3a1'; until_ grep_ two; sleep 2
+o key logo+3; sleep 0.8; o key logo+o
+some() { look; for k in '#89b4fa' '#a6e3a1'; do magick "$TRY_DIR/now.png" -fuzz 1% -fill white -opaque "$k" -fill black +opaque white -format '%[fx:mean > 0.01 ? 1 : 0] ' info:; done; }
+# the island may not hear the key yet on a busy machine
+for _ in 1 2 3; do for _ in $(seq 8); do [ "$(some)" = "1 1 " ] && break 2; sleep 0.5; done; o key logo+o; done
+is "the island shows the windows of another workspace" "$(some)" "1 1 "

@@ -1,0 +1,73 @@
+# Runs the checks that need no desktop on every push and pull request. It can only read the repo and has no
+# secrets.
+#
+# In a private repo it runs only if the variable CHECKS is "on" (Settings, Secrets and variables, Actions,
+# Variables).
+name: Check
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the run of the older one.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  look:
+    if: ${{ !github.event.repository.private || vars.CHECKS == 'on' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # Actions are pinned by commit, because a tag can be moved.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+
+      # Each runs even if one before it failed, so that one push shows everything that is wrong.
+      - name: Contracts
+        if: ${{ !cancelled() }}
+        run: python3 tests/check/contracts
+      - name: Layout of the Rust code
+        if: ${{ !cancelled() }}
+        run: tests/check/style layout
+      - name: Node tests
+        if: ${{ !cancelled() }}
+        run: git ls-files -z '*.test.mjs' | xargs -0 node --test
+      - name: Key files match keys.toml
+        if: ${{ !cancelled() }}
+        run: python3 keys/build --check
+      - name: Colours match the themes, and are readable
+        if: ${{ !cancelled() }}
+        run: python3 themes/build --check
+      - name: Scripts, with stand-ins for the programs they call
+        if: ${{ !cancelled() }}
+        run: tests/check/scripts
+      - name: Shell syntax
+        if: ${{ !cancelled() }}
+        run: |
+          seen=0 wrong=0
+          while IFS= read -r -d '' file; do
+            [[ -f $file && ! -L $file ]] || continue
+            IFS= read -r first < <(head -c 80 "$file" | tr -d '\0') || true
+            case $first in
+              '#!'*bash*) shell=bash ;;
+              '#!'*/sh* | '#!'*' sh'*) shell=dash ;;
+              *) if [[ $file == *.sh ]]; then shell=bash; else continue; fi ;;
+            esac
+            seen=$((seen + 1))
+            "$shell" -n "$file" || wrong=$((wrong + 1))
+          done < <(git ls-files -z ':!*/vendor/*')
+          echo "$seen scripts, $wrong of them wrong"
+          ((seen > 0 && wrong == 0))

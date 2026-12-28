@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# The panels by their keys: overview, wallpapers, the list of keys, and leaving.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+if command -v node >/dev/null; then
+  node --input-type=module - "$repo" <<'JS' || { echo "FAILED: panels/keylist.mjs"; exit 1; }
+import assert from "node:assert"; import { readFileSync } from "node:fs"; import { pathToFileURL } from "node:url";
+const island = process.argv[2] + "/quickshell/.config/quickshell/island/";
+const { fold, near, find, halves, columns } = await import(pathToFileURL(island + "panels/keylist.mjs"));
+const all = JSON.parse(readFileSync(island + "keys.json")).keys;
+const key = (keys, does, group = "A") => ({ keys, does, group, near: "" });
+// Keys that differ only by consecutive numbers share a line; any other keeps its own.
+assert.deepEqual(fold([key(["Super", "6"], "Workspace 6"), key(["Super", "7"], "Workspace 7"), key(["Super", "8"], "Something"), key(["Super", "9"], "Workspace 9")]).map(k => [k.keys.at(-1), k.does]),
+  [["6 – 7", "Workspace 6 to 7"], ["8", "Something"], ["9", "Workspace 9"]]);
+assert.equal(near("niri: the first column. Hyprland: in Tall only.", "niri"), "The first column");
+assert.equal(near("niri: the first column. Hyprland: in Tall only.", "hyprland"), "In Tall only");
+assert.equal(near("xmonad only.", "xmonad"), "");
+assert.ok(find(all, "super shift w").every(k => k.keys.includes("W") && k.keys.includes("Shift")) && find(all, "super shift w").length);
+assert.ok(find(all, "Wallpaper next").length === 1);
+assert.deepEqual([halves(key([], "Go to a program, or start it: then b browser")).does, halves(key([], "Go to a program, or start it: then b browser")).more], ["Go to a program, or start it", "Then b browser"]);
+for (const kind of ["xmonad", "niri", "hyprland"]) for (const group of new Set(all.map(k => k.group))) for (const n of [1, 2, 3]) {
+  const rows = [{ head: group }, ...all.filter(k => k.group === group && k.on.includes(kind))], out = columns(rows, n, 40);
+  assert.deepEqual(out.flat(), rows, "every row once, in order");
+  assert.ok(out.every(c => !c.at(-1)?.head || rows.length === 1), "no heading alone at the end of a column");
+}
+JS
+  ok "the list of keys: numbers in one line, notes only for this desktop, one letter finds that key, columns keep their order"
+fi
+
+begin 1600x1000
+seen() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["screens"][d["focus"]]["ws"] + 1 if sys.argv[2]=="ws" else sum(len(w["wins"]) for w in d["ws"]))' "$dir/run/xmonad/_DESK" "$1"; }
+on() { [ "$(seen ws)" = "$1" ]; }
+has() { [ "$(seen windows)" = "$1" ]; }
+paper() { [ "$(ask wallpaper)" = "$1" ]; }
+# How much of the screen has exactly this colour, in pixels.
+much() { "$desk" shot "$out/now.png"; magick "$out/now.png" -alpha off -fill black +opaque "$1" -fill white -opaque "$1" -format '%[fx:round(mean*w*h)]' info:; }
+shows() { for _ in $(seq 20); do [ "$(much "$1")" -gt "$2" ] && return; sleep 0.2; done; return 1; }
+
+# --- The overview. A window on a hidden workspace, in a colour used nowhere else.
+key -M logo -k 4 -m logo; wait_ on 4
+QT_QUICK_BACKEND=software WINDOW_COLOUR="#40c0a0" WINDOW_TITLE=far "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+for _ in $(seq 100); do has 1 && break; sleep 0.1; done; has 1 || fail "the window did not open"
+sleep 0.8; key -M logo -k 1 -m logo; wait_ on 1; sleep 0.6
+[ "$(much "#40c0a0")" = 0 ] || fail "the window shows before the overview is open"
+ask open overview; opened overview; "$desk" keyed overview
+shows "#40c0a0" 20000 || fail "the overview does not show what the window looks like"
+ok "the overview shows a window on a hidden workspace as it looks"
+key -k Down -k Return; opened ""
+wait_ on 4 || fail "Down and Enter in the overview went to $(seen ws), not 4"
+ask open overview; opened overview; "$desk" keyed overview; key -k Up -k Right -k Return; wait_ on 2 || fail "Up, Right and Enter went to $(seen ws), not 2"
+ok "the arrows move between the workspaces, and Enter goes there"
+
+# By the mouse: from the fourth workspace, in the lower row, to the first. The points are their middles at 1600x1000.
+at_() { [ "$(python3 -c 'import json,sys; print([i + 1 for i, w in enumerate(json.load(open(sys.argv[1]))["ws"]) if w["wins"]])' "$dir/run/xmonad/_DESK")" = "[$1]" ]; }
+at_ 4 || fail "the window is not on the fourth workspace"
+ask open overview; opened overview; rest
+{ echo "m 606 410 1600 1000"; echo "s 120"; echo "b 272 1"; echo "s 80"
+  for i in 1 2 3 4 5 6 7 8; do echo "m $((606 - 24 * i)) $((410 - 34 * i)) 1600 1000"; echo "s 40"; done
+  echo "s 100"; echo "b 272 0"; echo "s 100"; echo "m 800 900 1600 1000"; } >"$dir/kin"
+wait_ at_ 1 || fail "the window was dragged to the first workspace and is not there"
+is_open overview || fail "dragging closed the overview"
+ok "a window dragged onto another workspace is there"
+rest
+{ echo "m 414 240 1600 1000"; echo "s 120"; echo "b 272 1"; echo "s 80"
+  for i in 1 2 3 4 5 6 7 8; do echo "m $((414 + 24 * i)) $((240 + 21 * i)) 1600 1000"; echo "s 40"; done; echo "s 200"; } >"$dir/kin"
+sleep 0.9; key -k Escape; sleep 0.3; is_open overview || fail "Escape with a window in the hand closed the overview"
+{ echo "b 272 0"; echo "s 100"; echo "m 800 900 1600 1000"; } >"$dir/kin"
+sleep 0.6; at_ 1 || fail "Escape did not put the window back"
+key -k Escape; opened ""
+ok "Escape in the middle of a drag puts the window back, and closes nothing"
+
+# Each has its tile before anybody goes there: alone on an empty workspace it fills it, and the one left behind closes up.
+key -M logo -k 1 -m logo; wait_ on 1; sleep 0.6
+places() { python3 -c 'import json,sys; print(*["%d:%d,%d,%d,%d" % (i + 1, *(w[k] for k in "xywh")) for i, s in enumerate(json.load(open(sys.argv[1]))["ws"]) for w in s["wins"]])' "$dir/run/xmonad/_DESK"; }
+whole=$(places); whole=${whole#*:}
+QT_QUICK_BACKEND=software WINDOW_COLOUR="#c04080" WINDOW_TITLE=second "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+for _ in $(seq 100); do has 2 && break; sleep 0.1; done; has 2 || fail "the second window did not open"
+sleep 0.8; [[ $(places) != *":$whole"* ]] || fail "two windows, and one still has all the room: $(places)"
+key -M logo -k 2 -m logo; wait_ on 2; sleep 0.6
+sent=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["ws"][0]["wins"][0]["id"])' "$dir/run/xmonad/_DESK")
+"$desk" run python3 -c 'import glob,os,socket,sys; s=socket.socket(socket.AF_UNIX); s.connect(glob.glob(os.environ["XDG_RUNTIME_DIR"]+"/xmonad-river-*.sock")[0]); s.sendall(b"command _NET_WM_DESKTOP %s 2\n" % sys.argv[1].encode()); s.recv(99)' "$sent"
+laid() { [ "$(places)" = "1:$whole 3:$whole" ]; }
+wait_ laid || fail "not both have the room of one alone ($whole): $(places)"
+# Neither has drawn itself at that size yet: the picture of the one left behind is half as wide as its card, which is full all the same.
+ask open overview; opened overview
+for c in "#40c0a0" "#c04080"; do shows "$c" 20000 || fail "the card of $c is not full in the overview: $(much "$c") pixels"; done
+"$desk" shot "$out/overview-larger.png"; key -k Escape; opened ""
+ok "a card larger than its window's picture is full"
+key -M logo -k 3 -m logo; wait_ on 3; sleep 0.6; laid || fail "it is somewhere else once one is there: $(places)"
+ok "a window sent to an empty workspace has its tile at once, and the one left behind too"
+key -M logo -k 2 -m logo; wait_ on 2
+
+# --- Wallpapers: tried on, and taken back.
+now=$(ask wallpaper)
+ask open wallpapers; opened wallpapers; "$desk" keyed wallpapers; sleep 0.4
+key -k End -k space; last=$(ask wallpapers | tail -1)
+wait_ paper "$last" || fail "Space did not put up $last, but $(ask wallpaper)"
+is_open wallpapers || fail "Space closed the wallpapers"
+key -k Escape; opened ""; wait_ paper "$now" || fail "Escape left $(ask wallpaper), not $now"
+ask open wallpapers; opened wallpapers; "$desk" keyed wallpapers; sleep 0.4; first=$(ask wallpapers | head -1)
+key -k Home -k Return; opened ""; wait_ paper "$first" || fail "Home and Enter gave $(ask wallpaper), not $first"
+ok "Space tries a wallpaper on, Escape brings back the one before, Enter keeps"
+
+# --- The list of keys.
+ask open keys; opened keys; "$desk" keyed keys; key float; sleep 0.3; key -k Escape; sleep 0.3
+is_open keys || fail "Escape closed the keys while something was written"
+key -k Down -k Down -k Next; key -k Escape; opened ""
+ok "in the list of keys Escape first clears what was typed, and then closes"
+
+# --- Leaving. Red asks for the second press; here nothing is ever pressed twice in time.
+red="#f38ba8"
+ask open power; opened power; "$desk" keyed power; rest; [ "$(much $red)" -lt 50 ] || fail "something is armed before any key"
+key -k Right -k Right -k space; shows $red 3000 || fail "Log out does not ask"
+is_open power || fail "one press was enough"
+sleep 3.2; rest; [ "$(much $red)" -lt 50 ] || fail "it is still armed after three seconds"
+key -k Return; shows $red 3000 || fail "it does not ask again"
+key -k Right; sleep 0.8; [ "$(much $red)" -lt 50 ] || fail "moving on leaves it armed"
+key -k Escape; opened ""
+ok "Log out asks once more in red, and forgets it after three seconds or when another is chosen"
+ask open quit; opened quit; shows $red 3000 || fail "Super+Shift+Q does not ask"
+ask close; ask open quit; opened quit; rest; [ "$(much $red)" -ge 3000 ] || fail "closed and pressed again at once, Super+Shift+Q does not ask"
+key -k Escape; opened ""
+ok "Super+Shift+Q asks at once, also while it is still closing"
+clean

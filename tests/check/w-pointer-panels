@@ -1,0 +1,711 @@
+#!/usr/bin/env python3
+# Every panel by the pointer alone, with real moves, clicks, drags and the wheel (the wallpapers: w-shabon).
+#   w-pointer-panels [launcher overview layouts adjust desktops keys windows files power choose first emoji sure guard private questions found menu lies todos]
+#   PICTURES=light w-pointer-panels      in that theme, with a picture after each part
+#   ISLAND=FOLDER w-pointer-panels       with the island in that folder, to compare
+# Nothing is really shut down, restarted or opened: this runs a copy of the island that only records it.
+import json, os, re, shutil, subprocess, sys, time
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+repo, desk = here.parent.parent, here / "desk"
+home = Path(os.environ.get("DESK_DIR", "/tmp/xmonad-wayland-desk"))
+out = Path(os.environ.get("CHECK_OUT", "/tmp")) / "w-pointer-panels"
+shutil.rmtree(out, ignore_errors=True)
+out.mkdir(parents=True)
+os.environ["PATH"] = f"{here}/.tools/bin:" + os.environ["PATH"]
+tools = here / ".tools"
+table = out / "table"
+bad, wheel = [], b"w %d %d" in Path(shutil.which("vinput")).resolve().read_bytes()
+pictures = os.environ.get("PICTURES")
+LEFT, RIGHT, MIDDLE = 272, 273, 274
+
+
+class Wrong(Exception):
+    pass
+
+
+def run(*words, **more):
+    return subprocess.run([str(desk), *map(str, words)], capture_output=True, text=True, **more)
+
+
+def ipc(*words):
+    for _ in range(3):
+        r = run("run", "qs", "ipc", "-p", table / "table.qml", "call", "table", *words)
+        if r.returncode == 0:
+            return r.stdout.strip()
+        time.sleep(0.2)
+    raise Wrong(f"the table does not answer: {r.stderr[-300:]}")
+
+
+def ask(what):
+    r = json.loads(ipc("ask", what))
+    if isinstance(r, str) and r.startswith("WRONG "):
+        raise Wrong(f"{r[6:]} in {what}")
+    return r
+
+
+def true(what, why, seconds=3):
+    """Waits until this JavaScript holds; fails after that many seconds."""
+    end = time.time() + seconds
+    while True:
+        if ask(f"!!({what})"):
+            return
+        if time.time() > end:
+            raise Wrong(f"{why} (not so: {what}; done: {ask('JSON.stringify(Array.of(Desk.panel, Desk.ran, Desk.sent.slice(-3)))')})")
+        time.sleep(0.05)
+
+
+def rest():
+    for _ in range(100):
+        if ipc("moving") == "0":
+            return
+        time.sleep(0.05)
+    raise Wrong("it does not come to rest")
+
+
+def put(file, **given):
+    move(1590, 990)
+    said = ipc("put", file, json.dumps(given))
+    if said:
+        raise Wrong(f"{file}: {said}")
+    true("stage.item", f"{file} was not made", 10)
+    rest()
+
+
+def pointer(*lines):
+    with open(home / "kin", "w") as f:
+        f.write("\n".join(lines) + "\n")
+    time.sleep(sum(int(l.split()[1]) for l in lines if l.startswith("s ")) / 1000 + 0.12)
+
+
+def step(x, y):
+    return f"m {round(x)} {round(y)} 1600 1000"
+
+
+def move(x, y):
+    # Two steps, as with a hand: a panel ignores the first, which only tells it where the pointer is.
+    pointer(step(x - 3, y - 2), "s 20", step(x, y), "s 40")
+
+
+def place(what, dx=0.5, dy=0.5):
+    r = json.loads(ipc("where", what))
+    if isinstance(r, str):
+        raise Wrong(f"{what} is not there: {r[6:]}")
+    return r[0] + r[2] * dx, r[1] + r[3] * dy
+
+
+def hover(what, dx=0.5, dy=0.5):
+    move(*place(what, dx, dy))
+
+
+def click(what, dx=0.5, dy=0.5, button=LEFT, times=1):
+    x, y = place(what, dx, dy)
+    move(x, y)
+    pointer(*[l for _ in range(times) for l in (f"b {button} 1", "s 40", f"b {button} 0", "s 60")])
+
+
+def drag(a, b, let_go=True):
+    way = [step(a[0] + (b[0] - a[0]) * i / 10, a[1] + (b[1] - a[1]) * i / 10) for i in range(11)]
+    pointer(way[0], "s 40", f"b {LEFT} 1", "s 60", *[l for w in way for l in (w, "s 25")], "s 60", *([f"b {LEFT} 0", "s 60"] if let_go else []))
+
+
+def key(*names):
+    run("key", *[w for n in names for w in ("-k", n)])
+
+
+def roll(what, down, right=0, dx=0.5):
+    hover(what, dx)
+    pointer(*[l for _ in range(abs(down or right)) for l in (f"w {(right > 0) - (right < 0)} {(down > 0) - (down < 0)}", "s 30")])
+
+
+def window(title, ws=None):
+    run_ = [str(desk), "run", "setsid", "qs", "-p", str(here / "window.qml")]
+    subprocess.Popen(run_, env={**os.environ, "QT_QUICK_BACKEND": "software", "WINDOW_TITLE": title}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    true(f"Desk.windows.some(w => w.title === '{title}' && w.w)", f"the window {title} did not open", 12)
+
+
+HINT = "win.all(panel, i => i.said !== undefined && i.does !== undefined).find(i => i.said[0] === '%s')"
+
+
+# ---- The panels.
+def overview():
+    window("one"), window("two"), window("three")
+    put("panels/Overview", room=1600)
+    ws = "win.all(panel, i => i.rim !== undefined)[%d]"
+    win_ = "win.find(i => i.win?.title === '%s' && i.px !== undefined)"
+    hover(ws % 2, 0.5, 0.4)
+    true("panel.at === 2", "hovering does not choose a workspace")
+    hover(win_ % "one", 0.5, 0.5)
+    click(win_ % "one", 0.5, 0.5, MIDDLE)
+    true("!Desk.windows.some(w => w.title === 'one')", "a middle click does not close a window")
+    hover(win_ % "two", 0.5, 0.5)
+    rest()
+    click("win.find(i => i.text === 'close' && i.size)")
+    true("!Desk.windows.some(w => w.title === 'two')", "the cross does not close a window")
+    print("ok: a middle click and the cross close a window")
+    # Held near its left edge: it goes where the pointer is, though its middle is elsewhere.
+    a, b = place(win_ % "three", 0.06, 0.5), place(ws % 1, 0.03, 0.4)
+    drag(a, b)
+    true("Desk.windows.find(w => w.title === 'three').ws === 1", "a window let go over the second workspace is not there")
+    a = place(win_ % "three", 0.3, 0.5)
+    drag(a, (a[0] + 60, a[1] + 20))
+    time.sleep(0.4)
+    true("Desk.windows.find(w => w.title === 'three').ws === 1 && Desk.here.ws === 0", "let go where it was, something happened")
+    print("ok: a dragged window lands where the pointer is")
+    click(ws % 3, 0.3, 0.95)
+    true("Desk.here.ws === 3", "a click on the name of an empty workspace does not go there")
+    ask("Desk.view(0)")
+    print("ok: a click on a workspace's name goes there, even if it is empty")
+
+
+def layouts():
+    put("panels/Layouts")
+    ask("panel.said = { now: 'Tall', over: '', space: [16, 9], layouts: [] }, panel.before = 'Tall', panel.at = 0, 1")
+    card = "win.all(panel, i => i.tiles !== undefined)[%d]"
+    click(card % 4)
+    true("panel.at === 4", "a click does not choose a layout")
+    ask("Desk.panel = 'layouts', 1")
+    click(HINT % "Esc")
+    true("Desk.panel === ''", "a click on Back to Tall does nothing")
+    print("ok: one click tries a layout, another goes back")
+
+
+def adjust():
+    ask("Focus.adjust('blur', 60), 1")
+    time.sleep(0.5)
+    put("panels/Adjust")
+    bar = "win.all(panel, i => i.symbol === 'blur_on' && i.most !== undefined)[0]"
+    a, b = place(bar, 0.6), place(bar, 0.9)
+    drag(a, b)
+    true("Math.abs(Focus.blur - 0.9) < 0.03 && panel.selected === 1", "the bar does not follow the pointer")
+    said = ask("Math.round(Focus.blur * 100)")
+    click("win.text('Reset to 60%')")
+    true("Focus.blur === 0.6", "Reset does nothing")
+    click(f"win.text('Back to {said}%')")
+    true(f"Math.round(Focus.blur * 100) === {said}", "a reset cannot be undone")
+    click(HINT % "Ctrl Backspace")
+    true("Focus.blur === 0.6 && Focus.size === 0.8 && Focus.grain === 0.3", "Reset all does not reset all of them")
+    print("ok: a value is dragged and reset, the reset is undone, and all are reset together")
+
+
+def desktops():
+    put("panels/Desktops")
+    ask("Desk.installed = ['xmonad', 'niri', 'hyprland'], 1")
+    click("win.text('Show it live')")
+    true("Desk.ran.length === 1 && Desk.ran[0].join(' ') === 'watari show niri'", "Show it live does not show niri")
+    click("win.all(panel, i => i.missing !== undefined)[2]", 0.4, 0.3)
+    true("Desk.ran.length === 2 && Desk.ran[1].join(' ') === 'watari to hyprland'", "a click does not move there")
+    print("ok: a click goes to a desktop, and its button shows it live")
+
+
+def keys():
+    put("panels/KeyList", room=1500)
+    click("win.all(panel, i => i.called === 'Island')[0]")
+    true("panel.group === 'Island'", "a click does not choose a group")
+    rest()
+    click("win.text('Calendar, and what is on')")
+    true("Desk.panel === 'calendar'", "a click on the line of the calendar does not open it")
+    ask("Desk.panel = '', panel.wants.text = 'float', 1")
+    click("win.text('Float the window, or put it back in the tiles')")
+    click(HINT % "Esc")
+    true("panel.wants.text === ''", "All of them does not clear what was typed")
+    print("ok: in the list of keys a click does what the island can do itself, and nothing elsewhere")
+
+
+def windows():
+    window("alpha"), window("beta")
+    put("panels/Browse", windows=True)
+    row = "win.find(i => i.way !== undefined && i.modelData.title === '%s')"
+    true(row % "alpha", "alpha is not in the list")
+    a, b = place(row % "alpha", 0.3), place("win.all(panel, i => i.seen !== undefined && i.wins !== undefined)[2]")
+    drag(a, b)
+    true("Desk.windows.find(w => w.title === 'alpha').ws === 1", "a row let go on the second workspace does not send its window")
+    time.sleep(0.3), rest()
+    hover(row % "alpha", 0.4)
+    click("win.find(i => i.name === 'Close it' && i.symbol)")
+    true("!Desk.windows.some(w => w.title === 'alpha')", "its cross does not close a window")
+    time.sleep(0.3), rest()
+    click(row % "beta", 0.3, 0.5, MIDDLE)
+    true("!Desk.windows.some(w => w.title === 'beta')", "a middle click does not close it")
+    print("ok: a window in the list is moved by dragging it, and closed by its cross or a middle click")
+
+
+def files():
+    folder = home / "home/Harbour"
+    folder.mkdir(exist_ok=True)
+    for n in range(12):
+        (folder / f"tide {n}.md").write_text(f"{n}\n")
+    put("panels/Browse", windows=False)
+    click("win.text('kind:image')")
+    true("panel.wants.text === 'kind:image '", "a click on a filter does not add it")
+    click("win.text('kind:image')")
+    true("panel.wants.text === ''", "a second click does not take it out")
+    ask("panel.wants.text = 'tide', 1")
+    row = "win.all(panel, i => i.kept !== undefined && i.way !== undefined).sort((a, b) => a.index - b.index)[%d]"
+    true("win.all(panel, i => i.kept !== undefined && i.way !== undefined).length > 4", "nothing was found", 8)
+    time.sleep(0.4), rest()
+    hover(row % 1, 0.3)
+    click("win.find(i => i.name === 'Collect it' && i.symbol)")
+    true("panel.shelf.length === 1", "Collect it does nothing")
+    hover(row % 2, 0.3)
+    click("win.find(i => i.name === 'Look inside' && i.symbol)")
+    true("panel.previewing", "Look inside does nothing")
+    rest()
+    look = "win.find(i => i.done !== undefined && i.footY !== undefined)"
+    true(look + "?.content", "the preview stays empty")
+    # From one file to the next the preview is never empty.
+    for _ in range(4):
+        was = ask(look + ".content")
+        key("Down")
+        if not ask(look + ".there"):
+            raise Wrong("the preview is empty while the next file is read")
+        true(f"{look}.content && {look}.content !== {json.dumps(was)}", "the preview does not follow")
+    click(HINT % "Esc")
+    true("!panel.previewing", "Back does not fold it away")
+    rest()
+    click(HINT % "Ctrl Shift S")
+    true("panel.shelf.length === 0", "Take all out does nothing")
+    print("ok: a file shows its buttons under the pointer, and a click adds a filter or takes it out")
+
+
+def power():
+    put("panels/Power")
+    way = "win.all(panel, i => i.asks !== undefined)[%d]"
+    click(way % 4, times=2)
+    true("panel.sure === 4", "a click on Shut down does not ask")
+    if ask("Leaving.left"):
+        raise Wrong("a double click was enough to shut down")
+    time.sleep(0.4)
+    click(way % 4, button=RIGHT)
+    if ask("Leaving.left"):
+        raise Wrong("a right click counts as the second press")
+    true("panel.sure < 0", "it stays armed", 5)
+    rest()
+    ask("Desk.panel = 'power', 1")
+    click(way % 3)
+    click(HINT % "Esc")
+    true("Desk.panel === '' && !Leaving.left", "No does not close it")
+    true("panel.sure === -1", "it is still armed after No, and would act on one click if opened again at once")
+    put("panels/Power")
+    click(way % 4)
+    time.sleep(0.4)
+    click(way % 4)
+    true("Leaving.left === 'off'", "a second click does not do it")
+    print("ok: leaving takes two separate left clicks, not a double click, and one click on No calls it off")
+
+
+def choose():
+    put("panels/Choose")
+    ask("panel.asked = { id: 1, title: 'Which', symbol: 'list', hint: '', free: false, fresh: '', help: [['Enter', 'Go']], rows: Array.from({ length: 60 }, (_, i) => ({ name: 'row ' + i, about: '', symbol: '' })) }, 1")
+    rows = "win.find(i => i.currentIndex !== undefined && i.positionViewAtIndex)"
+    hover(rows, 0.5, 0.5)
+    at = ask(rows + ".currentIndex")
+    if not 2 <= at <= 4:
+        raise Wrong(f"hovering chooses {at}")
+    key(*["Down"] * 12)
+    time.sleep(0.5)
+    now = ask(rows + ".currentIndex")
+    if now != at + 12:
+        raise Wrong(f"twelve down from {at} is {now}: the list moved under the resting pointer and took the choice")
+    print("ok: keys keep the choice while the list moves under a resting pointer")
+    if wheel:
+        roll(rows, 3), time.sleep(0.5)
+        true(rows + f".contentY > 300 && {rows}.currentIndex >= {at}", "the wheel does not scroll the rows")
+    ask("Desk.panel = 'choose', Desk.sent = [], 1")
+    click(rows + ".itemAt(20, " + rows + ".contentY + 60)")
+    true("Desk.sent.length === 1 && Desk.sent[0].startsWith('_ASKED 1 row 0 ')", "a click does not answer")
+    print("ok: one click answers a question")
+
+
+ROW = "{ id: '', name: '%s', about: '', symbol: 'apps', end: 'one', run: () => {}%s }"
+
+
+def first():
+    put("picker/First", width=700)
+    more = ", more: [" + ", ".join(ROW % (n, "") for n in ("Open", "Pin")) + "]"
+    ask("panel.programs = [" + ", ".join(ROW % (n, more) for n in ("Reef", "Tide")) + "], panel.wins = [" + ROW % ("harbour", ", close: () => win.heard = [...win.heard, 'close']")
+        + "], panel.chosen.connect(() => win.heard = [...win.heard, panel.row.name]), 1")
+    rest()
+    click("win.text('Tide')", button=RIGHT)
+    true("panel.asked?.name === 'Tide' && win.text('Pin')", "a right click does not show more actions")
+    click("win.text('Back')")
+    true("!panel.asked && panel.at === 1", "Back does not lead back")
+    hover("win.text('Reef')")
+    click("win.find(i => i.text === 'more_horiz')")
+    true("panel.asked?.name === 'Reef'", "the dots do nothing")
+    click("win.text('Pin')")
+    true("win.heard.join() === 'Pin'", "the action that was clicked does not run")
+    hover("win.text('harbour')")
+    click("win.find(i => i.text === 'close' && i.size)")
+    true("win.heard.join() === 'Pin,close'", "a window's cross does nothing, or more than that")
+    print("ok: a right click or the dots show more actions for a program, and a window has its cross")
+
+
+def emoji():
+    put("picker/Emoji", width=700)
+    ask("panel.live = true, panel.groups = [0, 1, 2, 3].map(g => ({ name: 'Group ' + g, list: Array.from({ length: 95 }, (_, i) => ({ glyph: String.fromCodePoint(0x1F300 + 95 * g + i), name: 'n' + i, about: '' })) })), 1")
+    rest()
+    view = "win.find(i => i.contentY !== undefined)"
+    hover(view, 0.33, 0.5)
+    at = ask("panel.at")
+    if at < 10:
+        raise Wrong("hovering does not choose an emoji")
+    if wheel:
+        roll(view, 4, dx=0.33), time.sleep(0.6), rest()
+        true(f"panel.at === {at} && {view}.contentY > 88", "the wheel does not scroll the sheet, or changes the choice")
+    ask("panel.group(1), 1"), rest()
+    x = ask("panel.at")
+    time.sleep(0.3)
+    true(f"panel.at === {x} && {x} >= 95", "the sheet moved under a resting pointer and that changed the choice")
+    print("ok: the emoji keep the choice while the sheet moves under the pointer")
+
+
+def programs(*more):
+    """Installs three programs for the launcher to find, and any others named."""
+    apps = home / "home/.local/share/applications"
+    apps.mkdir(parents=True, exist_ok=True)
+    for name in ("Anchor", "Buoy", "Cove", *more):
+        (apps / f"{name.lower()}.desktop").write_text(f"[Desktop Entry]\nType=Application\nName={name}\nExec=true\nActions=new;\n[Desktop Action new]\nName=New window\nExec=true\n")
+
+
+def launcher():
+    programs()
+    put("panels/Picker", kind="launcher", shown=True)
+    page = "win.find(i => i.tops !== undefined)"
+    true(page + ".programs.some(p => p.name === 'Cove')", "the programs are not there", 10)
+    rest()
+    click("win.text('Cove')", button=RIGHT)
+    true(f"{page}.asked && {page}.tops.some(t => t.name === 'New window')", "the program's own actions are not there")
+    click("win.text('Pin')")
+    true(f"!{page}.asked && {page}.programs[0].name === 'Cove' && Desk.ran.length === 0", "Pin does not put it first")
+    click("win.text('Cove')", button=RIGHT)
+    click("win.text('Unpin')")
+    true(f"{page}.programs[0].name !== 'Cove'", "Unpin leaves it first")
+    click(HINT % ">")
+    true("panel.wants.text === '>'", "a click on Commands does nothing")
+    print("ok: in the launcher a program is pinned and unpinned, and a click starts a command")
+    # What was chosen opens its window while the launcher is still closing.
+    ask("panel.wants.text = 'zequa', 1")
+    rest()
+    rows = ask("panel.rows.length")
+    ask("panel.shown = false, 1")
+    window("zequa")
+    if ask("panel.rows.length") != rows:
+        raise Wrong("a window that opens while the launcher closes comes in as a row")
+    ask("panel.shown = true, 1")
+    ask("panel.wants.text = 'zequa', 1")
+    true("panel.rows.length === %d" % (rows + 1), "the window is not found once it is there")
+    ask("Desk.closeWindow(Desk.windows.find(w => w.title === 'zequa').id), 1")
+    print("ok: the launcher's rows stay as they are while it closes")
+
+
+DANGER = "win.all(panel, i => i.asking !== undefined && i.row?.id === '%s')[0]"
+
+
+def held(ms):
+    """Holds Enter down on the keyboard, so that it repeats."""
+    pointer("d 28", f"s {ms}", "u 28")
+
+
+def sure():
+    """Launcher rows that cannot be undone ask first, and the choice stays while files still arrive."""
+    off = DANGER % "m-poweroff"
+    programs()
+    put("panels/Picker", kind="launcher", shown=True)
+
+    def asks(word):
+        ask("panel.wants.text = '', Desk.ran = [], Desk.panel = 'launcher', panel.wants.text = '>shut down', 1")
+        true("panel.row?.id === 'm-poweroff'", "Shut down is not the first row")
+        rest()
+    asks("held")
+    held(1600)
+    true("panel.armed === 'm-poweroff'", "Enter held does not leave it asking")
+    if ask("Desk.ran.length"):
+        raise Wrong("Enter held was enough to shut down")
+    key("Escape")
+    true("panel.armed === '' && Desk.panel === 'launcher'", "Escape does not only take the question back")
+    asks("twice")
+    click(off, 0.4, times=2)
+    true("panel.armed === 'm-poweroff'", "a double click does not leave it asking")
+    if ask("Desk.ran.length"):
+        raise Wrong("a double click was enough to shut down")
+    click(HINT % "Esc")
+    true("panel.armed === '' && Desk.panel === 'launcher'", "a click on No does not only take the question back")
+    asks("yes")
+    key("Return")
+    true("panel.armed === 'm-poweroff'", "Enter does not ask")
+    key("Return")
+    true("Desk.ran.length === 1 && Desk.ran[0].join(' ') === 'systemctl poweroff'", "a second Enter does not do it")
+    print("ok: Enter held and a double click on Shut down only ask, No and Escape take it back, a second Enter does it")
+
+    # The pointer was over the rows, and now rests where the second row will appear.
+    ask("Desk.panel = 'launcher', panel.wants.text = 'e', 1")
+    rest(), move(400, 200), move(420, 210)
+    ask("panel.wants.text = '>shut down', 1")
+    rest(), move(504, 236)
+    ask("panel.files = [], panel.wants.text = 'anc', 1")
+    true("panel.rows.length > 1 && panel.rows[0].name === 'Anchor'", "Anchor is not found", 10)
+    time.sleep(1)
+    rest()
+    true("panel.row.name === 'Anchor'", "a row that came under the resting pointer took the choice")
+    key("Up")
+    true("panel.row.verb === 'Search'", "Up from the first is not the last")
+    was = ask("panel.rows.length")
+    ask("panel.files = [1, 2, 3].map(n => ({ name: 'anc' + n, about: '~/Harbour', symbol: 'draft', verb: 'Open', run: () => {} })), 1")
+    true(f"panel.rows.length === {was + 3}", "the files did not come")
+    time.sleep(0.3)
+    true("panel.row.verb === 'Search'", "files that arrived took the choice")
+    ask("panel.wants.text = 'anch', 1")
+    true("panel.rows[0] === panel.row", "typing on does not go back to the first row")
+    print("ok: the choice stays when files arrive, typing on goes back to the first row, and a resting pointer chooses nothing")
+
+
+FLOW = """import QtQuick
+QtObject {
+	property string message: "Authentication is needed to run the harbour"
+	property bool isResponseRequired: true
+	property string inputPrompt: "Password: "
+	property string supplementaryMessage: ""
+	property bool supplementaryIsError: false
+	property var got: []
+	property bool no: false
+	signal authenticationFailed()
+	function submit(word) { got = [...got, word]; isResponseRequired = false; }
+	function cancelAuthenticationRequest() { no = true; }
+	function wrong() { authenticationFailed(); isResponseRequired = true; }
+}"""
+
+
+def guard():
+    """The password question. A stand-in replaces polkit's AuthFlow, because there is no polkit here."""
+    def begin():
+        ask("Guard.flow = Qt.createQmlObject(" + json.dumps(FLOW) + ", win), 1")
+        true("Desk.panel === 'ask'", "a question does not open the panel")
+        rest()
+    put("panels/Ask")
+    begin()
+    run("key", "tide")
+    true("panel.wants.text === 'tide'", "the field does not hear the keys")
+    key("Return")
+    true("Guard.flow.got.join() === 'tide' && panel.wants.text === '' && win.text('One moment…')", "Enter does not send it and say One moment")
+    run("key", "x")
+    key("Return")
+    true("Guard.flow.got.length === 1", "a second password was sent before the answer to the first")
+    ask("Guard.flow.wrong(), 1")
+    true("win.text('That was not it. Once more') && panel.wants.text === ''", "it does not say that the password was wrong")
+    rest()
+    run("key", "r")
+    true("!panel.said", "it still says so while the next one is typed")
+    ask("panel.wants.text = '', 1")
+    run("key", "reef")
+    key("Return")
+    true("Guard.flow.got.join() === 'tide,reef' && win.text('One moment…')", "the second is not sent")
+    ask("Guard.flow.supplementaryMessage = 'Touch your key', 1")
+    true("win.text('Touch your key')", "One moment hides what polkit says")
+    ask("Guard.flow = null, 1")
+    true("Desk.panel === ''", "a right password does not close it")
+    begin()
+    true("!panel.said && !panel.sent && panel.wants.text === ''", "the next question still has something from the last one")
+    run("key", "half")
+    ask("win.heard = [Guard.flow], 1")
+    key("Escape")
+    true("win.heard[0].no && Desk.panel === '' && win.heard[0].got.length === 0", "Escape does not cancel")
+    print("ok: a wrong password is reported and cleared, a right one closes the panel, Escape cancels, and the next question starts empty")
+
+
+LIST = "win.find(i => i.currentIndex !== undefined && i.positionViewAtIndex)"
+
+
+def slides(name, few, many, at, dy=150, count=LIST + ".count"):
+    """The pointer moves from the only row to below it, and rests there while more rows arrive."""
+    ask(f"panel.wants.text = {json.dumps(few)}, 1")
+    true(f"{count} === 1", f"{name}: '{few}' does not leave one row", 8)
+    rest()
+    x, y = place(LIST + ".itemAtIndex(0)", 0.3)
+    move(x, y), move(x + 9, y)
+    move(x, y + dy)
+    ask(f"panel.wants.text = {json.dumps(many)}, 1")
+    true(f"{count} > 4", f"{name}: '{many}' does not bring more rows", 8)
+    time.sleep(0.6), rest()
+    if ask(at) != 0:
+        raise Wrong(f"{name}: a row that came under the resting pointer took the choice: {ask(at)}")
+    move(x, y + dy + 6)
+    now = ask(at)
+    if now < 1:
+        raise Wrong(f"{name}: moving the pointer chooses nothing")
+    key("Up"), rest()
+    if ask(at) != now - 1:
+        raise Wrong(f"{name}: Up from {now} is {ask(at)}")
+    print(f"ok: {name}: a row that slides under a resting pointer is not chosen, moving the pointer chooses one")
+
+
+def private():
+    programs("Dinghy", "Estuary", "Ferry", "Gull")
+    true("DesktopEntries.applications.values.some(e => e.name === 'Gull')", "the programs are not known", 10)
+    put("panels/Private")
+    true(LIST + ".count > 4", "there are no programs", 10)
+    slides("what the clipboard leaves out", "anchor", "", LIST + ".currentIndex")
+
+
+def questions():
+    put("panels/Choose")
+    ask("panel.asked = { id: 1, title: 'Which', symbol: 'list', hint: '', free: false, fresh: '', help: [['Enter', 'Go']], rows: Array.from({ length: 60 }, (_, i) => ({ name: 'row ' + i, about: '', symbol: '' })) }, 1")
+    slides("a question", "row 59", "", LIST + ".currentIndex")
+
+
+def found():
+    folder = home / "home/Harbour"
+    folder.mkdir(exist_ok=True)
+    for n in range(12):
+        (folder / f"tide {n}.md").write_text(f"{n}\n")
+    put("panels/Browse", windows=False)
+    slides("files", "tide 11", "tide", "panel.row")
+
+
+def menu():
+    put("panels/Picker", kind="menu", shown=True)
+    ask("Desk.menu = { prompt: '', lines: Array.from({ length: 30 }, (_, i) => 'line ' + i) }, 1")
+    # The launcher keeps places ready in its list where nothing stands yet.
+    slides("menu.sh", "line 29", "line", LIST + ".currentIndex", count="panel.filled")
+
+
+def under(name, file, at, spot, prepare="1", **given):
+    """The panel opens under a resting pointer, and then moves under it."""
+    put(file, **given)
+    ask(prepare), rest()
+    was, (x, y) = ask(at), place(spot, 0.4, 0.4)
+    ask("stage.setSource(''), 1")
+    move(x, y)
+    said = ipc("put", file, json.dumps(given))
+    if said:
+        raise Wrong(f"{file}: {said}")
+    ask(prepare), rest(), time.sleep(0.4)
+    if ask(at) != was:
+        raise Wrong(f"{name}: it opened under a resting pointer, and that took the choice: {was} -> {ask(at)}")
+    ask("stage.x += 24, 1"), rest(), time.sleep(0.4)
+    moved = ask(at)
+    ask("stage.x -= 24, 1")
+    if moved != was:
+        raise Wrong(f"{name}: it moved under a resting pointer, and that took the choice: {was} -> {moved}")
+    move(x + 8, y + 6)
+    if ask(at) == was:
+        raise Wrong(f"{name}: moving the pointer chooses nothing")
+    print(f"ok: {name}: opened or moved under a resting pointer it keeps its choice, moving the pointer changes it")
+
+
+SHEET = "panel.live = true, panel.groups = [0, 1, 2, 3].map(g => ({ name: 'Group ' + g, list: Array.from({ length: 95 }, (_, i) => ({ glyph: String.fromCodePoint(0x1F300 + 95 * g + i), name: 'n' + i, about: '' })) })), 1"
+
+
+def lies():
+    """The panels without a searchable list. All of them are tried, even after one fails."""
+    wrong = []
+    for name, file, at, spot, prepare in (
+            ("emoji", "picker/Emoji", "panel.at", "win.find(i => i.contentY !== undefined)", SHEET),
+            ("overview", "panels/Overview", "panel.at", "win.all(panel, i => i.rim !== undefined)[2]", "1"),
+            ("desktops", "panels/Desktops", "panel.at", "win.all(panel, i => i.missing !== undefined)[2]", "1"),
+            ("power", "panels/Power", "panel.at", "win.all(panel, i => i.asks !== undefined)[3]", "1"),
+            ("settings", "panels/Settings", LIST + ".currentIndex", LIST + ".itemAtIndex((" + LIST + ".currentIndex + 2) % " + LIST + ".count)", "panel.open('code'), 1")):
+        try:
+            under(name, file, at, spot, prepare, **({"width": 700} if name == "emoji" else {"room": 1600} if name == "overview" else {}))
+        except Wrong as e:
+            wrong.append(str(e))
+    if wrong:
+        raise Wrong("; ".join(wrong))
+    # A button that asks gets wider and pushes the others along under the pointer.
+    put("panels/Power")
+    ask("panel.at = 2, 1"), hover("win.all(panel, i => i.asks !== undefined)[3]", 0.04)
+    ask("panel.at = 2, 1"), key("Return")
+    true("panel.sure === 2", "Enter on Log out does not ask")
+    time.sleep(0.6)
+    true("panel.sure === 2 && panel.at === 2", "the button that got wider beside a resting pointer lost its question")
+    print("ok: power: a button that asks keeps its question while it gets wider beside a resting pointer")
+
+
+def todos():
+    """The pointer crosses a list of to-dos quickly: the light under it stays near it, and never lies over many rows."""
+    ask("Array.of('one', 'two', 'three', 'four', 'five', 'six', 'seven').forEach(t => Day.add(t)), 1")
+    put("stream/Tasks", live=True)
+    row = "win.all(panel, i => i.picked !== undefined && i.late !== undefined && i.held !== undefined).sort((a, b) => a.y - b.y)"
+    true(row + ".length === 7", "the to-dos are not there")
+    near = row + "[0].children.find(c => c.of !== undefined && c.on !== undefined).of"
+    high = ask(row + "[0].height")
+    ask("win.heard = [], 1")
+    ask("(n => n.pour.headYChanged.connect(() => { const p = n.pour; if (p.solid > 0.3) win.heard.push("
+        "Math.max(p.headY + p.headH, p.tailY + p.tailH) - Math.min(p.headY - p.headH, p.tailY - p.tailH)); }))(" + near + "), 1")
+    spots = [place(row + f"[{i}]", 0.7) for i in (6, 5, 4, 3, 2, 1)]
+    move(*spots[0])
+    time.sleep(0.5)
+    pointer(*[l for x, y in spots[1:] for l in (step(x, y), "s 25")])
+    time.sleep(0.6)
+    most = ask("win.heard.reduce((a, b) => Math.max(a, b), 0)")
+    if not most or most > 2.8 * high:
+        raise Wrong(f"the light under the pointer lies over {most} points, and a row has {high}")
+    print(f"ok: under a quick pointer the light of the to-dos covers {most / high:.1f} rows at most")
+
+
+ALL = [launcher, overview, layouts, adjust, desktops, keys, windows, files, power, choose, first, emoji, sure, guard, private, questions, found, menu, lies, todos]
+
+
+def lay():
+    """Makes a copy of the island that only records what it would do to the machine."""
+    shutil.copytree(os.environ.get("ISLAND") or repo / "quickshell/.config/quickshell/island", table, symlinks=False)
+    shutil.copy(here / "w-pointer-panels.qml", table / "table.qml")
+
+    def change(file, old, new):
+        text = (table / file).read_text()
+        assert text.count(old) == 1, f"{file}: {old}"
+        (table / file).write_text(text.replace(old, new))
+    change("panels/Picker.qml", "function exec(words) { return () => Desk.start(words); }", "function exec(words) { return () => { Desk.ran = [...Desk.ran, words]; }; }")
+    change("Guard.qml", "readonly property AuthFlow flow: maker.item?.flow ?? null", "property var flow: null")
+    change("Guard.qml", "active: !Desk.live", "active: false")
+    change("Leaving.qml", "Desk.start(way.words);", "left = way.name;")
+    change("Leaving.qml", "	function go(", "	property string left: \"\"\n	function go(")
+    change("Desk.qml", "function run(words: list<string>) { close(); start(words); }", "property var ran: []\n	property var sent: []\n	function run(words) { close(); ran = [...ran, Array.from(words)]; }")
+    # A change of desktops holds the panel until Watari has covered the screen. Here it only says so (w-cross has the real one).
+    change("Desk.qml", "changes.running = true;", "ran = [...ran, Array.from(words)]; close();")
+    change("Desk.qml", 'function send(text: string) { ask("command " + text); }', 'function send(text: string) { sent = [...sent, text]; if (!text.startsWith("_ISLAND_LAYOUT") && !text.startsWith("_ASKED")) ask("command " + text); }')
+
+
+def main():
+    parts = [p for p in ALL if p.__name__ in sys.argv[1:]] or ALL
+    r = run("start", "1600x1000")
+    (out / "desk.log").write_text(r.stdout + r.stderr)
+    if r.returncode:
+        print(r.stdout[-1500:], r.stderr[-1500:])
+        return 1
+    lay()
+    if pictures:
+        (home / "home/.local/state/xw").mkdir(parents=True, exist_ok=True)
+        (home / "home/.local/state/xw/theme").write_text(pictures + "\n")
+    log = open(out / "table.log", "w")
+    gl = [f"__EGL_VENDOR_LIBRARY_DIRS={tools}/share/glvnd/egl_vendor.d", f"LD_LIBRARY_PATH={tools}/lib", "LIBGL_ALWAYS_SOFTWARE=1", "GALLIUM_DRIVER=llvmpipe"]
+    subprocess.Popen([str(desk), "run", *gl, f"XDG_STATE_HOME={home}/home/.local/state", "setsid", "qs", "-p", str(table / "table.qml"), "--no-color"], stdout=log, stderr=log)
+    for _ in range(150):
+        if "Configuration Loaded" in (out / "table.log").read_text():
+            break
+        time.sleep(0.1)
+    time.sleep(0.8)
+    if not wheel:
+        print("note: this vinput has no wheel, so the wheel was not tested")
+    for p in parts:
+        try:
+            p()
+            if pictures:
+                run("shot", out / f"{pictures}-{p.__name__}.png")
+        except Wrong as e:
+            bad.append(p.__name__)
+            print(f"FAILED: {p.__name__}: {e}", flush=True)
+            run("shot", out / f"failed-{p.__name__}.png")
+    said = [l for l in (out / "table.log").read_text().splitlines() if re.search(r"binding loop|TypeError|ReferenceError|is not a type|Cannot assign|Unable to assign", l, re.I)]
+    if said:
+        bad.append("log")
+        print("FAILED: errors in the log\n  " + "\n  ".join(said[:12]))
+    return 1 if bad else 0
+
+
+try:
+    code = main()
+finally:
+    run("stop")
+sys.exit(code)

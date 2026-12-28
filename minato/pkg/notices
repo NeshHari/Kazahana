@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# The notices of all that others wrote and that is built into a program of ours, for its package. Minato's and
+# Utakata's call it, in the folder with the program's Cargo.lock:
+#
+#   notices PROGRAM LICENCE...     to stdout; PROGRAM is the one that was built, with the names in it, and
+#                                  the licences are those the package gives, named as SPDX has them
+#
+# Rust puts every library into the program itself, and nearly all their licences ask that the
+# notice goes along. They come from the sources that cargo has fetched, for just the libraries
+# that this build takes, so that nobody keeps a list by hand. A library that offers a choice is
+# taken under the first of LICENCE... that it offers. One that offers none of them, or a protocol
+# file that names no licence, ends this with an error: the PKGBUILD's "license" then needs a look.
+set -euo pipefail
+program=$(realpath "$1") given=("${@:2}")
+called=${program##*/}
+host=$(rustc --print host-tuple 2>/dev/null || rustc -vV | sed -n 's/^host: //p')
+wrong() { echo "notices: $1" >&2; exit 1; }
+
+# folder, name and version, licence, authors: a line each. What only helps to build (macros and
+# build scripts) is not in the program.
+wanted=$(cargo tree --locked --offline --target "$host" -p "$called" -e normal,no-proc-macro --prefix none --format '{p}' |
+	sed 's/ (.*//' | sort -u)
+crates=$(cargo metadata --locked --offline --format-version 1 --filter-platform "$host" |
+	jq -r '.workspace_members as $ours | .packages[] | select(.id as $id | $ours | index($id) | not) | [(.manifest_path | rtrimstr("/Cargo.toml")), .name + " v" + .version, .license // "", (.authors | join(", "))] | join("\u001f")')
+
+# The same text only once, over it all that it is for.
+declare -A heads=() texts=()
+order=()
+add() { # what it is for, text
+	local key
+	key=$(tr -s '[:space:]' ' ' <<<"$2" | sha256sum)
+	[[ ${heads[$key]:-} ]] || { order+=("$key"); texts[$key]=$2; }
+	heads[$key]+="$1"$'\n'
+}
+
+mit=$(awk '/^## MIT$/ { here = 1 } here && /^```$/ { exit } take { print } here && /^```text$/ { take = 1 }' ../THIRD-PARTY.md)
+[[ $mit == Permission* ]] || wrong "the text of the MIT licence is not in THIRD-PARTY.md any more"
+
+# Ours is what lies in this repository, such as Suikin beside Utakata, but not what others wrote and we keep in vendor.
+ours=$(cargo metadata --locked --offline --format-version 1 --filter-platform "$host" |
+	jq -r '.packages[] | select(.source == null and (.manifest_path | test("/vendor/[^/]+/Cargo.toml$") | not)) | .name + " v" + .version')
+wanted=$(grep -vxF -- "$ours" <<<"$wanted")
+
+count=0
+while IFS=$'\x1f' read -r folder name licence authors; do
+	grep -qxF -- "$name" <<<"$wanted" || continue
+	# "(A OR B) AND C" asks for one of the first two and for the third as well.
+	while IFS= read -r part; do
+		taken=
+		for one in "${given[@]}"; do
+			[[ " ${part//[\/()]/ } " != *" $one "* ]] || { taken=$one; break; }
+		done
+		[[ $taken ]] || wrong "$name is under \"$licence\", and the package gives: ${given[*]}"
+		file=
+		for try in "$folder/LICENSE-$taken" "$folder/LICENSE-$taken.md" "$folder/LICENSE-${taken%%-*}" "$folder"/LICENSE-"${taken^^}" "$folder/LICENSE-$(cut -d- -f1 <<<"${taken^^}")" "$folder/LICENSE" "$folder/LICENSE.txt" "$folder/LICENSE.md" "$folder/COPYING"; do
+			[[ -f $try ]] && { file=$try; break; }
+		done
+		# A licence file under an unexpected name is an error, not a reason to give no notice.
+		[[ $file ]] || [[ ! $(find "$folder" -maxdepth 1 \( -iname '*licen[cs]e*' -o -iname 'copy*' \)) ]] ||
+			wrong "$name has its licence, $taken, in a file whose name is not known here"
+		if [[ $file ]]; then add "$name ($taken)" "$(<"$file")"
+		elif [[ $taken == MIT ]]; then add "$name (MIT, without a file of its own), by $authors" "$mit"
+		else wrong "$name brings no text of its licence, $taken"; fi
+	done <<<"${licence// AND /$'\n'}"
+	# Apache's asks for this one too, where there is one.
+	[[ ! -f $folder/NOTICE ]] || add "$name (NOTICE)" "$(<"$folder/NOTICE")"
+	count=$((count + 1))
+	# The protocols from which code was generated say themselves whose they are.
+	case $name in wayland-*) from+=("$folder") ;; esac
+done <<<"$crates"
+((count == $(wc -l <<<"$wanted"))) || wrong "$count libraries were found, and the program takes others too"
+
+# The protocols built into the program: each interface has a table there, NAME_INTERFACE. The names
+# alone say nothing, since GNU's linker keeps all texts of a library of which one is used.
+spoken=$(nm "$program" | grep -oE '[A-Z][A-Z0-9_]*_INTERFACE') || wrong "no Wayland protocol names found in $program: was it stripped?"
+is_given() { local one; for one in "${given[@]}"; do [[ $one != "$1" ]] || return 0; done; return 1; }
+while IFS= read -r -d '' file; do
+	text=$(sed -n '/<copyright>/,/<\/copyright>/p' "$file" | sed -E 's/<!\[CDATA\[|\]\]>|<\/?copyright>//g; s/^[[:space:]]+//' | sed -e '/./,$!d')
+	case $(tr -s '[:space:]' ' ' <<<"$text") in
+		*"SPDX-License-Identifier: "*) licence=$(sed -n '/.*SPDX-License-Identifier: */ { s///p; q; }' <<<"$text") ;;
+		*"Permission is hereby granted, free of charge"*) licence=MIT ;;
+		*"use, copy, modify, distribute, and sell this software"*) licence=HPND-sell-variant ;;
+		*) wrong "$file does not say under which licence it is" ;;
+	esac
+	if ! is_given "$licence"; then
+		# A library can bring a protocol that the program never speaks. It has to be left out of the
+		# program then.
+		while IFS= read -r one; do
+			! grep -qxF -- "${one^^}_INTERFACE" <<<"$spoken" || wrong "${file##*/} is under $licence, and the program has $one from it"
+		done < <(sed -nE 's/.*<interface +name="([^"]+)".*/\1/p' "$file")
+		echo "notices: ${file##*/} ($licence) is not in the program, and left out" >&2
+		continue
+	fi
+	add "${file##*/}, a protocol ($licence)" "$text"
+done < <(find $([[ ! -d protocols ]] || echo protocols) "${from[@]}" -name '*.xml' -print0 | LC_ALL=C sort -z)
+
+# Rust's own library is in every program made with it.
+add "Rust's own library (MIT), by The Rust Project Developers and others: rust.html beside this names them all, where Rust brought it" "$mit"
+
+echo "Built into $called, each with the notice its licence asks for."
+[[ ! -f vendor/MINATO.md ]] || echo "What was changed in smithay and wayland-backend is in vendor/MINATO.md."
+echo "The rest that comes from others is in THIRD-PARTY.md."
+for key in "${order[@]}"; do
+	printf '\n%s\n\n%s\n%s\n' "$(printf '=%.0s' {1..80})" "$(LC_ALL=C sort -u <<<"${heads[$key]%$'\n'}")" ""
+	printf '%s\n' "${texts[$key]}"
+done

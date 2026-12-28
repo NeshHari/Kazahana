@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# What a step of the light under buttons costs the processor, in this island and in others.
+#   measure [ISLAND_FOLDER...]
+# ../shader-cost/effects measures what it costs the graphics card.
+own=$(cd "$(dirname "$0")" && pwd) here=$(cd "$(dirname "$0")/../../check" && pwd); . "$here/common.sh"
+begin 1280x800
+for f in "$repo/quickshell/.config/quickshell/island" "$@"; do
+  rm -rf "$out/cost"; cp -rL "$f" "$out/cost"; cp "$own/cost.qml" "$out/cost/honey-cost.qml"
+  echo "== ${f#"$repo"/}"
+  "$desk" run env QT_QUICK_BACKEND=software timeout 60 qs -p "$out/cost/honey-cost.qml" --no-color 2>&1 | grep -E "cost ms|Error|error"
+done

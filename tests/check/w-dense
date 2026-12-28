@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Every screen from 1280x800 to 4K: the panels fit on it, and pictures, icons and thin lines come out sharp.
+#
+# Black and white bars serve as the wallpaper, a screenshot, an icon and the picture in a notice. An image that is
+# loaded too small, or not placed on whole pixels, gives the bars grey edges, and those are counted on the screen.
+#   PART="3840x2160@1.5" does only that screen.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+all=$out
+rect() { "$desk" run qs ipc -c island call activities state | python3 -c 'import json,sys; print(*(json.load(sys.stdin).get("panel") or []))'; }
+# The wallpapers have no panel: there the largest bubble in front counts.
+bubble() { "$desk" run qs ipc -c island call shabon state | python3 -c 'import json,sys; b=max(json.load(sys.stdin).get("bubbles") or [{}], key=lambda b: b.get("near", 0)); print(*([b["x"]-b["r"], b["y"]-b["r"], 2*b["r"], 2*b["r"]] if b else []))'; }
+burst() { "$desk" run qs ipc -c island call shabon state | grep -q '"there":false'; }
+fits() { # the panel is whole on the screen, and large enough to be read
+  local x y w h; rest; read -r x y w h < <(if [ "$1" = wallpapers ]; then bubble; else rect; fi) || true
+  [ -n "${h:-}" ] && [ "$x" -ge 0 ] && [ "$y" -ge 0 ] && [ $((x + w)) -le "$wide" ] && [ $((y + h)) -le "$high" ] || fail "$1 does not fit $wide by $high: ${x:-} ${y:-} ${w:-} ${h:-}"
+}
+# How many grey pixels an edge between two bars has, on the row with the most edges.
+edges() { # name, the fewest edges allowed
+  sleep 0.7; rest; "$desk" shot "$out/$1.png"
+  read -r w h < <(magick identify -format '%w %h\n' "$out/$1.png")
+  magick "$out/$1.png" -colorspace gray -depth 8 gray:- | python3 -c '
+import sys
+name, w, h, least = sys.argv[1], *map(int, sys.argv[2:])
+d = sys.stdin.buffer.read()
+best = (0, 9, 0)
+for y in range(20, h * 3 // 4, 7):
+    row, n, grey, last, run, widest = d[y * w:(y + 1) * w], 0, 0, None, 0, 0
+    for v in row:
+        is_ = 0 if v < 45 else 1 if v > 215 else None
+        if is_ is None: run += 1; continue
+        # Straight from one bar into the other, not through something else in between.
+        if last is not None and is_ != last and run < 9: n += 1; grey += run; widest = max(widest, run)
+        last, run = is_, 0
+    # The widest edge is left out: it may be the last bar and the light round the picture. A blurred picture is blurred at every edge.
+    if n > 1: best = max(best, (n, (grey - widest) / (n - 1), y))
+n, grey, y = best
+print(f"{name}: {n} edges, {grey:.2f} grey pixels at each (row {y})")
+sys.exit(0 if n >= least and grey <= 0.85 else 1)' "$1" "$w" "$h" "$2" || fail "$1 is not sharp"
+}
+bars() { magick -size "$1" pattern:gray50 -threshold -1 -fill black -draw "$(for ((i = 0; i < ${1%x*}; i += 2 * $2)); do printf 'rectangle %d,0 %d,%d ' "$i" $((i + $2 - 1)) "${1#*x}"; done)" "$3"; }
+screen() {
+  local size=$1 s=${1#*@}; [[ $size == *@* ]] || s=1; out=$all/$size; mkdir -p "$out"
+  read -r wide high < <(python3 -c 'import sys; w,h=sys.argv[1].split("x"); s=float(sys.argv[2]); print(round(int(w)/s), round(int(h)/s))' "${size%@*}" "$s")
+  "$desk" start "$size" >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+  local h=$dir/home p at i; mkdir -p "$h/Pictures/Wallpapers"; cp "$all/wall.png" "$h/Pictures/Wallpapers/bars.png"; cp "$all/shot.png" "$h/Pictures/2026-01-01-12:00:00.png"
+  for p in weather control keys overview layouts files launcher clipboard; do ask open $p; opened $p; fits $p; done
+  ask open shelf; shown shelf; fits shelf; key -k space; for _ in $(seq 60); do "$desk" run qs ipc -c island call shelf state | grep -q '"sharp":true' && break; sleep 0.05; done; edges shelf 40
+  key -k Escape; ask close; rest
+  # The user's own pictures come after ours, or before: walk to where this one is.
+  ask open wallpapers; opened wallpapers; fits wallpapers
+  at=$(ask wallpapers | grep -n bars.png | cut -d: -f1) || fail "the picture is not among the wallpapers"
+  key -k Home; for ((i = 1; i < at; i++)); do key -k Right; done; rest; "$desk" shot "$out/wallpapers.png"
+  # The bubble bends it like a lens; as the wallpaper every bar has to be sharp.
+  key -k Return; wait_ burst || fail "the bubbles are still there"; edges wall 40
+  "$desk" run busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify 'susssasa{sv}i' Bars 0 "$all/icon.png" "A picture" "of bars" 0 1 image-path s "$all/sent.png" 0 >/dev/null
+  sleep 0.8; ask open notifications; shown notifications; fits notifications; key -k space; edges notice 12
+  clean; "$desk" stop
+  ok "$size, $wide by $high after scaling: everything fits and the bars are sharp"
+}
+rm -rf "$all"; mkdir -p "$all"; trap '"$desk" stop' EXIT
+bars 3840x2160 40 "$all/wall.png"; bars 2400x1200 30 "$all/shot.png"; bars 2400x1200 80 "$all/sent.png"; bars 256x256 32 "$all/icon.png"
+for one in ${PART:-3840x2160@2 3840x2160@1.5 2560x1440 1920x1080 1280x800}; do screen "$one"; done

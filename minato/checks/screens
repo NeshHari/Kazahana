@@ -1,0 +1,80 @@
+# Two screens: windows on each, plugging, and the programs that arrange them.
+. "$MINATO_HERE/checks/common"
+"$try" start 1920x1080,1280x720
+screens() { ask screens | grep "^screen $1 " | tail -1; }
+on() { ask screens | grep "^window $1 " | tail -1 | sed 's/.* //'; }
+is "the second screen lies to the right" "$(screens HEADLESS-2 | cut -d' ' -f3-5)" "1280x720 at 1920,0"
+"$try" window one '#89b4fa'; sleep 1.5
+o pointer 2500 300; o key logo+e; sleep 0.5; "$try" window two '#a6e3a1'; sleep 1.5
+is "a window opens on the screen that was chosen" "$(on 1) $(on 2)" "HEADLESS-1 HEADLESS-2"
+look; is "the first screen shows only its own" "$(at 960,540)" 89b4fa
+look HEADLESS-2; is "and so does the second" "$(at 640,360) $(magick identify -format %wx%h "$TRY_DIR/now.png")" "a6e3a1 1280x720"
+o pointer 9000 500; o pointer 9000 500; sleep 0.2
+"$try" window three '#f38ba8'; sleep 1.5; look HEADLESS-2
+is "they share it" "$(at 300,500) $(at 1000,500)" "a6e3a1 f38ba8"
+
+# scale and place, the way wlr-randr and kanshi ask for it
+run wlr-randr --output HEADLESS-2 --scale 1.25; sleep 1.5; look HEADLESS-2
+is "wlr-randr makes it larger" "$(screens HEADLESS-2 | grep -o 'scale [0-9.]*') $(at 300,500) $(at 1000,500)" "scale 1.25 a6e3a1 f38ba8"
+# The first one larger and smaller: the second stays beside it, or the pointer could not get there.
+beside() { run wlr-randr --output HEADLESS-1 --scale "$1"; sleep 0.5; screens HEADLESS-2 | grep -o 'at [0-9,]*'; }
+is "the screen beside one that is scaled moves along" "$(beside 1.5) $(beside 0.75) $(beside 1)" "at 1280,0 at 2560,0 at 1920,0"
+run wlr-randr --output HEADLESS-2 --pos 0,1080; sleep 1
+is "wlr-randr puts it below" "$(screens HEADLESS-2 | grep -o 'at [0-9,]*')" "at 0,1080"
+run wlr-randr --output HEADLESS-2 --transform 90 --scale 1; sleep 1.5; look HEADLESS-2
+is "turned on its side it is high" "$(screens HEADLESS-2 | cut -d' ' -f3)" "720x1280"
+run grim -o HEADLESS-2 "$TRY_DIR/grim.png"
+is "and grim takes it upright" "$(magick identify -format %wx%h "$TRY_DIR/grim.png")" 720x1280
+cp "$TRY_DIR/grim.png" "$TRY_DIR/now.png"
+is "with its windows stacked in it" "$(at 360,300) $(at 360,900)" "a6e3a1 f38ba8"
+run wlr-randr --output HEADLESS-2 --transform normal --pos 1920,0; sleep 1
+is "a screen that isn't there is refused" "$(run wlr-randr --output HEADLESS-2 --off --output HEADLESS-1 --off >/dev/null 2>&1; screens HEADLESS-1 | grep -o 'on [a-z]*')" "on true"
+
+# off and on. The one screen that is left shows the current workspace, so the focus goes to the first before.
+o pointer 900 500; o key logo+w; sleep 0.5
+run wlopm --off HEADLESS-2; sleep 0.5
+is "wlopm switches it off" "$(screens HEADLESS-2 | grep -o 'dark [a-z]*') $(run wlopm | grep HEADLESS-2)" "dark true HEADLESS-2 off"
+run wlopm --on HEADLESS-2; sleep 0.5; look HEADLESS-2
+is "and on again" "$(screens HEADLESS-2 | grep -o 'dark [a-z]*') $(at 300,500)" "dark false a6e3a1"
+run wlr-randr --output HEADLESS-2 --off; sleep 1.5
+is "out of the arrangement its workspace is hidden" "$(screens HEADLESS-2 | grep -o 'on [a-z]*') $(on 1)$(on 2)$(on 3)" "on false HEADLESS-1"
+run wlr-randr --output HEADLESS-2 --on; sleep 1.5
+is "and comes back with its windows" "$(on 1) $(on 2) $(on 3)" "HEADLESS-1 HEADLESS-2 HEADLESS-2"
+
+# The lid of a laptop, whose own screen is the first one here.
+own() { screens HEADLESS-1 | grep -o 'at .* on [a-z]*'; }
+o lid shut; sleep 1.5
+is "under a shut lid the laptop's screen goes, the other one stays" "$(own) $(screens HEADLESS-2 | grep -o 'on [a-z]*')" "at 0,0 scale 1 on false on true"
+o lid open; sleep 1.5
+is "and it is back in its place with its window" "$(own) $(on 1) $(on 2)" "at 0,0 scale 1 on true HEADLESS-1 HEADLESS-2"
+
+# Unplugged while a frame is on its way to it: Minato must not wait for that one for ever. Here
+# something moves on the screen all the time.
+moves() { exec 7>"$TRY_DIR/run/minato"; local n=0; while [ ! -e "$TRY_DIR/enough" ]; do n=$((n + 1)); echo "pointer $((2000 + n % 90 * 10)) 300" >&7; sleep 0.004; done; }
+shows() { rm -f "$TRY_DIR/now.png"; timeout 5 "$try" shot "$TRY_DIR/now.png" HEADLESS-2 >/dev/null 2>&1 && [ "$(at 300,500)" = a6e3a1 ]; }
+drawn=0; rm -f "$TRY_DIR/enough"; moves & moving=$!
+for _ in $(seq 10); do run wlr-randr --output HEADLESS-2 --off; run wlr-randr --output HEADLESS-2 --on; for n in 1 2 3 4 .; do shows && break; sleep 0.2; done; [ $n != . ] || break; drawn=$((drawn + 1)); done
+: >"$TRY_DIR/enough"; wait $moving
+is "taken out in the middle of a movement it is drawn again" "$drawn of 10" "10 of 10"
+
+# plugging
+o lid shut; sleep 1; o unplug HEADLESS-2; sleep 1.5
+is "unplugged, one screen is left, also under a shut lid" "$(run wlr-randr | grep -c '^HEADLESS') $(screens HEADLESS-1 | grep -o 'on [a-z]*')" "1 on true"
+o lid open
+o plug 1600x900; sleep 1.5
+is "another one brings the windows back, and the first keeps its own" "$(on 1) $(on 2) $(on 3)" "HEADLESS-1 HEADLESS-3 HEADLESS-3"
+o unplug HEADLESS-3; o unplug HEADLESS-1; sleep 1; one=$(window 1 | sed 's/drawn.*//')
+is "the last screen keeps its windows when it is unplugged" "$(on 1)" HEADLESS-1
+o plug 1920x1080; sleep 1.5; look HEADLESS-4
+is "and they are on the next one" "$(on 1) $(at 960,540) $([ "$one" = "$(window 1 | sed 's/drawn.*//')" ] && echo "the same place")" "HEADLESS-4 89b4fa the same place"
+
+# A monitor that is switched off and on is unplugged for that time: the left one comes back to the left, as it was.
+o plug 1280x720; sleep 1; run wlr-randr --output HEADLESS-4 --transform 90 --scale 1.5; sleep 1; o key logo+w; "$try" window four '#cba6f7'; sleep 1
+o pointer 900 300; o key logo+e; sleep 0.3; "$try" window five '#94e2d5'; sleep 1; left=$(screens HEADLESS-4) where="$(on 4) $(on 5)"
+o unplug HEADLESS-4; sleep 1; o plug 1920x1080 HEADLESS-4; sleep 1.5
+is "the left screen, switched off and on, is on the left again, and each has its windows" "$(screens HEADLESS-4) $(on 4) $(on 5)" "$left $where"
+o unplug HEADLESS-5; sleep 1
+
+o unplug HEADLESS-9; o stats; sleep 3; o stats; sleep 0.3
+is "at rest nothing is drawn" "$(said | grep -o 'frames [0-9]* empty [0-9]*')" "frames 0 empty 0"
+clean

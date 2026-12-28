@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Every window keeps its place on another desktop and on the way back.
+#
+# On xmonad: four tiles in a chosen order, a floating window, one that fills the screen on another
+# workspace, one put away, two windows of one program on two workspaces, a hidden scratchpad, and a
+# different layout on each workspace. Then to niri, where columns are made and changed, and back:
+# xmonad reports exactly what it did before. To niri again: the columns are there. Then on niri a
+# window is opened, one closed, one moved and one floated, and only that is different on xmonad.
+#   CROSSING=guest    the same with Hyprland instead of niri, in a virtual machine: a quarter of an hour
+#   KEEP_SAID=1       keeps what each desktop reported, in stands-*.json
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+crossing_ready
+(cd "$repo/watari" && cargo build -q --release --example stand)
+other=niri
+if [ "$crossing" = guest ]; then other=hyprland; cp -L "${CARGO_TARGET_DIR:-$repo/watari/target}/release/examples/stand" "$w/bin/"; fi
+[ "$crossing" = guest ] && export SIZE=${SIZE:-1280x800} || export SIZE=${SIZE:-1600x1000}
+crossing_begin xmonad
+
+breath() { if [ "$crossing" = guest ]; then sleep 3; else sleep "$1"; fi; }
+# Reads a file in the session's runtime folder, and writes one there from standard input.
+there() { if [ "$crossing" = guest ]; then in_guest "cat $rt/$1"; else cat "$rt/$1"; fi; }
+leave_there() { if [ "$crossing" = guest ]; then cat >"$w/left"; in_guest "cp /work/left $rt/$1; chown 501:100 $rt/$1"; else cat >"$rt/$1"; fi; }
+ask() { inside xmonad --send "$@" >/dev/null; breath 0.25; }
+id() { desk_says "next(w['id'] for w in wins + desk.get('pads', []) if w['title'] == '$1')"; }
+do_() { ask _NET_ACTIVE_WINDOW "$(id "$1")" 2; shift; ask XMONAD_COMMAND "$@"; }
+# Saves the arrangement the desktop reports, once it reports the same twice in a row.
+stands() { # NAME: into stands-NAME.json
+  local i; for i in $(seq 40); do
+    _stands "$out/now.json"; breath 0.25; _stands "$out/then.json"
+    cmp -s "$out/now.json" "$out/then.json" && { mv "$out/now.json" "$out/stands-$1.json"; return; }
+  done; fail "$now does not come to rest"
+}
+_stands() {
+  _desk >"$out/desk.json"
+  if [ "$now" = xmonad ]; then
+    local word=check-$RANDOM; inside xmonad --send _CROSSING_SAY "$word" >/dev/null
+    _answered() { there xmonad/_CROSSING >"$out/crossing"; grep -q "$word" "$out/crossing"; }
+    until_ 3 _answered; python3 "$here/w-places.py" stands xmonad "$out/desk.json" "$out/crossing" >"$1"
+  else python3 "$here/w-places.py" stands "$now" "$out/desk.json" >"$1"; fi
+}
+stand() {
+  case $now in
+    niri) inside env NIRI_SOCKET="$(ls -t "$rt"/niri.*.sock | head -1)" stand "$@" ;;
+    *) in_guest "me 'HYPRLAND_INSTANCE_SIGNATURE=\$(ls -t $rt/hypr | head -1) stand $*'" ;;
+  esac
+}
+lua() { in_guest "me 'HYPRLAND_INSTANCE_SIGNATURE=\$(ls -t $rt/hypr | head -1) hyprctl eval $(printf '%q' "$1")'"; }
+same() { python3 "$here/w-places.py" same "$out/stands-$1.json" "$out/stands-$2.json" >"$out/differs" || { head -20 "$out/differs"; fail "this does not hold: $3"; }; ok "$3"; }
+# so NAME PYTHON: this has to hold for stands-NAME.json, such as "wins['h']['ws'] == 'two'".
+so() { python3 -c '
+import json, sys
+s = json.load(open(sys.argv[1])); spaces = s["spaces"]
+wins = {w["title"]: dict(w, ws=n) for n, x in spaces.items() for w in x["wins"]}
+order = lambda ws: [w["title"] for w in spaces[ws]["wins"]]
+near = lambda a, b: all(abs(x - y) <= 2 for x, y in zip(a, b)); W, H = map(int, sys.argv[3].split("x"))
+if not eval(sys.argv[2]): print("   ", json.dumps(s)[:3000]); sys.exit(1)' "$out/stands-$1.json" "$2" "$SIZE" || fail "this does not hold on $now: $2"; }
+to() { go_only "$1"; lifted; stands "$2"; echo "   $(timeline)"; }
+
+n=0; for t in a b c d f g h p; do n=$((n + 1)); pane $t "3${n}5a8a"; done
+_open pane "Maps - Browser" 8a3a5a "Mail (3) - Browser" 5a8a3a
+until_ 10 _titled "Mail (3) - Browser"; terminal pad
+# On the first workspace the order d a c b in the layout BSP, with its splits resized, and b in use.
+ask _NET_WM_DESKTOP "$(id g)" 1; ask _NET_WM_DESKTOP "$(id h)" 1; ask _NET_WM_DESKTOP "$(id 'Mail (3) - Browser')" 2
+do_ f float; do_ p put-away; do_ pad pad-this
+printf 'float\t%s\t1/10 1/7 2/5 3/7\nspace\tone\t-\t%s %s %s *%s %s\t\nuse\t0\n' "$(id f)" "$(id d)" "$(id a)" "$(id c)" "$(id b)" "$(id f)" | leave_there xmonad/_PUT
+ask _CROSSING_PUT x; ask _ISLAND_LAYOUT go BSP; ask _NET_ACTIVE_WINDOW "$(id b)" 2;
+for k in h h j; do inside wtype -M logo -M shift -k $k -m shift -m logo; breath 0.2; done
+ask _NET_ACTIVE_WINDOW "$(id g)" 2; ask _NET_CURRENT_DESKTOP 1; ask _ISLAND_LAYOUT go Grid; ask _ISLAND_LAYOUT go Full
+ask _NET_CURRENT_DESKTOP 2; ask _ISLAND_LAYOUT go Middle; ask _NET_CURRENT_DESKTOP 0; ask _NET_ACTIVE_WINDOW "$(id b)" 2
+stands x0
+so x0 "[t for t in order('one') if t in 'abcd'] == list('dacb') and wins['b']['is'] == ['focus', 'front'] and wins['g']['is'] == ['front'] and wins['p']['is'] == ['min'] and order('pads') == ['pad'] and [spaces[w]['called'] for w in ('one', 'two', 'three')] == ['BSP', 'Full', 'Middle']"
+
+# TIMES=N: only measures how long a crossing takes, N times there and back. Without the terminal,
+# whose own start would be most of that here.
+if [ -n "${TIMES:-}" ]; then
+  ask _NET_CLOSE_WINDOW "$(id pad)"; sleep 1
+  for _ in $(seq "$TIMES"); do for d in $other xmonad; do go_only $d; lifted; echo "   $(timeline)"; done; done; exit
+fi
+to $other n0
+so n0 "[t for t in order('one') if t in 'abcd'] == list('dacb') and s['shown'] == ['one'] and 'focus' in wins['b']['is']"
+so n0 "near(wins['f']['at'], [W / 10, H / 7, W * 2 / 5, H * 3 / 7]) and 'float' in wins['f']['is'] and wins['g']['is'] == ['front', 'full'] and wins['h']['ws'] == 'two'"
+so n0 "sorted(order('away')) == ['p', 'pad'] and wins['Mail (3) - Browser']['ws'] == 'three' and wins['Maps - Browser']['ws'] == 'one'"
+ok "the first time on $other: the same order, the same place for the floating window, the same one fullscreen and the same one in use, and what was put away on the workspace \"away\""
+
+# The tiles are rearranged, as by hand.
+if [ "$other" = niri ]; then
+stand columns 0 "$(id d),$(id b)" "$(id c)" "$(id a)" "$(id 'Maps - Browser')"
+stand size "$(id c)" 500 900 2>/dev/null; stand size "$(id d)" 762 300; stand focus "$(id a)"; stand focus "$(id c)"; sleep 0.8; orders=dbca
+else
+  # b goes to the main place, which gets 0.66 of the screen, and c is in use.
+  stand focus "$(id b)"; lua 'hl.dispatch(hl.dsp.layout("swapwithmaster")); hl.dispatch(hl.dsp.layout("mfact exact 0.66"))'; stand focus "$(id c)"; breath 0.8; orders=bacd
+fi
+stands n1
+to xmonad x1
+python3 - "$out"/stands-{x0,x1,x0b,x1b}.json <<'P'
+import json, re, sys
+# On the other desktop the order was changed and c chosen, and that counts. All else has to be as before.
+a, b = (json.load(open(p)) for p in sys.argv[1:3])
+one = a["spaces"]["one"]["wins"]
+order = [w["title"] for w in b["spaces"]["one"]["wins"]]
+for w in one: w["is"] = [k for k in w["is"] if k not in ("focus", "front")] + (["focus", "front"] if w["title"] == "c" else [])
+one.sort(key=lambda w: order.index(w["title"]))
+# xmonad lists the tabs of each tile in the order of the tiles, so the changed order shows here too.
+one = re.compile(r"\(Simplest,Stack \{focus = (#[^,]*), up = \[\], down = \[\]\}\),?")
+for s in (a, b): t = s["spaces"]["one"]; t["layout"] = one.sub("", t["layout"]) + "".join(sorted(one.findall(t["layout"])))
+json.dump(a, open(sys.argv[3], "w")); json.dump(b, open(sys.argv[4], "w"))
+P
+so x1 "[t for t in order('one') if t in 'abcd'] == list('$orders')"
+same x0b x1b "back on xmonad the layouts, sizes and places are exactly as before, and the order is the one made on $other"
+to $other n2; same n1 n2 "back on $other the tiles, their widths and heights and the window in use are the same"
+to xmonad x2; same x1 x2 "with nothing changed on $other, nothing is different on xmonad"
+
+go_only $other; lifted
+pane new 777777; stand close "$(id a)"; stand send "$(id h)" 0; stand float "$(id d)"; stand size "$(id d)" 480 300; stand at "$(id d)" 800 500
+stand focus "$(id new)"; sleep 0.8; stands n3
+if [ "$other" = hyprland ]; then
+  # Another layout with a split moved: that does not change the order.
+  lua 'watari_layout("1", "dwindle")'; breath 0.5; stand focus "$(id b)"; lua 'hl.dispatch(hl.dsp.layout("splitratio +0.3"))'; stand focus "$(id new)"; breath 0.8; stands n3
+fi
+to xmonad x3
+so x3 "'a' not in wins and wins['new']['is'] == ['focus', 'front'] and wins['h']['ws'] == 'one' and 'float' in wins['d']['is'] and wins['g']['is'] == ['front'] and wins['f']['place'] == '1/10 1/7 2/5 3/7' and wins['p']['is'] == ['min'] and order('pads') == ['pad'] and wins['Mail (3) - Browser']['ws'] == 'three'"
+ok "what was opened, closed, moved and floated on $other is the same on xmonad, and all else is as before"
+to $other n4; same n3 n4 "back on $other it is the same too"
+[ -n "${KEEP_SAID:-}" ] || rm -f "$out"/stands-*.json

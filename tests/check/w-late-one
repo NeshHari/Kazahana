@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# The keyboard stays with the same window through a crossing and a change of theme, even with another one under the pointer.
+#
+#   CROSSING=guest    with Hyprland, in a virtual machine; otherwise with niri
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+crossing_ready
+if [ "$crossing" = guest ]; then other=hyprland; else other=niri; fi
+export SIZE=${SIZE:-1280x800}
+crossing_begin xmonad
+breath() { if [ "$crossing" = guest ]; then sleep 5; else sleep 0.5; fi; }
+ask() { inside xmonad --send "$@" >/dev/null; breath; }
+id() { desk_says "next(w['id'] for w in wins if w['title'] == '$1')"; }
+# One floats under the pointer, another has the keyboard, and two are on other workspaces.
+for t in "floats 8a3a5a" "beside 3a5a8a" "used 3a8a5a" "second 5a3a8a" "third 8a5a3a"; do pane $t; done
+# One more program opens two windows, for two workspaces.
+_open pane "Maps - Browser" 8a3a8a "Mail (3) - Browser" 3a8a8a; until_ 10 _titled "Mail (3) - Browser"
+# A terminal starts slowly: it comes when everything visible is already in place.
+terminal slow; ask _NET_WM_DESKTOP "$(id slow)" 2
+ask _NET_WM_DESKTOP "$(id second)" 1; ask _NET_WM_DESKTOP "$(id third)" 2; ask _NET_WM_DESKTOP "$(id 'Mail (3) - Browser')" 2
+ask _NET_ACTIVE_WINDOW "$(id floats)" 2; ask XMONAD_COMMAND float; ask _NET_ACTIVE_WINDOW "$(id used)" 2
+has() { desk_says "[w['title'] for w in wins if w.get('focus')]"; }
+_has() { [ "$(has)" = "$1" ]; }
+_has used || fail "on xmonad \"$(has)\" has the keyboard"
+for d in $other xmonad $other; do
+  go "$d"; breath
+  until_ 3 _has used || fail "on $d \"$(has)\" has the keyboard, not \"used\""
+  ok "on $d the same window has the keyboard, while others go to other workspaces"
+  # Shows whether the terminal did come last. Otherwise this proves nothing.
+  echo "   $(timeline)"
+done
+for t in light dark; do
+  inside watari theme $t >/dev/null; breath; lifted; breath
+  until_ 3 _has used || fail "on $other \"$(has)\" has the keyboard once it is $t"
+done
+ok "it keeps the keyboard when the theme changes"
+# Each screen has its own curtain, and both lift at about the same time.
+if [ "$crossing" = guest ]; then
+  hypr() { in_guest "me 'HYPRLAND_INSTANCE_SIGNATURE=\$(ls -t $rt/hypr | head -1) hyprctl $(printf '%q ' "$@")'"; }
+  hypr output create headless B2 >/dev/null; sleep 20
+  [ "$(desk_says 'len(desk["screens"])')" = 2 ] || fail "there is no second screen"
+  hypr eval "hl.dispatch(hl.dsp.focus({ window = \"address:$(id used)\" }))" >/dev/null; breath
+  until_ 3 _has used || fail "with a second screen \"$(has)\" has the keyboard before the theme changes"
+  for t in light dark; do
+    inside watari theme $t >/dev/null; breath; lifted; breath
+    until_ 3 _has used || fail "with two screens \"$(has)\" has the keyboard once it is $t"
+  done
+  ok "with two screens as well"
+fi

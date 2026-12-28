@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# However fast panels are opened and closed, the one that is open in the end gets its keys.
+#
+# First a window with the lines by which Bar.qml asks for the keyboard is opened
+# and closed 100 times while the program is busy, which provokes the bug often.
+# Then the island itself: a panel is opened, closed and another opened, 0 to
+# 150 ms apart, and Escape is really pressed: it must close the panel. Half of
+# the tries are on an empty desktop, half with a window that has the keyboard
+# in between.
+#
+# The bug: Qt compares the new focus with the last one it has told the program,
+# not with one still in its queue. So a panel closed just as it gets the keyboard
+# is believed to have it for good, and no later panel gets any. Bar.qml (claim)
+# therefore asks for a change only once the one before has been answered.
+# w-keys-again checks the opposite case.
+#
+#   tests/check/w-keys-kept          about a minute
+#   TRIES=200 tests/check/w-keys-kept
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+begin 1600x1000
+bar=$repo/quickshell/.config/quickshell/island/Bar.qml tools=$(readlink -f "$here/.tools")
+# The lines about the keyboard: everything between the namespace and the colour.
+awk '/^\tcolor:/ { if (on) exit } on { print } /^\tWlrLayershell.namespace: "island"$/ { on = 1 }' "$bar" >"$out/held"
+grep -q 'keyboardFocus:' "$out/held" || fail "the lines about the keyboard are not between namespace and color in Bar.qml"
+sed -e "/^@KEYBOARD@/{r $out/held" -e 'd}' "$here/w-keys-kept.qml" >"$out/held.qml"
+# Stand-ins: the screen never locks,
+printf 'pragma Singleton\nimport Quickshell\nSingleton { readonly property bool away: false }\n' >"$out/Idle.qml"
+# and no key makes a sound.
+printf 'pragma Singleton\nimport Quickshell\nSingleton { function listen(to) { } }\n' >"$out/Sounds.qml"
+"$desk" run env LD_LIBRARY_PATH="$tools/lib" __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+  timeout 60 qs -p "$out/held.qml" --no-color >"$out/held.log" 2>&1 || true
+! grep -q 'ReferenceError\|TypeError' "$out/held.log" || fail "the lines about the keyboard in Bar.qml need something this window does not have: $(grep -m1 'ReferenceError\|TypeError' "$out/held.log")"
+lost=$(sed -n 's/.*KEYS done \([0-9]*\) of.*/\1/p' "$out/held.log")
+echo "measured: closed at once 100 times, still believed to have the keyboard $lost times"
+[ "$lost" = 0 ] || fail "a panel closed as it got the keyboard is believed to have it for good"
+ok "a panel closed as it gets the keyboard gives it back, and knows it"
+opens() { QT_QUICK_BACKEND=software WINDOW_TITLE=between "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 & }
+there() { grep -q '"title": *"between"' "$dir/run/xmonad/_DESK"; }
+tries() { "$desk" run python3 "$here/keys-kept.py" "$dir/kin" $((${TRIES:-40} / 2)) "$1" || fail "an open panel gets no keys"; }
+tries 1; ok "with an empty desktop Escape always reaches the last panel opened"
+opens; wait_ there || fail "the window did not come"
+tries 2; ok "with a window in between too"
+clean

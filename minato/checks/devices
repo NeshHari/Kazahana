@@ -1,0 +1,53 @@
+# Keyboards and their settings, and keys that must not hang. What libinput does with a touchpad's
+# settings needs a device, at least one from uinput: minato/hands.
+. "$MINATO_HERE/checks/common"; . "$MINATO_HERE/heard"
+export XKB_DEFAULT_LAYOUT=us
+"$try" start 1200x800
+HEARS='key |all|not all|error|Traceback'
+held() { ask held | grep ^held; }
+settings=$TRY_DIR/home/.config/minato/input; mkdir -p "${settings%/*}"
+tell one '#89b4fa' keys; until_ windows 1; sleep 1
+repeat() { grep repeat "$TRY_DIR/one.log" | tail -1; }
+comes "xmonad's key repeat reaches programs" "repeat $(grep -rohE 'setKeyRepeat [0-9]+ [0-9]+' "$MINATO_HERE/../xmonad/.config/xmonad/lib" | awk '{print $3, $2}')" repeat
+was=$(grep -c repeat "$TRY_DIR/one.log")
+is "another program says how fast keys repeat" "$(run python3 "$MINATO_HERE/checks/meddle.py" 2>&1 | tail -1)" said; sleep 0.5
+is "and is not heard" "$(grep -c repeat "$TRY_DIR/one.log")" "$was"
+printf 'keyboard repeat-rate 50\nkeyboard num-lock on\n"other board" layout de\nfoot tap on\n' >"$settings"
+comes "the file goes before it" "repeat 50 350" repeat
+is "what is wrong in it is said" "$("$try" log | grep -c 'line 4: no such kind of device')" 1
+
+# Two keyboards, each with its own layout. A small window logs what was typed.
+cat >"$TRY_DIR/typed.qml" <<'Q'
+import QtQuick
+import Quickshell
+ShellRoot { FloatingWindow { title: "typed"; TextInput { anchors.fill: parent; focus: true; onTextChanged: console.log("text " + text) } } }
+Q
+"$try" run qs -p "$TRY_DIR/typed.qml" --no-color >"$TRY_DIR/typed.log" 2>&1 & until_ grep -q "Configuration Loaded" "$TRY_DIR/typed.log"; until_ windows 2; sleep 1
+typed() { grep -o 'text .*' "$TRY_DIR/typed.log" | tail -1; }
+o device add keyboard other board; o key y; o device type other board; o key y; o key shift+2; o device type keyboard; o key y; o key shift+2
+comes "two keyboards keep their own layouts" 'text yz"y@' typed
+o hold shift; o device type other board; o key y; o device type keyboard; o let shift
+comes "shift on one counts on the other" 'text yz"y@Z' typed
+o hold a; o device type other board; o hold a; o device type keyboard; o let a; is "a key held on both is held until both let go" "$(held)" "held [30] caps false num true focus true"
+o device type other board; o let a; o device type keyboard; is "and then not" "$(held)" "held [] caps false num true focus true"
+o let q; is "a key nobody saw go down does not come up" "$(held)" "held [] caps false num true focus true"
+kill %2 2>/dev/null || true; until_ windows 1; sleep 0.6
+
+# Keys that are down when something changes.
+o pointer 600 400; forget one; o hold a; hears "a key goes down" one "key 30 1;"
+o key logo+2; sleep 0.8; o let a; o key logo+1; sleep 0.8; o key b
+NOT='/key 125\|key [23] /d' hears "let go elsewhere, it does not come back with the window" one "key 48 1;key 48 0;"
+is "nor is it told that it is down" "$(grep 'keys enter' "$TRY_DIR/one.log" | tail -1 | grep -cw 30)" 0
+o hold a; o hold shift; o lost; sleep 0.5
+is "another console takes the devices: nothing stays down" "$(heard one | tr ';' '\n' | grep -cE ' (30|42) 0') $(held)" "2 held [] caps false num true focus true"
+forget one; o let shift; o let a; hears "what comes up later is no news" one ""
+o hold logo; o lost; forget one; o key j; hears "nor does Logo hang" one "key 36 1;key 36 0;"
+
+# A program that wants every key.
+tell greedy '#f9e2af' keys all; until_ windows 2; sleep 1; forget greedy
+o key logo+2; hears "a program may have every key" greedy "key 125 1;key 3 1;key 3 0;key 125 0;"
+NOT='/^key/d'; o key logo+shift+escape; hears "Logo+Shift+Escape gets out" greedy "not all keys;"
+hidden() { ask windows | grep -c 'hidden true'; }
+o key logo+2; comes "and then the window manager's keys work" 2 hidden
+o key logo+1; sleep 0.8; forget greedy; o key logo+shift+escape; hears "and it gives them back" greedy "all keys;"
+clean

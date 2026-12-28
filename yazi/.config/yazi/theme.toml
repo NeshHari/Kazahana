@@ -1,0 +1,95 @@
+# The terminal's own colours, so that an open yazi changes with the theme and the
+# accent. 13 is the accent, 17 what is written on it and 14 its companion: see themes/build.
+[mgr]
+cwd = { fg = "13", bold = true }
+marker_copied = { fg = "green", bg = "green" }
+marker_cut = { fg = "red", bg = "red" }
+marker_selected = { fg = "13", bg = "13" }
+find_keyword = { fg = "14", bold = true, underline = true }
+find_position = { fg = "13", bg = "reset", bold = true }
+border_symbol = "│"
+border_style = { fg = "darkgray" }
+
+# The selected line has the accent as its colour, whatever the file type.
+[indicator]
+parent = { fg = "14", bg = "reset", bold = true }
+current = { fg = "17", bg = "13", bold = true }
+preview = { fg = "13", bg = "reset", underline = true }
+
+[tabs]
+active = { fg = "17", bg = "13", bold = true }
+inactive = { fg = "darkgray", bg = "reset" }
+
+[mode]
+normal_main = { fg = "17", bg = "13", bold = true }
+normal_alt = { fg = "14", bg = "reset" }
+select_main = { fg = "green", bold = true, reversed = true }
+select_alt = { fg = "green", bg = "reset" }
+unset_main = { fg = "14", bold = true, reversed = true }
+unset_alt = { fg = "14", bg = "reset" }
+
+# Only the name of a file has a colour, not its permissions.
+[status]
+perm_type = {}
+perm_read = {}
+perm_write = {}
+perm_exec = {}
+progress_normal = { fg = "13", bg = "black" }
+
+# What asks for an answer has an edge in the accent, what only shows something a grey one.
+[input]
+border = { fg = "13" }
+
+[pick]
+border = { fg = "13" }
+active = { fg = "13", bold = true }
+
+[confirm]
+border = { fg = "13" }
+title = { fg = "13", bold = true }
+
+[spot]
+border = { fg = "darkgray" }
+title = { fg = "13", bold = true }
+tbl_col = { fg = "14" }
+tbl_cell = { fg = "17", bg = "13" }
+
+[tasks]
+border = { fg = "darkgray" }
+hovered = { fg = "13", bold = true }
+
+[which]
+border = { fg = "darkgray" }
+cand = { fg = "13" }
+desc = {}
+
+[help]
+border = { fg = "darkgray" }
+chord = { fg = "14" }
+
+# Folders have the companion colour, as in ls and Neovim's tree, not the terminal's blue, which
+# does not fit a vermilion or gold accent.
+[filetype]
+# The full list: if rules were only added to yazi's own, folders would stay blue.
+rules = [
+	{ mime = "**/image/*", fg = "yellow" },
+	{ mime = "**/{audio,video}/*", fg = "magenta" },
+	{ mime = "**/application/{zip,tar,gzip,xz,zstd,bzip*,7z*,rar}", fg = "red" },
+	{ mime = "**/application/pdf", fg = "cyan" },
+	{ mime = "vfs/{absent,stale}", fg = "gray" },
+	{ url = "*", is = "orphan", fg = "red" },
+	{ url = "*", is = "dummy", fg = "red" },
+	{ url = "*/", is = "dummy", fg = "red" },
+	{ url = "*", is = "exec", fg = "green" },
+	{ url = "*/", fg = "14" },
+]
+
+[icon]
+dirs = []
+prepend_conds = [
+	{ if = "dir & hovered", text = "\uf07c", fg = "14" },
+	{ if = "dir", text = "\uf07b", fg = "14" },
+]
+
+[cmp]
+border = { fg = "darkgray" }

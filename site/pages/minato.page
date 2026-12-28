@@ -1,0 +1,85 @@
+title: Minato
+seek: Minato, a Wayland compositor in Rust for xmonad
+sign: 港
+said: mi · na · to
+group: The parts
+order: 210
+says: A Wayland compositor for xmonad, written in Rust. Every window has mass and momentum, so you can grab it or change the layout while it is still moving.
+what: compositor: gives every window of xmonad mass and momentum, with blur, shadows and touchpad gestures
+word: A harbour. The word goes back to "gate of the water".
+why: Windows arrive, are given a berth by xmonad, and leave again.
+gives: onogoro a layer above the windows, and the keystrokes typed before it has opened; enaga a black screen that stays locked if the lock crashes
+try: Switch the layout while the windows are still moving, or drag one. They change direction midway and keep their velocity.
+find: compositor wayland rust smithay blur shadow corners springs crash guard lock security sandbox touchpad gestures tablet
+---
+::: stage desk slow
+In Minato every window has mass and momentum. An animation can be reversed midway and ends exactly on its target.
+:::
+
+! xmonad decides where the windows go, and Minato does the rest: it draws them with rounded corners, shadows and blur, reads the keyboard, mouse, touchpad and tablet, drives the monitors and holds the lock. It was written for Kazahana, on top of [Smithay](https://github.com/Smithay/smithay).
+
+## What Works
+
+Covered by Minato's own checks, which run headless:
+
+- **xmonad** as configured here: tiling, floating windows, workspaces, fullscreen, mouse bindings.
+- **Dragging.** The window stays under the cursor even when xmonad lags a few events behind.
+- **Touchpad gestures.** Swipe up or down with three fingers to switch workspaces. The windows follow your fingers, and letting go early cancels.
+- **Input devices.** Touch screens, drawing tablets, and a separate layout per keyboard.
+- **Cursor hiding** while you only use the keyboard.
+- **Multiple monitors,** each with its own resolution, scale, rotation and refresh rate. Windows on a disconnected monitor are kept.
+- **X11 programs** through `xwayland-satellite`, started on demand.
+- **Type-ahead.** Keys pressed right after opening the launcher are buffered until it has focus.
+- **Input methods** for Chinese, Japanese etc., tested with fcitx5 and ibus in a terminal.
+- **Screen sharing** of a monitor, a region or a window, also from Firefox. Nothing behind the lock screen can be captured.
+- **Damage tracking.** Only what changed is redrawn, and nothing at idle.
+- **Less on a slow machine.** Blur and shadows are simplified if frames are late or memory is short. [Yutori](yutori) has the steps.
+
+In virtual machines it ran at 60 fps at 1920×1080 and at 4096×2160.
+
+## Sandboxed Programs
+
+Programs in a sandbox that identifies itself, as Flatpak does, only see the protocols a regular window needs. Screen capture, virtual input, clipboard managers, the session lock and window lists are hidden from them. They can still share the screen through the portal, which asks you first.
+
+*Note: any program outside a sandbox can lock the screen, capture it and inject keystrokes. Most small Wayland compositors behave this way.*
+
+## Crash Handling
+
+A small supervisor process restarts Minato. Until it is back, the console shows a solid colour and discards all input, so nothing you type ends up on screen. If the session was locked, it comes back locked. Programs that were open are lost.
+
+If **xmonad** crashes, Minato restarts it and the windows stay in place. If the **lock screen** crashes, the monitors stay black and locked until it has restarted.
+
+## Known Limits
+
+- **Untested on Intel and AMD graphics.** The [eight real cards](tested#real-graphics-cards) it ran on are all from NVIDIA. For Intel and AMD the checks replay recordings of such cards.
+- With two GPUs, only the first one with a monitor attached is used.
+- No tearing for games and no HDR. VRR and direct scanout are implemented but untested.
+- No night light on the proprietary NVIDIA driver before version 545.
+- All X11 programs share one X server, so a sandboxed program with X11 access is not isolated from the others.
+
+## Configuration
+
+`~/.config/minato/input` configures keyboards, touchpads and tablets, one setting per line:
+
+```text
+touchpad tap off
+keyboard layout de
+```
+
+By default, touchpads have tap-to-click and natural scrolling, and are disabled while you type.
+
+{=Ctrl+Alt+Backspace} kills Minato unless the session is locked. Open programs are lost.
+
+## Running It Nested
+
+From any Wayland desktop, this starts the whole session in a window:
+
+```sh
+minato --window -c xmonad
+```
+
+It has a single monitor in there. Night light, pointer locks, gestures and the clipboard belong to the host desktop.
+
+## Implementation
+
+xmonad talks to Minato through four of [River](https://codeberg.org/river/river)'s published protocols, which is why a few settings still carry River's name. It contains no source code from River.

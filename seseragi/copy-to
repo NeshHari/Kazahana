@@ -1,0 +1,14 @@
+#!/bin/sh
+# copy-to FOLDER: copies what a program needs of Seseragi: the parts in qmldir, the motion
+# itself, every shader, and effects/ without its demo and tests.
+set -e
+[ $# = 1 ] && [ -n "$1" ] || { echo "usage: copy-to FOLDER" >&2; exit 2; }
+mkdir -p "$1/shaders" "$1/effects/shaders"
+to=$(cd "$1" && pwd)
+cd "$(dirname "$0")"
+# Unquoted, for one word per file.
+cp $(awk '$NF ~ /\.qml$/ { print $NF }' qmldir) water.mjs qmldir "$to"
+cp shaders/*.qsb "$to/shaders"
+for f in effects/qmldir effects/*.qml effects/*.mjs effects/shaders/*.qsb; do
+	case $f in effects/demo.qml | *.test.mjs) ;; *) cp "$f" "$to/$f" ;; esac
+done

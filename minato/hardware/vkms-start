@@ -1,0 +1,18 @@
+#!/bin/sh
+# The first program in the virtual machine of minato/hardware/vkms: mounts the host's folders
+# (only /mnt can be written to) and starts vkms-inside.
+b=/bin/busybox
+$b mount -t proc proc /proc; $b mount -t sysfs sys /sys; $b mount -t devtmpfs dev /dev; $b mkdir -p /dev/pts /dev/shm
+$b mount -t devpts pts /dev/pts; $b mount -t tmpfs tmp /tmp; $b mount -t tmpfs run /run; $b mount -t tmpfs shm /dev/shm
+$b mount -t debugfs debug /sys/kernel/debug; $b mount -t configfs config /config
+for m in netfs 9pnet 9pnet_virtio 9p uinput; do $b insmod /modules/$m.ko; done
+share() { $b mkdir -p "$2"; $b mount -t 9p -o "trans=virtio,version=9p2000.L,msize=512000,$3" "$1" "$2"; }
+for w in $($b cat /proc/cmdline); do case $w in home=*) home=${w#home=};; say=*) say=${w#say=};; here=*) here=${w#here=};; vm=*) vm=${w#vm=};; esac; done
+share store /nix/store cache=loose,ro; share home "$home" cache=loose,ro; share out /mnt cache=none
+$b insmod /modules/vkms.ko create_default_dev=0
+$b ip link set lo up
+echo root:x:0:0::/tmp:/bin/sh >/etc/passwd; echo root:x:0: >/etc/group; $b hostname small
+$b ln -s "$vm/bash" /bin/bash; $b mkdir -p /usr/bin; $b ln -s "$vm/path/env" /usr/bin/env
+echo "up: $($b cut -d" " -f1 /proc/uptime) s"
+VM=$vm "$vm/bash" "$here/vkms-inside" $(echo "$say" | $b tr , ' ') >/mnt/said 2>&1
+$b sync; $b poweroff -f

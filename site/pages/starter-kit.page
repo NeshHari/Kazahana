@@ -1,0 +1,66 @@
+title: XMonad Starter Kit
+seek: XMonad Starter Kit, now on Wayland
+short: The kit
+group: XMonad Starter Kit
+order: 150
+toc: no
+says: My xmonad config, rebuilt for Wayland: every feature a Haskell module of its own, with a compositor, a bar and the key bindings to match. It succeeds my X11 kit of 2023, and is Kazahana with xmonad as the only desktop.
+find: xmonad starter kit haskell config dotfiles wayland supported versions latest release contrib extras ghc stackage niri hyprland quickshell
+first: yes
+---
+::: opening
+```sh
+git clone https://github.com/NeshHari/Kazahana.git ~/kazahana && cd ~/kazahana && ./setup.sh kit
+```
+
+For Arch Linux. [What it needs, and what it asks](install)
+
+## Supported Versions {#versions}
+
+::versions
+:::
+
+! These are the kit's layouts and its key bindings, running on the lines of the config below. Click the desktop, or go to it with Tab, and leave out Super: Space switches the layout, Enter opens a window, J and K move the focus. The line that ran lights up. Or click a line, and it runs.
+
+::: piece desk kit
+::demo M-<Space> M-S-<Space> M-<Return> M-c M-j M-k M-h M-l M-m M-S-<Return> M-S-j M-S-k M-S-h M-S-l M-, M-. M-f M-- M-=
+:::
+
+On the desktop, [seven layouts](windows#layouts) and {count contrib} modules of xmonad-contrib are a line away. Change one, press {M-q}, and xmonad restarts with your windows where they were. If the config does not compile, the old one keeps running and a notification shows the line.
+
+## What You Get
+
+::: panels
+Desktop | desktop | Three windows in tiles on the desktop, with the bar at the top | xmonad on [Minato](minato), its compositor: rounded corners, blur, shadows, and windows that move with momentum. | all
+Workspaces | overview | Five workspaces with small pictures of their windows, one of them empty | {M-o} shows every workspace with its windows. | all
+Keys | keys | A list of all key bindings, with a field to search them | {M-S-/} lists every binding. All of them come from one file. | all
+Launcher | launcher | The launcher: six programs, recent windows, the last copies and the widgets | {M-p} replaces rofi, {M-y} greenclip. Both are part of [the bar](onogoro).
+Deep focus | focus | One window in the middle of the screen, the wallpaper behind it soft, the bar gone | {M-C-f} leaves one window and hides the rest. It is a layout modifier. | all
+Lock | lock | The lock screen: a small white bird in the wallpaper, and the time | The lock screen replaces betterlockscreen. | all
+:::
+
+- **Modular, as before.** A feature is one file, and two lines in `xmonad.hs`. [The config, file by file](config)
+- **All of contrib and extras to choose from.** {count works} modules work as documented and {count differs} with a difference. Only {count nothing} do nothing on Wayland. [Look yours up](modules)
+- **Recipes.** Small modules to copy, with the two lines that switch each on. [Recipes](recipes)
+- **Themes that reach the borders.** Catppuccin Mocha is the default, and seven others recolour everything while it runs. [Themes](themes)
+- **Room for a second desktop.** `./setup.sh with niri` adds niri {version niri}, `with hyprland` Hyprland {version Hyprland}, with the same bar and bindings. [How they differ](desktops)
+
+## Since the Kit of 2023
+
+| 2023 | Now |
+| --- | --- |
+| X11 | Wayland. X11 programs still run |
+| picom | Minato, a Wayland compositor written for it |
+| polybar, eww, rofi, dunst, greenclip, flameshot | one bar with panels, in Quickshell |
+| `xmonad.hs` lists every hook | it lists parts, and a part that fails does not take the others down |
+| bindings in `MyKeys.hs` | bindings in `keys/keys.toml`, checked for duplicates before xmonad restarts |
+| Tall, BSP, Tabs | seven layouts, all resizable with the same keys and the mouse |
+| topic spaces and theme switching: upcoming | projects ({M-C-o}) and `watari theme` |
+
+The old kit stays complete on the branch `x11`. [Moving over from it](from-x11) has the changed bindings, what replaces what, and how to port your own `xmonad.hs`.
+
+## Before You Install
+
+It downloads up to 1.3 GB and needs up to 10.6 GB of disk. It asks once whether to begin, then works alone. With all three desktops that took 5 minutes on a fast machine and 31 on a slow one ([measured](install#requirements)). Existing configs are never overwritten, and `./setup.sh remove` takes it off again. [Installation](install) has every step.
+
+It ran on [eight real NVIDIA cards](tested#real-graphics-cards), in rented machines. `./setup.sh kit` itself was tried on 27 December 2026, on the RTX 4060 Ti beside the Core i5-11400. Intel and AMD graphics and laptops are untested.

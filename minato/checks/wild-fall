@@ -1,0 +1,66 @@
+# Minato itself is killed: it comes back, and if it was locked, locked and black.
+. "$MINATO_HERE/checks/common"
+export MINATO_GUARD=1
+times() { "$try" log | grep -c "$1" || true; }
+came() { [ "$(times "$1")" -ge "$2" ]; }
+work() { pgrep -P "$(cat "$TRY_DIR/pid")" -x minato; }
+middle() { rm -f "$TRY_DIR/now.png"; look; at 640,360; }
+marks() { find "$TRY_DIR/run" -name 'minato-locked.*' | wc -l; }
+locker() { run setsid python3 "$MINATO_HERE/checks/wild.py" heal "$@" >"$TRY_DIR/locker.log" 2>&1 & }
+
+"$try" start 1280x720
+# waits until the middle has COLOUR, which can take a while
+shows() { for _ in $(seq 50); do [ "$(middle)" = "$1" ] && return; done; }
+"$try" window one '#89b4fa'; shows 89b4fa
+is "a window" "$(middle)" 89b4fa
+fate() { cat "/proc/$1/oom_score_adj"; }
+is "when memory runs out its programs go before it" "$(( $(fate "$(pgrep -f "^$TRY_DIR/xmonad-")") - $(fate "$(work)") ))" 200
+# The guard ignores the console's signals. As bits: 2 SIGINT (Ctrl+C), 4 SIGQUIT (Ctrl+\),
+# 80000 SIGTSTP (Ctrl+Z), 200000 SIGTTOU.
+deaf=$(awk '/^SigIgn/ { print $2 }' "/proc/$(pgrep -f "^$TRY_DIR/xmonad-")/status")
+is "but its programs hear Ctrl+C" "$(( 0x$deaf & 0x280006 ))" 0
+sleep 3.5; first=$(work); kill -SEGV "$first"
+until_ came WAYLAND_DISPLAY= 2; sleep 1.5
+is "after a fall it is there again, another one" "$([ -n "$(work)" ] && [ "$(work)" != "$first" ] && echo yes)" yes
+is "it said what ended it" "$(times 'ends: SIGSEGV, sent by') $(times 'ends: signal: 11')" "1 1"
+is "not locked, as it was" "$(times 'begins locked')" 0
+until_ came WAYLAND_DISPLAY= 2; "$try" window two '#a6e3a1'; shows a6e3a1
+is "and it works" "$(middle)" a6e3a1
+
+locker 60 cba6f7; until_ came '^minato: locked' 1; sleep 0.5
+is "locked" "$(middle) $(marks)" "cba6f7 1"
+# as the kernel does when memory runs out: no message and no cleaning up
+kill -9 "$(work)"; until_ came 'begins locked' 1; until_ came WAYLAND_DISPLAY= 3; sleep 1.5
+is "shot while locked it begins locked, and black" "$(times 'begins locked') $(middle) $(marks)" "1 000000 1"
+"$try" window three '#f38ba8'; sleep 1; o key logo+j; o pointer 100 100
+is "a window that opens is not seen" "$(middle)" 000000
+kill -9 "$(work)"; until_ came 'begins locked' 2; until_ came WAYLAND_DISPLAY= 4; sleep 1
+is "shot again before anyone opened it, still so" "$(middle) $(marks)" "000000 1"
+kill "$(work)"; until_ came 'begins locked' 3; until_ came WAYLAND_DISPLAY= 5; sleep 1
+is "told to end while locked, still so" "$(middle) $(marks)" "000000 1"
+"$try" window four '#f9e2af'; sleep 1
+run python3 "$MINATO_HERE/checks/wild.py" heal; shows f9e2af
+is "a lock program opens it, and nothing is left of it" "$(middle) $(marks)" "f9e2af 0"
+
+# The runtime directory takes no new file, as when it is full: the guard knows of the lock all the same.
+n=$(times 'begins locked') m=$(times '^minato: locked') d=$(times WAYLAND_DISPLAY=)
+chmod 500 "$TRY_DIR/run"; locker 60 cba6f7; until_ came '^minato: locked' $((m + 1)); sleep 0.5; chmod 700 "$TRY_DIR/run"
+is "locked where no file can be made" "$(middle) $(marks)" "cba6f7 0"
+sleep 3; kill -9 "$(work)"; until_ came WAYLAND_DISPLAY= $((d + 1)); sleep 1.5
+is "shot then, it begins locked and black too" "$(($(times 'begins locked') - n)) $(middle)" "1 000000"
+"$try" window five '#89b4fa'; run python3 "$MINATO_HERE/checks/wild.py" heal; shows 89b4fa
+is "and opened, it is known to be open" "$(middle) $(marks)" "89b4fa 0"
+sleep 3; kill -9 "$(work)"; until_ came WAYLAND_DISPLAY= $((d + 2)); sleep 1.5
+is "shot after that it begins open" "$(($(times 'begins locked') - n))" 1
+"$try" stop
+is "told to end, both do" "$(pgrep -f "$TRY_DIR/xmonad-" | wc -l) $(times 'ends: SIGTERM')" "0 2"
+
+export MINATO_LOCK="exec python3 '$MINATO_HERE/checks/wild.py' heal 60 94e2d5"
+"$try" start 1280x720
+locker 60 cba6f7; until_ came '^minato: locked' 1; sleep 0.5; kill -9 "$(work)"
+until_ came 'begins locked' 1; until_ came '^minato: locked' 2; sleep 0.5
+is "it starts the lock program itself" "$(middle) $(times 'starts the lock program')" "94e2d5 1"
+pkill -f "$MINATO_HERE/checks/wild.py heal 60 94e2d5"; sleep 0.3; is "that dies: black" "$(middle)" 000000
+until_ came '^minato: locked' 3; sleep 0.5
+is "and it starts another" "$(middle) $(times 'starts the lock program')" "94e2d5 2"
+is "nothing in Minato failed" "$("$try" log | grep -c 'panicked at')" 0

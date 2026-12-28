@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Pictures of the clock in the whole bar, top and left, in every look and at four hard times: all-top.png and all-left.png
+# in $CHECK_OUT at true size, near-*.png the clock alone at twice its size. ALL=1 adds one activity and two, a
+# layout's name, the pointers and a lock that gave up.
+here=$(cd "$(dirname "$0")/../../check" && pwd); . "$here/common.sh"
+echo '{"living":false}' >"${TMPDIR:-/tmp}/moment-seed.json"; export DESK_STATE=${TMPDIR:-/tmp}/moment-seed.json DESK_ENV="ISLAND_TRIAL=1"
+begin 1280x800
+bar() { timeout 10 "$desk" run qs ipc -c island call activities set "{\"link\":\"wifi\",\"volume\":0.6,\"weather\":{\"temperature\":12.4,\"code\":2},\"battery\":{\"there\":true,\"part\":0.72,\"charging\":false}${2:+,$2},\"time\":\"$1\"}"; }
+work='"session":{"on":true,"pause":false,"left":900,"total":1500}'
+mkdir -p "$dir/run/island"
+for side in top left; do
+  [ $side = top ] || { "$desk" say side; sleep 1; }
+  for t in dark light ukiyo ukiyo-light rose-pine rose-pine-light gruvbox gruvbox-light; do
+    theme "$t"; n=0
+    snap() { rest; keep; }
+    keep() { n=$((n + 1)); local of=1280x50+0+0; [ $side = top ] || of=50x800+0+0; "$desk" shot "$out/now.png"; magick "$out/now.png" -crop $of +repage "$out/$side-$t-$n.png"; }
+    bar 2026-12-26T20:48:00; snap; bar 2026-11-11T11:11:00; snap; bar 2026-09-30T00:00:00; snap; bar 2026-12-12T12:12:00; snap
+    if [ -n "${ALL:-}" ]; then
+      bar 2026-12-26T20:48:00 "$work"; snap; bar 2026-12-26T20:48:00 "$work,\"mic\":true"; snap; bar 2026-12-26T20:48:00; rest
+      if [ $side = top ]; then
+        key -M logo -k space -m logo; sleep 0.8; keep; sleep 1.5
+        "$desk" run watari pointer next >/dev/null; sleep 0.9; keep; sleep 1.5
+      fi
+      touch "$dir/run/island/lock-failed"; sleep 1; snap; rm "$dir/run/island/lock-failed"; sleep 0.6
+    fi
+    if [ $side = top ]; then magick "$out/$side-$t"-?.png -append "$out/$side-$t.png"; else magick "$out/$side-$t"-?.png +append "$out/$side-$t.png"; fi
+  done
+done
+magick "$out"/top-{dark,light,ukiyo,ukiyo-light}.png -append "$out/all-top.png"
+magick "$out"/left-{dark,light,ukiyo,ukiyo-light}.png +append "$out/all-left.png"
+magick "$out/all-top.png" -crop 420x800+430+0 +repage -filter Mitchell -resize 200% "$out/near-top.png"
+magick "$out/all-left.png" -crop 800x140+0+330 +repage -filter Mitchell -resize 200% "$out/near-left.png"
+ok "pictures of the clock in the bar"
+clean

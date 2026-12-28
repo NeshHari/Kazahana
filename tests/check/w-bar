@@ -1,0 +1,335 @@
+#!/usr/bin/env bash
+# The bar, at the top and on the left: workspaces show their programs, activities part, join and open the right widget, nothing overlaps.
+#
+#   tests/check/w-bar                       the check, about two minutes; SIDES="top" or "left" for half of it
+#   LOOK="dark light" tests/check/w-bar     pictures of every state instead, one sheet for each theme and side
+#   SIZE=1280x800 …                         on another screen;  SECOND=1280x800 …  with a second one
+#
+# Each half of each side has a desktop of its own, all at the same time. The activities wait forty seconds in all for
+# the bar to let go of a timer.
+#
+# ISLAND_TRIAL lets the check make up a battery, a recording, an event or a focus
+# session. For the pictures the programs on the workspaces are written into xmonad's
+# own file (_DESK); in the check they are real windows.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+# w-bar SIDE HALF: the activities ("going") or all the rest ("row") of one side.
+half=${2:-}
+if [ -n "${1:-}" ]; then SIDES=$1; elif [ -z "${SIDES:-}${LOOK:-}" ]; then . "$here/lanes.sh"; lanes "top going" "left going" "top row" "left row"; exit; fi
+desk=$here/desk dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}/bar
+PATH="$here/.tools/bin:$PATH"
+size=${SIZE:-1600x1000}; W=${size%x*} H=${size#*x}
+all=$W; [ -z "${SECOND:-}" ] || all=$((W + ${SECOND%x*}))
+[ -n "${KEEP:-}" ] || rm -rf "$out"; mkdir -p "$out"
+player=
+# Ends the made-up player, found by the cover it was given: $player is only its wrapper.
+silence() { [ -z "$player" ] || pkill -f "player.py $out/cover1.png" || true; player=; }
+trap 'silence; "$desk" stop' EXIT
+echo '{"living": false}' >"$out/seed.json"
+# The programs' own icons as a theme Qt can find: the tools bring no index.theme.
+share=$out/share/icons/hicolor; mkdir -p "$share"
+printf '[Icon Theme]\nName=hicolor\nComment=for the check\nDirectories=48x48/apps,128x128/apps\n\n[48x48/apps]\nSize=48\nType=Fixed\n\n[128x128/apps]\nSize=128\nType=Scalable\nMinSize=16\nMaxSize=256\n' >"$share/index.theme"
+for s in 48x48 128x128; do mkdir -p "$share/$s"; cp -rL "$here/.tools/share/icons/hicolor/$s/apps" "$share/$s/"; chmod -R u+w "$share/$s"; done
+DESK_SECOND=${SECOND:-} DESK_STATE=$out/seed.json DESK_ENV="ISLAND_TRIAL=1 ISLAND_LIVING_HOUR=12 XDG_DATA_DIRS=$out/share:$here/.tools/share ${MORE:-}" \
+  "$desk" start "$size" >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+state=$dir/home/.local/state
+fail() { echo "FAILED: $*"; "$desk" shot "$out/failed.png"; cp "$dir/island.log" "$out/island.log"; exit 1; }
+ask() { timeout 10 "$desk" run qs ipc -c island call island "$@"; }
+bar() { timeout 10 "$desk" run qs ipc -c island call activities "$@"; }
+rest() { for _ in $(seq 80); do [ "$(ask moving)" = 0 ] && return; sleep 0.05; done; fail "it does not come to rest"; }
+vin() { echo "$*" >"$dir/kin"; }
+to() { vin "m $1 $2 $all $H"; }
+click() { to "$1" "$2"; sleep 0.12; vin "b ${3:-272} 1"; sleep 0.05; vin "b ${3:-272} 0"; sleep 0.1; }
+# get EXPRESSION: python, with s for the bar's state.
+get() { bar state | python3 -c 'import json,sys; s=json.load(sys.stdin); v=eval(sys.argv[1]); print(" ".join(map(str,v)) if isinstance(v,(list,tuple)) else v)' "$1"; }
+play() { "$desk" run desk-python "$repo/tests/dev/live/player.py" "$out"/cover[12].png >"$out/player.log" 2>&1 & player=$!; sleep 1.2; }
+send() { "$desk" run busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify susssasa{sv}i "$1" 0 "" "$2" "$3" 0 0 "${4:-4000}" >/dev/null; }
+# Puts away every notice that hangs from the island. They stay in the list.
+quiet() { for _ in $(seq 12); do [ -n "$(get "s['hangs']")" ] || return 0; "$desk" say dismiss; sleep 0.25; done; }
+for i in 1 2; do p=(x ukiyo-light/susuki dark/nagisa); magick "$repo/wallpapers/wallpapers/${p[i]}.png" -resize 200x200^ -gravity center -extent 200x200 "$out/cover$i.png"; done
+
+# desktop KIND: writes what xmonad would write with these made-up windows.
+desktop() {
+  python3 - "$dir/run/xmonad/_DESK" "$1" "$W" "$H" <<'PY'
+import json, os, sys
+path, kind, W, H = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+d = json.load(open(path)); n = [0]
+def win(app, title, **more):
+    n[0] += 1
+    return {"id": str(900 + n[0]), "app": app, "title": title, "x": 60, "y": 60, "w": 700, "h": 500, **more}
+F, G, N, B, Z, Y = "firefox", "com.mitchellh.ghostty", "nvim", "btop", "org.gnome.Zenity", "yad"
+usual = [[win(G, "fish"), win(F, "How water moves, and why it looks alive — Mozilla Firefox", focus=True, front=True)], [win(N, "Bar.qml"), win(G, "cargo test"), win(G, "logs")], [], [win(B, "btop")], []]
+many = [[win(a, "x", focus=(i == 2)) for i, a in enumerate((G, F, N, B, Z, Y))], [win(a, "x") for a in (N, G, B)], [win(a, "x") for a in (F, Z)], [win(a, "x") for a in (B, Y, G, F, N)], [win(F, "x")]]
+many[0][2]["title"] = "A title that is far too long for the strip and has to be cut off somewhere sensible"
+urgent = [usual[0], [win(N, "Bar.qml"), win(G, "cargo test", urgent=True)], [], [win(B, "btop")], []]
+wins = {"usual": usual, "many": many, "urgent": urgent, "none": [[]] * 5}[kind]
+for ws, w in zip(d["ws"], wins): ws["wins"] = w
+json.dump(d, open(path + ".t", "w")); os.rename(path + ".t", path)
+PY
+  sleep 0.2
+}
+at() { python3 -c 'import sys,time; print(int(time.time()*1000)+int(sys.argv[1])*60000+20000)' "$1"; }
+# The middle of a box, and of one symbol in the status row.
+edge() { [ "$side" = left ] && echo "0 ${1#* }" || echo "${1% *} 0"; } # the same place, at the edge of the screen the bar stands at
+middle() { get "[round(s['$1'][0]+s['$1'][2]/2), round(s['$1'][1]+s['$1'][3]/2)]"; }
+tell() { get "[round(s['right'][0]+s['tells']['$1'][0]), round(s['right'][1]+s['tells']['$1'][1])]"; }
+# holds NAME: which of the two drops shows it.
+holds() { get "'one' if s['first']=='$1' else 'two' if s['second']=='$1' else ''"; }
+sides() { get "' '.join(sorted(x for x in (s['first'], s['second']) if x))"; }
+# Timers are made as by hand: typed into the clock, in plain words.
+clock() { timeout 10 "$desk" run qs ipc -c island call clock state; }
+timers() { # WORDS…: starts these one after the other; without any it deletes them all
+  ask open clock; rest; sleep 0.3; "$desk" key -k 1; sleep 0.2
+  for x in "$@"; do "$desk" key -k n; sleep 0.15; "$desk" key "$x"; sleep 0.1; "$desk" key -k Return; sleep 0.2; done
+  if [ $# = 0 ]; then for _ in $(seq 12); do [[ $(clock) != '{"timers":[]'* ]] || break; "$desk" key -k Delete; sleep 0.15; done; fi
+  "$desk" key -k Escape; rest
+}
+# which: the names of the timers that run, then the one on the bar and whether it runs.
+which() { clock | python3 -c '
+import json,sys
+t=json.load(sys.stdin)["timers"]; b=json.loads(sys.argv[1])["timer"]
+print(*[x["name"] for x in t if x["on"]], "|", *([x["name"] for x in t if b and abs(x["left"]-b["left"])<9]+["still" if b and b["still"] else "runs"] if b else []))' "$(bar state)"; }
+everything='"link":"wifi","volume":0.6,"weather":{"temperature":12.4,"code":2},"battery":{"there":true,"part":0.72,"charging":false}'
+
+look() {
+  local theme side s n
+  for theme in $LOOK; do
+    mkdir -p "$state/xw"; echo "$theme" >"$state/xw/theme"; "$desk" say theme "$theme"; sleep 0.9
+    for side in ${SIDES:-top left}; do
+      [ "$(get "s['rail']")" = "$([ $side = left ] && echo True || echo False)" ] || { "$desk" say side; sleep 1; }
+      rm -f "$out/part-"*; n=10
+      for s in ${STATES:-rest full music timer two event alone recording low charging paused real urgent many notices hover-space hover-music hover-stop press-stop press-tell notice level}; do
+        desktop usual
+        case $s in
+        rest) desktop none; bar set '{}' ;;
+        full) bar set "{$everything}" ;;
+        music) bar set "{$everything}"; [ -n "$player" ] || play ;;
+        timer) bar set "{$everything,\"session\":{\"on\":true,\"pause\":false,\"left\":1072,\"total\":1500}}" ;;
+        two) bar set "{$everything,\"recording\":true,\"since\":$(($(date +%s%3N) - 83000)),\"session\":{\"on\":true,\"pause\":true,\"left\":240,\"total\":300}}" ;;
+        event) bar set "{$everything,\"event\":{\"title\":\"Reading group\",\"start\":$(at 12),\"colour\":\"sky\"}}" ;;
+        recording) bar set "{$everything,\"recording\":true,\"since\":$(($(date +%s%3N) - 754000)),\"mic\":true}" ;;
+        mic) bar set "{$everything,\"mic\":true}" ;;
+        alone) bar set "{$everything,\"recording\":true,\"since\":$(($(date +%s%3N) - 83000))}" ;;
+        low) bar set '{"link":"wifi_off","volume":0.3,"muted":true,"silenced":true,"battery":{"there":true,"part":0.09,"charging":false}}' ;;
+        charging) bar set '{"link":"lan","volume":0.3,"battery":{"there":true,"part":0.5,"charging":false}}'; sleep 0.3; bar set '{"link":"lan","volume":0.3,"battery":{"there":true,"part":0.64,"charging":true}}' ;;
+        paused) bar set "{$everything}"; timers "25m bread"; to $(middle "$(holds timer)"); sleep 0.2; click $(middle "$(holds timer)") 273; to $((W / 2)) $((H - 60)) ;;
+        real) # a timer and an event from a calendar's file, nothing made up
+          timers; timers "12m tea"; bar set "{$everything}"; f=$dir/home/.local/share/calendars/home/family; mkdir -p "$f"
+          printf 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:soon\r\nSUMMARY:Leave for the train\r\nDTSTART:%s\r\nDURATION:PT20M\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n' "$(date -u -d '+18 min' +%Y%m%dT%H%M00Z)" >"$f/soon.ics"
+          for _ in $(seq 60); do [ "$(sides)" != "event timer" ] || break; sleep 0.1; done ;;
+        urgent) desktop urgent; bar set "{$everything}" ;;
+        many) desktop many; bar set "{$everything,\"bluetooth\":true,\"keyboard\":\"de\",\"awake\":true,\"silenced\":true,\"event\":{\"title\":\"Dentist, and then the long way home\",\"start\":$(at 3),\"colour\":\"green\"}}" ;;
+        notices) bar set "{$everything}"; send Signal Ana "Are we still on?" 300; send Signal Ana "I can bring the dessert" 300; send Firefox "Download finished" "report-2026.pdf is in Downloads" 300; for _ in $(seq 30); do [ -n "$(get "s['hangs']")" ] || break; sleep 0.1; done ;;
+        hover-space) bar set "{$everything}"; sleep 0.5; read -r x <<<"$(get "s['spaces'][1]")"; if [ $side = top ]; then to $((14 + x)) 25; sleep .1; to $((15 + x)) 25; else to 25 $((14 + x)); sleep .1; to 25 $((15 + x)); fi; sleep 0.6 ;;
+        hover-music) bar set "{$everything}"; sleep 0.5; read -r x y w h <<<"$(get "s['one'] or s['two'] or [0,0,2,2]")"; to $((x + w / 2)) $((y + h / 2)) ;;
+        notice) quiet; send Signal Ana "Are we still on for dinner tonight?" 60000; send Signal Sam "Sent a photo" 60000; sleep 0.4 ;;
+        hover-stop|press-stop) # with the pointer on it, a recording says what a click does
+          quiet; bar set "{$everything,\"recording\":true,\"since\":$(($(date +%s%3N) - 83000))}"; rest; to $(middle "$(holds recording)")
+          [ $s = hover-stop ] || { sleep 0.2; vin "b 272 1"; } ;;
+        press-tell) # the button held down on the battery
+          bar set "{$everything}"; rest; to $(tell battery); sleep 0.2; vin "b 272 1" ;;
+        split) # how a drop parts from the island and goes back in, step by step
+          bar set '{}'; rest; ask speed 0.1; bar set '{"mic":true,"recording":true,"since":0}'
+          for x in 0 1 2 3 4 5 6 7 8; do [ $x != 6 ] || { sleep 1.5; bar set '{}'; }; "$desk" shot "$out/s$x.png"; sleep 0.12; done; ask speed 1
+          for x in 0 1 2 3 4 5 6 7 8; do if [ $side = top ]; then magick "$out/s$x.png" -crop "420x50+$((W / 2 - 210))+0" +repage "$out/s$x.png"; else magick "$out/s$x.png" -crop "50x300+0+$((H / 2 - 150))" +repage "$out/s$x.png"; fi; done
+          if [ $side = top ]; then magick "$out"/s[0-8].png -append "$out/sheet-$theme-$side-split.png"; else magick "$out"/s[0-8].png +append "$out/sheet-$theme-$side-split.png"; fi ;;
+        level) quiet; "$desk" say volume 5; sleep 0.25 ;;
+        esac
+        sleep 0.5; [ $s = level ] || rest; "$desk" shot "$out/now.png"
+        cp "$out/now.png" "$out/$theme-$side-$s.png"
+        n=$((n + 1))
+        case $side-$s in
+        top-hover-space|top-notice|top-level) magick "$out/now.png" -crop "${W}x230+0+0" +repage "$out/part-$n.png" ;;
+        top-*) magick "$out/now.png" -crop "${W}x52+0+0" +repage "$out/part-$n.png" ;;
+        left-hover-space|left-notice|left-level) magick "$out/now.png" -crop "330x${H}+0+0" +repage "$out/part-$n.png" ;;
+        *) magick "$out/now.png" -crop "58x${H}+0+0" +repage "$out/part-$n.png" ;;
+        esac
+        [ $s != real ] || { rm "$f/soon.ics"; timers; }
+        # Released away from it, so it is no click.
+        case $s in hover-*) to $((W / 2)) $((H - 60)); sleep 0.3 ;; press-*) to $((W / 2)) $((H - 60)); sleep 0.1; vin "b 272 0"; sleep 0.3 ;; esac
+      done
+      if [ $side = top ]; then magick "$out"/part-*.png -append "$out/sheet-$theme-top-$size.png"; else magick "$out"/part-*.png +append "$out/sheet-$theme-left-$size.png"; fi
+      quiet
+    done
+    [ "$(get "s['rail']")" = False ] || { "$desk" say side; sleep 1; }
+  done
+}
+trouble() { grep -Ei 'binding loop|TypeError|ReferenceError|failed to load|is not a type|Cannot assign|Unable to assign|spring was dropped|WARN.*qml' "$dir/island.log" | sort | uniq -c | sort -rn | head -20; }
+if [ -n "${LOOK:-}" ]; then look; trouble || true; exit 0; fi
+
+window() { QT_QUICK_BACKEND=software WINDOW_COLOUR=$1 WINDOW_TITLE=$2 "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 & for _ in $(seq 60); do grep -q "\"title\": *\"$2\"" "$dir/run/xmonad/_DESK" && return; sleep 0.1; done; fail "the window $2 did not come"; }
+# on: the workspace in use, and how many windows each one has.
+on() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["screens"][d["focus"]]["ws"], *[len(w["wins"]) for w in d["ws"]])' "$dir/run/xmonad/_DESK"; }
+wait_() { local what=$1 want=$2 is; shift 2; for _ in $(seq 40); do is=$("$@"); [ "$is" = "$want" ] && return; sleep 0.05; done; fail "$what: '$is', not '$want'"; }
+# The point that far along the bar.
+place() { get "[14+$1, 25] if not s['rail'] else [25, 14+$1]"; }
+opens() { # NAME PANEL: a click on that drop opens the panel, and both drops go back in while it is open
+  local d; d=$(holds "$1"); [ -n "$d" ] || fail "there is no $1"
+  rest; click $(middle "$d"); wait_ "a click on $1" "$2" ask panel; rest
+  [ "$(bar keys | python3 -c 'import json,sys; k=json.load(sys.stdin); print(k["active"] and len(k["chain"]) > 0)')" = True ] || fail "$2 is open without the keys: $(bar keys)"
+  [ "$(get "s['one'] or s['two'] or 'in'")" = in ] || fail "a drop stays out while $2 is open"
+  "$desk" key -k Escape; wait_ "Escape after $1" "" ask panel; rest
+}
+# Nothing overlaps, at rest or on the way.
+apart() { bar state | python3 -c '
+import json,pathlib,sys
+s=json.load(sys.stdin); stood=pathlib.Path(sys.argv[4]+("-left" if s["rail"] else "-top")); b={k:s[k] for k in ("one","two","left","right") if s[k]}; i=s["island"]
+hit=lambda a,b: a[0]<b[0]+b[2] and b[0]<a[0]+a[2] and a[1]<b[1]+b[3] and b[1]<a[1]+a[3]
+n=list(b)
+for j,x in enumerate(n):
+    for y in n[j+1:]:
+        if hit(b[x],b[y]): sys.exit("%s lies on %s: %s" % (x,y,s))
+half=int(sys.argv[2 if not s["rail"] else 3])/2
+if abs((i[1]+i[3]/2 if s["rail"] else i[0]+i[2]/2)-half)>1.5: sys.exit("the clock is not in the middle: %s" % s)
+if sys.argv[1]=="still":
+    for x in n:
+        if hit(b[x],i): sys.exit("%s lies on the island: %s" % (x,s))
+    n=min(2,len(s["going"]))
+    if len([x for x in ("one","two") if s[x]]) != n: sys.exit("not as many drops as there should be: %s" % s)
+    if s["date"]!=1: sys.exit("the date is not beside the time: %s" % s)
+    # The time stands where it stood the first time, whatever is beside it.
+    if stood.exists() and abs(s["middle"]-float(stood.read_text()))>1: sys.exit("the time has moved: %s" % s)
+    stood.write_text(str(s["middle"]))
+' "${1:-moving}" "$W" "$H" "$out/middle" || fail "things lie on each other"; }
+
+# glides NAME FROM TO: the pointer goes from one place to the other in slow motion. The highlight
+# under it has to stay on, and may not turn back or leap. Measured in pictures of the screen,
+# against one without the highlight.
+glides() {
+  local name=$1 a b x y n i box; shift; read -r a b x y <<<"$*"
+  read -r -a box <<<"$(get "s['$([ "$name" = workspaces ] && echo left || echo right)']")"
+  snap() { "$desk" run grim -t png -g "${box[0]},${box[1]} ${box[2]}x${box[3]}" "$out/light-$1.png"; }
+  rm -f "$out"/light-*.png
+  to $((W / 2)) $((H - 50)); sleep 0.4; rest; snap none
+  to "$a" "$b"; sleep 0.5; rest; snap 00
+  ask speed 0.12; to "$x" "$y"; for i in $(seq 10 27); do snap $i; done
+  ask speed 1; sleep 0.3; rest; snap 99
+  for i in "$out"/light-[0-9]*.png; do
+    magick "$out/light-none.png" "$i" -compose difference -composite -colorspace gray -threshold 3% -morphology Open Square:3 -trim -format '%X %Y %w %h\n' info:
+  done | python3 -c '
+import sys
+up = sys.argv[1] == "left"
+sides = []
+for l in sys.stdin:
+    x, y, w, h = map(int, l.split())
+    sides.append((y, y + h) if up else (x, x + w))
+if any(b - a < 9 for a, b in sides): sys.exit("the highlight goes out on the way: %s" % sides)
+way = sides[-1][1] - sides[0][1]
+if way < 12: sys.exit("the highlight does not follow the pointer: %s" % sides)
+for k in (0, 1):
+    p = [s[k] for s in sides[:-1]]; far = sides[-1][k] - sides[0][k]
+    if any(b < a - 1 for a, b in zip(p, p[1:])): sys.exit("an edge of the highlight turns back: %s" % sides)
+    if any(b - a > max(8, 0.45 * far) for a, b in zip(p, p[1:])): sys.exit("an edge of the highlight leaps: %s" % sides)
+if len(set(sides)) < 6: sys.exit("the highlight shows in too few places: %s" % sides)
+if max(b - a for a, b in sides) < max(sides[0][1] - sides[0][0], sides[-1][1] - sides[-1][0]) + 2: sys.exit("the highlight does not stretch on the way: %s" % sides)
+' "$side" || fail "the highlight under the pointer, along the $name"
+}
+
+check() { # top or left
+  local side=$1 a b c d x y n
+  [ "$(get "s['rail']")" = "$([ $side = left ] && echo True || echo False)" ] || { "$desk" say side; sleep 0.6; rest; }
+  [ "$half" = going ] || spaces
+  [ "$half" = row ] || going
+  [ "$half" = going ] || row
+}
+spaces() {
+  wait_ "programs of each workspace" "1 1 0 0 0" get "[len(p) for p in s['programs']]"
+  click $(edge "$(place "$(get "s['spaces'][1]")")"); wait_ "a click on the second workspace" 1 bash -c "$(declare -f on); dir='$dir'; on | cut -d' ' -f1"
+  "$desk" key -M logo -k 1 -m logo; rest
+  # One dragged to the third, and back again.
+  drag() { read -r a b <<<"$(place "$(get "s['spaces'][$1]+(${3:-0})")")"; read -r c x <<<"$(place "$(get "s['spaces'][$2]")")"
+    printf 'm %s %s %s %s\ns 80\nb 272 1\ns 60\nm %s %s %s %s\ns 60\nm %s %s %s %s\ns 120\nb 272 0\n' "$a" "$b" $all $H $(((a + c) / 2)) $(((b + x) / 2)) $all $H "$c" "$x" $all $H >"$dir/kin"; sleep 0.6; }
+  drag 1 2; wait_ "a program dragged to the third workspace" "0 2 0 1 0 0" on; rest
+  drag 2 1; wait_ "and back" "0 2 1 0 0 0" on; rest
+  to $((W / 2)) $((H - 50))
+  echo "ok: $side: programs on their workspaces, a click goes there, one is dragged to another and back"
+}
+going() {
+  bar set '{}'; timers "25m long" "12m tea"; wait_ "the running timer" timer sides; rest; apart still
+  wait_ "the one that ends first" "Long Tea | Tea runs" which
+  opens timer clock
+  # The right button works on the timer the bar shows, whichever others run.
+  click $(middle "$(holds timer)") 273; wait_ "the right button pauses it" "Long | Tea still" which; rest; apart still
+  click $(middle "$(holds timer)") 273; wait_ "and it goes on" "Long Tea | Tea runs" which
+  click $(middle "$(holds timer)") 273; wait_ "paused again" "Long | Tea still" which
+  # After a while the bar goes back to the timer that runs. With that one paused too, the drop is the last in importance.
+  to $((W / 2)) $((H - 50)); for _ in $(seq 48); do [ "$(which)" != "Long | Tea still" ] || sleep 0.5; done
+  [ "$(which)" = "Long | Long runs" ] || fail "the bar does not go back to the timer that runs: $(which)"
+  click $(middle "$(holds timer)") 273; wait_ "the other one paused" "| Long still" which
+  [ "$(sides)" = timer ] || fail "with every timer paused there is no drop"
+  to $((W / 2)) $((H - 50)); bar set '{"mic":true,"session":{"on":true,"pause":false,"left":900,"total":1500}}'; wait_ "just paused, it keeps its place" "mic timer" sides
+  for _ in $(seq 48); do [ "$(sides)" = "mic timer" ] || break; sleep 0.5; done; wait_ "a paused timer comes last" "mic session" sides
+  bar set '{}'; wait_ "and is back" timer sides; timers; wait_ "no timer, no drop" "" sides
+  bar set '{"session":{"on":true,"pause":false,"left":900,"total":1500}}'; wait_ "a focus session" session sides; opens session session
+  # The clock opens the widget that was looked at last.
+  # So does one at the very edge of the screen, where a pointer pushed that way ends up; a sign and a workspace have that edge too.
+  click $(edge "$(middle island)"); wait_ "a click at the edge above the clock" session ask panel; rest; "$desk" key -k Escape; wait_ "Escape after the clock" "" ask panel; rest; apart still
+  click $(middle island) 274; wait_ "the middle button on the clock" launcher ask panel; rest; "$desk" key -k Escape; wait_ "Escape after the launcher" "" ask panel; rest
+  click $(middle island) 273; wait_ "the right button on the clock" power ask panel; rest; "$desk" key -k Escape; wait_ "and Escape" "" ask panel; rest; apart still
+  # What replaces an activity takes its side.
+  a=$(holds session); bar set '{"recording":true}'; rest; apart still; [ "$(holds recording)" = "$a" ] || fail "what comes after the session changes sides"
+  bar set '{"mic":true,"recording":true}'; rest; apart still; bar set '{"mic":true}'; rest; apart still; a=$(holds mic)
+  bar set '{"recording":true}'; rest; apart still; [ "$(holds recording)" = "$a" ] || fail "what comes after the microphone changes sides"
+  bar set "{\"event\":{\"title\":\"Reading group\",\"start\":$(at 12),\"colour\":\"sky\"}}"; wait_ "an event" event sides; rest; apart still; opens event calendar
+  bar set '{"mic":true}'; wait_ "the microphone" mic sides; opens mic sound
+  bar set '{"battery":{"there":true,"part":0.09,"charging":false}}'; wait_ "a low battery" low sides; opens low monitor
+  play; wait_ "a song and a low battery" "low music" sides; rest; apart still; opens music music
+  click $(middle "$(holds music)") 273; sleep 0.6; [ "$(sides)" = "low music" ] || fail "a paused song does not keep its place at first, but: $(sides)"
+  click $(middle "$(holds music)") 273; sleep 0.4
+  [ -z "$(ask panel)" ] || fail "the right button opened something"
+  # The two most important are shown, the others wait.
+  bar set "{\"recording\":true,\"since\":$(date +%s%3N),\"battery\":{\"there\":true,\"part\":0.09,\"charging\":false}}"
+  wait_ "a recording before a song" "low recording" sides; rest; apart still
+  click $(middle "$(holds recording)") 273; wait_ "the right button on a recording" shelf ask panel; "$desk" keyed shelf; "$desk" key -k Escape; wait_ "Escape after the shelf" "" ask panel; rest
+  echo "ok: $side: two timers, the right button for the one it shows; session, event, microphone, battery, music and recording come by importance, two at most, and open their widget"
+  # In slow motion: changed, turned round halfway and hurried, and still nothing overlaps.
+  ask speed 0.25
+  for x in '{"mic":true}' '{}' '{"recording":true,"mic":true}' '{"mic":true}' '{"recording":true}' '{}'; do bar set "$x"; for n in 1 2 3; do apart; sleep 0.1; done; done
+  ask speed 1; rest; wait_ "only the song in the end" music sides; apart still
+  echo "ok: $side: turned round halfway and hurried, nothing overlaps"
+}
+row() { # what the status row opens; a song plays
+  [ -n "$player" ] || { play; wait_ "a song" music sides; }
+  bar set '{"link":"wifi","weather":{"temperature":12.4,"code":2},"battery":{"there":true,"part":0.7,"charging":false}}'; sleep 0.4; rest; apart still
+  for x in "link links" "weather weather" "battery monitor" "layout control"; do
+    click $(tell "${x% *}"); wait_ "a click on ${x% *}" "${x#* }" ask panel; "$desk" keyed "${x#* }"; "$desk" key -k Escape; wait_ "Escape" "" ask panel; rest
+  done
+  # The highlight under the pointer.
+  glides workspaces $(place "$(get "s['spaces'][2]")") $(place "$(get "s['spaces'][4]")")
+  glides "status row" $(tell weather) $(tell battery)
+  to $((W / 2)) $((H - 50)); sleep 0.3; rest
+  echo "ok: $side: the highlight under the pointer runs along the workspaces and the status row without a leap"
+  "$desk" say hide; sleep 0.3; rest; [ "$(get "s['left'] or s['right'] or 'away'")" = away ] || fail "the bar does not hide"
+  "$desk" say hide; sleep 0.3; rest; apart still
+  echo "ok: $side: the status row opens its widgets, and the bar hides and comes back"
+  # At rest nothing is drawn; a song draws its ring at most once a second. The clock rolls
+  # its figures at the full minute, so the five seconds must not cross one.
+  between() { local s; while s=$((10#$(date +%S))); [ $s -lt 2 ] || [ $s -gt 53 ]; do sleep 0.5; done; rest; }
+  # The widgets that were just open are made again, which takes a second or two.
+  ready() { ask stream | grep -q '"ready":true'; }
+  to $((W / 2)) $((H - 50)); for _ in $(seq 100); do ready && break; sleep 0.1; done; ready || fail "the widgets are not made again"
+  between; a=$(bar frames); sleep 5; b=$(bar frames); [ $((b - a)) -le 6 ] || fail "$((b - a)) frames in five seconds with a song"
+  n=$((b - a)); silence; wait_ "the song is over" "" sides; sleep 1; between
+  a=$(bar frames); sleep 5; b=$(bar frames)
+  [ $((b - a)) -le 1 ] || fail "$((b - a)) frames in five seconds with nothing going on"
+  read -r x y <<<"$(tell layout)"; to $x $y; sleep 0.8; between; c=$(bar frames); sleep 5; d=$(bar frames); to $((W / 2)) $((H - 50))
+  [ $((d - c)) -le 1 ] || fail "$((d - c)) frames in five seconds with the pointer resting on the bar"
+  echo "ok: $side: frames in five seconds: $((b - a)) at rest, $((d - c)) with the pointer on the bar, $n with a song"
+}
+"$desk" say living
+window "#89b4fa" one; window "#a6e3a1" two; window "#f9e2af" three; "$desk" key -M logo -M shift -k 2 -m shift -m logo; sleep 0.4; rest
+for side in ${SIDES:-top left}; do
+  check "$side"
+done
+# An empty workspace shows only the wallpaper: the song is in the bar, and leaves no sign on the wallpaper.
+low() { "$desk" run grim -t png -g "$((W / 2 - 300)),$((H * 75 / 100)) 600x$((H * 19 / 100))" "$out/low-$1.png"; }
+other() { magick "$out/low-$1.png" "$out/low-$2.png" -compose difference -composite -colorspace gray -threshold 4% -format '%[fx:round(mean*w*h)]' info:; }
+silence; wait_ "no song" "" sides
+"$desk" key -M logo -k 5 -m logo; to $((W / 2)) $((H / 2)); sleep 0.6; rest; low bare; play; sleep 1; rest; low song
+[ "$(other bare song)" -lt 20 ] || fail "a song leaves something on the wall: $(other bare song) pixels"
+silence; wait_ "the song is over" "" sides
+echo "ok: an empty workspace stays empty while a song plays"
+cp "$dir/island.log" "$out/island.log"
+bad=$(trouble); [ -z "$bad" ] || { echo "$bad"; fail "errors in island.log"; }

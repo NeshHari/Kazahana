@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Utakata, the scratchpad: other programs that write a note, moving between notes, search, a timer, the user's commands, collecting.
+UTAKATA_PART=around exec "$(dirname "$0")/w-utakata"

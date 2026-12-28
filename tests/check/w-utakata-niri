@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Utakata, the scratchpad: in niri, and moved there from another desktop.
+UTAKATA_PART=niri exec "$(dirname "$0")/w-utakata"

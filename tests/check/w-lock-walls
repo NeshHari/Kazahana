@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The lock shows the desktop's own wallpaper, pixel for pixel: living, still, or a picture of your own, however large.
+ONLY="walls large" exec "$(dirname "$0")/w-lock"

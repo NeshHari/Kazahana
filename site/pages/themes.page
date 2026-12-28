@@ -1,0 +1,127 @@
+title: Themes and accents
+seek: Catppuccin, Rosé Pine, Gruvbox and Ukiyo for the whole desktop
+short: Themes
+group: Every day
+order: 335
+says: Themes in dark and light, accents, font sets and cursors, applied to every program at once.
+find: catppuccin mocha latte ukiyo rose pine dawn gruvbox material dark light colours colors accent contrast font fonts pointer cursor gtk qt color colors change mode recolor
+first: yes
+---
+! Pick a theme, a wallpaper or an accent, and this site changes at once. The desktop does the same with every open program.
+
+::: piece looks
+With JavaScript you can choose the theme, the wallpaper and the accent of this site here.
+:::
+
+::: panels
+Control centre | control | The control centre with every theme as a picture | Themes, accents and wallpaper in the control centre.
+Desktop | desktop | Three windows in tiles in this theme | The desktop in this theme, or the closest one there is a screenshot of. | all
+:::
+
+## Themes
+
+::: themes
+Dark | Catppuccin Mocha with mauve
+Light | Catppuccin Latte with mauve
+Ukiyo | an original theme, after 浮世, "the floating world": ink with Prussian blue in it, and old gold
+Ukiyo light | its light version: washi paper and vermilion
+Rosé Pine | the main variant, with Rose
+Rosé Pine Dawn | its light variant, with Rose
+Gruvbox | Gruvbox Material on its hard, darkest background, with Orange
+Gruvbox light | its light version, with Orange
+:::
+
+Rosé Pine has the wallpaper scenes of Catppuccin in its own colours, and Gruvbox Material those of Ukiyo.
+
+**Ukiyo is a palette of my own,** and you can use it without this desktop. [Its website](https://neshhari.github.io/ukiyo/) shows all the colours, and [its repository](https://github.com/NeshHari/ukiyo) has files for Neovim, Vim, Helix, Ghostty, kitty, tmux and many more programs.
+
+::keys M-C-t M-C-a M-C-S-p
+
+```sh
+watari theme ukiyo
+watari theme follow on     # light by day, dark by night
+watari theme accent teal
+```
+
+The island, terminals, window borders, editor, prompt, and GTK and Qt programs are recoloured while they are open. Programs written purely in QML need a restart.
+
+## Accents
+
+Each theme offers the colours of its own palette, under the names the palette gives them. Ukiyo uses the names of Catppuccin, so its old gold is Yellow and its vermilion Red. Click one to try it here.
+
+Catppuccin Mocha:
+
+::swatches dark
+
+[Ukiyo](https://neshhari.github.io/ukiyo/), with the traditional colours of woodblock prints:
+
+::swatches ukiyo
+
+Rosé Pine:
+
+::swatches rose-pine
+
+Gruvbox Material:
+
+::swatches gruvbox
+
+On the desktop, a theme that lacks the accent you chose uses the nearest one it has. The choice is kept, so it comes back with the next theme that has it. In a terminal both names work, the palette's and the general one:
+
+```sh
+watari theme accent rose     # in Rosé Pine
+watari theme accent pink     # the same colour there
+```
+
+[The splash animation](shibuki)
+
+## Contrast
+
+Contrast is checked at build time, and a theme with unreadable text does not build. These are the ratios for Catppuccin Mocha; those of the others are in `themes/THEMES.md`.
+
+::table themes/THEMES.md | Catppuccin Mocha
+
+## Fonts
+
+Each theme has a default set. `watari fonts` switches to another one at runtime.
+
+| Set | Headings and clock | Text |
+| --- | --- | --- |
+| **Mochi,** default for all but Ukiyo | Bagel Fat One | Nunito |
+| **Pop,** default for Ukiyo | Mochiy Pop One | M PLUS Rounded 1c |
+| **Pebble** | Google Sans Flex | Google Sans Flex |
+| **Crayon** | Recursive | Recursive |
+| **Fraunces** | Fraunces | Inter |
+
+*Note: Pebble, Crayon and Fraunces are not available for Ukiyo.*
+
+The monospace font is JetBrains Mono. `watari fonts code` switches to Maple Mono, Rec Mono Casual or Monaspace Radon.
+
+## Cursors
+
+**Round arrow**, **Drop**, **Feather** (one of Enaga's) and **Glass**. All four use the colours of the theme and accent, and each size is rendered separately, so they stay sharp at any scale.
+
+```sh
+watari pointer drop
+watari pointer yours     # the one you had before Kazahana
+```
+
+*Note: X11 programs, games with their own cursor and some sandboxed programs only pick up a new cursor after a restart.*
+
+## Changing One Colour
+::find change edit own color colour palette hex
+
+Each theme is a file in the cloned folder, e.g. `themes/dark.toml` for Catppuccin Mocha. Its colours are under `[colours]`. Change one, then:
+
+```sh
+cd ~/kazahana
+python3 themes/build     # writes it into every program's format
+./setup.sh again
+```
+
+`themes/build` stops if a text can no longer be read on its background, and says which. The new colour is there after the next login. From then on the file counts as [your own change](updates#your-own-changes) for updates.
+
+## Creating a Theme
+
+A theme is a pair of colour files, one dark and one light. It can have fewer accents than Catppuccin, name them itself, and share the wallpapers of another theme, so a palette is enough to start with.
+
+[Adding a theme](inside#add-a-theme)

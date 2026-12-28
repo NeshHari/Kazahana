@@ -1,0 +1,14 @@
+#!/bin/sh
+# xmonad --recompile runs this with the compiler's output when the build failed.
+# Shows the first mistake as a notification; the rest is in xmonad.errors.
+title="The new xmonad config has a mistake"
+short=$(printf '%s\n' "$1" | awk '
+	/^wrong: / { sub(/^wrong: /, ""); print; found = 1; exit }
+	!at && /: error/ {
+		split($0, p, ":"); n = split(p[1], path, "/"); at = path[n] ", line " p[2] ":"
+		sub(/^.*: error:?( *\[[^]]*\])*/, ""); text = $0; next }
+	at && (/^ *\|/ || /^ *$/) { exit }
+	at { sub(/^ *(• )?/, " "); text = text $0 }
+	END { if (at) print at text; else if (!found) print "It could not be built." }')
+exec notify-send -u critical -a xmonad -- "$title" "$short
+The old config keeps running. All errors: ${XDG_DATA_HOME:-~/.local/share}/xmonad/xmonad.errors"

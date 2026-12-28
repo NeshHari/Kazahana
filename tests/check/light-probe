@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# How long each panel takes from its key: PANELS, TIMES (openings of each), QUOTA (hundredths of a processor for the whole desktop, 0 is all).
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+export DESK_ENV="ISLAND_PACE=1 ${MORE:-}"
+begin "${SIZE:-1920x1080}"; made
+pid() { local p; for p in $(pgrep -f island); do case $(readlink "/proc/$p/exe") in *quickshell*) if grep -qzxF "XDG_RUNTIME_DIR=$dir/run" "/proc/$p/environ"; then echo "$p"; return; fi ;; esac; done; }
+mem() { awk '/^Pss:/ { p = $2 } /^Private_Dirty/ { d = $2 } END { printf "%d MB (own %d)", p / 1024, d / 1024 }' "/proc/$(pid)/smaps_rollup"; }
+q=${QUOTA:-0} group=/sys/fs/cgroup/light-one
+if [ "$q" != 0 ]; then
+  # A period of 10 ms: with the usual 100 ms the quota itself would cause visible pauses.
+  sudo mkdir -p $group; echo "$((q * 100)) 10000" | sudo tee $group/cpu.max >/dev/null
+  for p in $(grep -lzsxF "XDG_RUNTIME_DIR=$dir/run" /proc/[0-9]*/environ | cut -d/ -f3); do echo "$p" | sudo tee $group/cgroup.procs >/dev/null 2>&1 || true; done
+fi
+sleep "${CALM:-12}"; rest
+pace() { timeout 20 "$desk" run qs ipc -c island call pace "$@"; }
+PANELS=${PANELS//,/ }
+p=$(pid); cpu() { awk '{print $1}' "/proc/$p/task/$p/schedstat"; }
+all() { cat /proc/$p/task/*/schedstat | awk '{s += $1} END {printf "%.0f", s}'; }
+echo "island $(git -C "$repo" rev-parse --short HEAD 2>/dev/null || true) load $(cut -d' ' -f1-2 /proc/loadavg) quota $q threads ${LP_NUM_THREADS:-} memory $(mem)"
+printf '%-14s %s\n' panel "held first longest pictures moved cpu(ms: its main thread, all) wallpaper's pictures   for each opening"
+for name in ${PANELS:-launcher overview files windows settings keys power layouts desktops clipboard emoji today calendar control music weather notifications monitor}; do
+  row=
+  for i in $(seq "${TIMES:-3}"); do
+    w=$(ask backdropFrames); a=$(cpu); c=$(all); pace press "$name"; sleep 1.6; rest; b=$(cpu); d=$(all); row="$row | $(pace told) $(((b - a) / 1000000)) $(((d - c) / 1000000)) $(($(ask backdropFrames) - w))"
+    ask close; rest; sleep 0.7
+  done
+  printf '%-14s%s\n' "$name" "$row"
+done
+echo "yutori $("$desk" run qs ipc -c island call yutori state)"
+echo "memory $(mem) load $(cut -d' ' -f1-2 /proc/loadavg)"
+cp "$dir/island.log" "$out/"; clean

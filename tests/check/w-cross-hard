@@ -1,0 +1,156 @@
+#!/usr/bin/env bash
+# A crossing with each stage broken on purpose: it always ends in a desktop that can be used.
+#
+# `watari timeline stages` lists what a crossing waits for, for how long at most, and what it does
+# then. Here each stage hangs, crashes, is killed or is asked at the wrong moment. Every time there
+# has to be a desktop with all windows, in time and without the crossing's picture over it, and
+# Watari has to say what happened.
+#   ONLY="grim guard"   only the cases with one of these words in their name
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+crossing_ready
+fakes=$out/fakes; mkdir -p "$fakes"
+# Replaces a program for one crossing: fake grim 'sleep 1000'. real puts it back.
+fake() { printf '#!/bin/sh\nPATH=%s\n%s\n' "${PATH#"$h/.local/bin:"}" "$2" >"$h/.local/bin/$1"; chmod +x "$h/.local/bin/$1"; }
+real() { rm -f "$h/.local/bin/$1"; }
+# The desktops are started through these scripts, so that `instead` can replace one.
+for d in niri xmonad; do printf '#!/bin/sh\n[ ! -x "%s/%s" ] || exec "%s/%s"\nexec %s\n' "$fakes" "$d" "$fakes" "$d" "$([ $d = niri ] && echo niri || echo "$_minato --window -c \"exec \$HOME/.config/river/init\"")" >"$out/$d"; chmod +x "$out/$d"; done
+export WATARI_NIRI=$out/niri WATARI_XMONAD="$out/xmonad -c x"
+instead() { printf '#!/bin/sh\n%s\n' "$2" >"$fakes/$1.new"; chmod +x "$fakes/$1.new"; mv "$fakes/$1.new" "$fakes/$1"; }
+itself() { rm -f "$fakes/$1"; }
+crossing_begin xmonad
+pane one 3a5a8a; pane two 8a3a5a
+way=$h/.local/state/watari/way
+
+# at STAGE COMMAND: runs it the moment Watari begins to wait for that stage (named as in `watari timeline stages`),
+# or when the crossing ends before the stage was seen: the picture over the desktop is still fading then.
+at() {
+  local stage=$1; shift
+  ( trap - ERR; for _ in $(seq 6000); do [ -e "$way" ] && break; sleep 0.002; done
+    for _ in $(seq 12000); do [ -e "$way" ] && ! grep -q "^> $stage" "$way" 2>/dev/null || { "$@"; exit; }; sleep 0.002; done ) >/dev/null 2>&1 &
+}
+# The processes of this session with that name, or with that word as their first argument.
+compositor() { python3 - "$rt" "$1" <<'P'
+import os, sys
+for p in filter(str.isdigit, os.listdir("/proc")):
+    try:
+        if ("XDG_RUNTIME_DIR=" + sys.argv[1]).encode() in open(f"/proc/{p}/environ", "rb").read().split(b"\0") and (open(f"/proc/{p}/comm").read().strip() == sys.argv[2] or open(f"/proc/{p}/cmdline").read().split("\0")[1:2] == [sys.argv[2]]): print(p)
+    except OSError: pass
+P
+}
+island() { pgrep -f "^(qs|quickshell|.*/quickshell|.*/\.quickshell-wrapped) -c island" | while read -r p; do grep -qzxF "XDG_RUNTIME_DIR=$rt" "/proc/$p/environ" 2>/dev/null && echo "$p"; done; }
+# Stops the island once it has the picture.
+_hang() { sleep 0.6; to_island -STOP; }
+to_island() { kill "$1" $(island); }
+
+wrong=
+only() { [ -z "${ONLY:-}" ] && return; local w; for w in $ONLY; do case $1 in *"$w"*) return ;; esac; done; return 1; }
+# ends DESKTOP SECONDS WORDS: where it has to end, within how long, and what Watari must have said.
+ends() {
+  local on=$1 most=$2 words=$3
+  _there() { watari status 2>/dev/null | grep -q "\"desktop\":\"$on\".*\"ready\":true"; }
+  until_ "$most" _there || { bad "it is not on $on after $most s: $(watari status 2>&1)"; return; }
+  now=$on
+  _all() { [ "$(desk_says '" ".join(sorted(w["title"] for w in wins if w["title"] in ("one","two")))' 2>/dev/null)" = "one two" ]; }
+  until_ "$most" _all || { bad "the windows are not on $on: $(windows 2>&1 | tr '\n' ',')"; return; }
+  until_ "$most" _covered || { bad "the picture still lies over $on"; return; }
+  until_ 10 _colours || { bad "$on shows one flat colour"; return; }
+  local ms=$((($(date +%s%3N)) - began))
+  [ $ms -le $((most * 1000)) ] || { bad "it took $ms ms, more than $most s"; return; }
+  [ -z "$words" ] || tail -n +"$((lines + 1))" "$log" | grep -aq "$words" || { bad "the log does not say \"$words\""; return; }
+  # With every program real again, the next crossing from there has to work as usual.
+  itself niri; itself xmonad
+  local to=niri; [ "$on" = xmonad ] || to=xmonad
+  n=$(said "^watari: $to is ready, "); timeout 30 watari to $to >/dev/null 2>&1 || { bad "from there it does not go to $to: $(watari to $to 2>&1)"; return; }
+  until_ 20 _said_more "^watari: $to is ready, " "$n" || { bad "from there $to is not ready"; return; }
+  now=$to; until_ 10 _all || { bad "windows are missing after the crossing to $to: $(windows | tr '\n' ',')"; return; }
+  until_ 15 _covered || { bad "the picture still lies over $to"; return; }
+  ok "$name: on $on with its windows after $ms ms${words:+, and Watari says so}"
+}
+bad() { wrong="$wrong $name,"; echo "FAILED: $name: $1"; tail -n +"$((lines + 1))" "$log" | grep -a ^watari | tail -8 | sed 's/^/   /'; [ ! -f "$way" ] || sed 's/^/   way: /' "$way"; }
+# begin NAME DESKTOP: starts a case on that desktop, with every program real again
+begin() {
+  name=$1; only "$name" || return 1
+  local f; for f in grim wlr-randr notify-send qs systemctl; do real $f; done; itself niri; itself xmonad
+  # The last case may have ended on the wrong desktop.
+  now=$(watari status | sed 's/.*"desktop":"\([a-z]*\)".*/\1/')
+  if [ "$now" != "$2" ]; then go_only "$2" >/dev/null; until_ 15 _covered || true; fi
+  # Waits until nothing of the last case is still going on.
+  _idle() { watari status | grep -q '"ready":true' && [ "$(desk_says 'len(wins)' 2>/dev/null)" -ge 2 ] && [ ! -e "$way" ]; }; until_ 25 _idle || true
+  lines=$(wc -l <"$log"); began=$(date +%s%3N)
+}
+to() { timeout 30 watari to "$@" >"$out/to" 2>&1; }
+
+if begin "grim hangs" xmonad; then fake grim 'exec sleep 1000'; to niri; real grim; ends niri 8 ""; fi
+if begin "grim fails, as on a full runtime folder" niri; then fake grim 'exit 1'; to xmonad; real grim; ends xmonad 8 ""; fi
+if begin "wlr-randr hangs on the new desktop" niri; then fake wlr-randr '[ "$1" = --json ] && exec sleep 1000; exec wlr-randr "$@"'; to xmonad; ends xmonad 12 ""; fi
+if begin "notify-send and systemctl hang, the session bus is gone" xmonad; then fake notify-send 'exec sleep 1000'; fake systemctl 'exec sleep 1000'; to niri; ends niri 8 ""; fi
+if begin "a window that does not close" xmonad; then
+  : >"$rt/stay-two"; to niri && bad "it crossed and left a window behind"; rm "$rt/stay-two"
+  grep -q "still open: two" "$out/to" || bad "it does not say which: $(cat "$out/to")"; ends xmonad 14 ""
+fi
+if begin "windows that draw all the time" xmonad; then
+  # A covered window gets its frame callback only once a second, and handles nothing until then.
+  # The crossing's picture covers all windows, but must not slow them down like that.
+  pane three 3a8a5a moves; pane four 8a5a3a moves
+  # From xmonad only: niri does the same to a window that is scrolled out of sight, whatever lies over it.
+  to niri; ends niri 14 ""; until_ 10 _idle || true
+  slow=$(grep "^xmonad to niri" "$h/.local/state/watari/timeline" | tail -1 | sed 's/.*covered \([0-9]*\),.*windows closed[^0-9]* \([0-9]*\),.*/\2 - \1/')
+  [ $((slow)) -lt 700 ] || bad "they took $((slow)) ms to close under the picture"
+  for t in three four; do until_ 10 _titled $t || bad "$t did not come along"; kill "$(desk_says "[w['pid'] for w in wins if w['title'] == '$t'][0]")"; done; sleep 0.3
+fi
+if begin "the old desktop hangs" niri; then
+  p=$(compositor niri); kill -STOP $p; to xmonad && bad "it crossed without an answer from niri"; kill -CONT $p
+  grep -q "niri does not answer.*now" "$out/to" || bad "watari does not say that niri hangs: $(cat "$out/to")"; ends niri 14 ""
+fi
+if begin "the old desktop hangs, and the crossing is forced" niri; then
+  # Its windows cannot be asked for, so they are opened again here.
+  p=$(compositor niri); kill -STOP $p; to xmonad now || bad "it stayed: $(cat "$out/to")"
+  _here() { watari status | grep -q '"desktop":"xmonad".*"ready":true'; } 2>/dev/null; until_ 25 _here || bad "xmonad did not come"; now=xmonad; until_ 10 _covered || true
+  pane one 3a5a8a; pane two 8a3a5a; ends xmonad 30 "is left as it is"
+fi
+if begin "the old desktop does not end" niri; then p=$(compositor niri); at "the old desktop ends" kill -STOP $p; to xmonad; ends xmonad 14 ""; fi
+if begin "the old desktop crashes while its windows close" xmonad; then p=$(compositor minato); at "the windows close" kill -9 $p; to niri || true; ends niri 14 ""; fi
+if begin "the guard of Minato is killed on the way" xmonad; then g=$(watari status | sed 's/.*"pid":\([0-9]*\).*/\1/'); at "the old desktop ends" kill -9 "$g"; to niri; ends niri 14 ""; fi
+if begin "the parts of a desktop in use are killed" xmonad; then
+  # Everything they started comes back, once. If xmonad kept stopping, a terminal would have opened by now.
+  kill -9 $(compositor parts); sleep 7
+  [ "$(desk_says 'len(wins)')" = 2 ] || bad "a window was opened: $(windows | tr '\n' ',')"
+  [ "$(island | wc -l)" = 1 ] || bad "there are $(island | wc -l) islands"
+  began=$(date +%s%3N); ends xmonad 14 ""
+fi
+if begin "the parts of the old desktop hang" xmonad; then
+  # The next desktop takes over their display name, and must not wait for them.
+  p=$(compositor parts); at "the windows close" kill -STOP $p; to niri; ends niri 14 ""
+fi
+if begin "the next desktop never comes up" xmonad; then instead niri 'exec sleep 1000'; to niri; ends xmonad 25 "niri did not start: it was not up after"; fi
+if begin "the next desktop never comes up, and watari is asked for its state all the while" xmonad; then
+  instead niri 'exec sleep 1000'; to niri; ( for _ in $(seq 150); do watari status >/dev/null 2>&1 || true; sleep 0.2; done ) & asks=$!
+  ends xmonad 25 "niri did not start: it was not up after"; kill $asks 2>/dev/null || true
+fi
+if begin "the next desktop comes up without its parts" xmonad; then printf 'hotkey-overlay { skip-at-startup; }\n' >"$out/empty.kdl"; instead niri "exec niri -c $out/empty.kdl"; to niri; ends xmonad 25 "it was not up after"; fi
+if begin "the next desktop does not report its windows" niri; then
+  fake xmonad 'exec sleep 1000'; to xmonad; _back() { [ "$(said "back to niri")" -gt 0 ]; }; until_ 25 _back || true
+  cp --remove-destination "$_built/xmonad" "$h/.local/bin/xmonad"; ends niri 25 "niri\|it does not say what is on it"
+fi
+if begin "the next desktop crashes as it starts" xmonad; then instead niri 'sleep 0.3; kill -9 $$'; to niri; ends xmonad 14 "niri did not start"; fi
+if begin "the next desktop crashes once it is up" xmonad; then _fall() { kill -9 $(compositor niri); }; at "the next desktop has a screen" _fall; to niri; sleep 1; _ready() { watari status | grep -q '"ready":true'; }; until_ 14 _ready
+  ends "$(watari status | sed 's/.*"desktop":"\([a-z]*\)".*/\1/')" 20 ""; fi
+if begin "the next desktop is not installed any more" xmonad; then instead niri 'exec /no/such/program'; to niri; ends xmonad 14 "niri did not start"; fi
+if begin "the state folder cannot be written to" xmonad; then
+  # Losing what Watari writes there must not cost the crossing.
+  chmod 500 "$h/.local/state/watari"; to niri; ends niri 14 ""; chmod 700 "$h/.local/state/watari"
+fi
+if begin "the island never comes" xmonad; then fake qs 'case $1 in ipc) exit 1 ;; esac; exec sleep 1000'; to niri; _gone() { tail -1 "$h/.local/state/watari/timeline" | grep -q "to niri:.*no island"; }; until_ 12 _gone || bad "the picture is not given up"
+  real qs; kill $(compositor sleep) 2>/dev/null || true; ends niri 40 ""; fi
+if begin "the island hangs with the picture" xmonad; then at "the island lets go" to_island -STOP; to niri; ends niri 35 "the island hung with the last picture"; fi
+if begin "the island hangs before it lets go" xmonad; then at "the island draws" _hang; to niri; ends niri 35 "the island hung\\|no island"; fi
+if begin "the island is killed with the picture" xmonad; then at "the island lets go" to_island -9; to niri; ends niri 14 ""; fi
+if begin "asked again and again on the way" xmonad; then to niri & sleep 0.05; for _ in 1 2 3 4 5; do timeout 30 watari to xmonad >/dev/null 2>&1 & sleep 0.04; done; wait $! || true
+  _settled() { watari status 2>/dev/null | grep -q '"ready":true'; }; until_ 10 _settled; sleep 1; until_ 10 _settled; on=$(watari status | sed 's/.*"desktop":"\([a-z]*\)".*/\1/'); ends "$on" 20 ""; fi
+if begin "back again before the windows have come" xmonad; then to niri; until watari status | grep -q '"desktop":"niri".*"ready":true'; do sleep 0.002; done; to xmonad; ends xmonad 14 ""; fi
+if begin "watari is told to end during a crossing" xmonad; then
+  at "the next desktop starts" kill -TERM "$session"
+  to niri; _over() { ! kill -0 "$session" 2>/dev/null; }
+  if until_ 10 _over; then left=$(compositor niri; compositor minato | head -1); [ -z "$left" ] && ok "$name: it ends, and nothing of it stays" || bad "a desktop is still there: $left"; else bad "watari still runs"; fi
+fi
+[ -z "$wrong" ] || { echo "FAILED:$wrong"; exit 1; }

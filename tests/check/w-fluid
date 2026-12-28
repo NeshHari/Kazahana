@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Back and forth in the stream as fast as a hand can, by keys, wheel, touchpad, pointer and names: no input is lost, and no step takes the island long.
+#   w-fluid [WAY ...]      each keys wheel swipe hung drag click names open rest build (pace.py)
+# Without any: keys wheel swipe hung click open, about a minute and a half.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+# LIVE=1: while a song plays, a timer runs and notices come.
+DESK_ENV="ISLAND_PACE=1" begin "${SIZE:-1600x1000}"
+live() {
+  magick -size 1200x1200 gradient:'#d3523f-#f2cf9d' "$out/cover.png"
+  "$desk" run desk-python "$repo/tests/dev/live/player.py" "$out/cover.png" >"$out/player.log" 2>&1 & local player=$!
+  ask open clock; shown clock; "$desk" keyed clock; key n; sleep 0.3; key "12m tea"; key -k Return; sleep 0.3; key -k Escape; ask close; rest
+  for _ in $(seq 70); do sleep 1.3; "$desk" run notify-send -a Letters "A letter" "It says number $_"; done &
+  trap 'kill '"$player $!"' 2>/dev/null || true; "$desk" stop' EXIT
+}
+[ -z "${LIVE:-}" ] || live
+[ $# -gt 0 ] || set -- keys wheel swipe hung click open
+"$desk" run env KIN="$dir/kin" SAID="$dir/vinput.log" SIZE="${SIZE:-1600x1000}" JSON="$out/numbers.json" WORK="${WORK-55}" python3 "$here/pace.py" "$@" || fail "see above"
+clean

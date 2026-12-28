@@ -1,0 +1,133 @@
+title: Installation
+seek: Install on Arch Linux with one script
+short: Install
+group: Begin
+order: 110
+says: Requires Arch Linux, a network connection and a user with `sudo`. The script asks everything first, then works alone for about half an hour.
+find: setup.sh interrupted resume again choose log time disk download clone update uninstall remove nvidia keyboard layout greetd login pacman
+first: yes
+version: yes
+---
+! I suggest a virtual machine or a spare computer for now. This is the first release, and so far it has run in virtual machines, eight of them with a real NVIDIA card. [What was tested](tested)
+
+## Requirements
+
+Arch Linux or Arch Linux ARM, already installed and online, and a regular user in sudoers (i.e., not root).
+
+| | |
+| --- | --- |
+| **Download** | about 1.3 GB: 800 MB of packages, the rest mostly GHC, Haskell's compiler |
+| **Disk** | about 10.6 GB: 4.7 GB of packages, 4.2 GB for xmonad and GHC, the rest for the other builds |
+| **Time** | 20 to 30 minutes on an ordinary PC with 4 cores. This is an estimate. Measured: 11 minutes on a fast ARM machine that had most of the packages already. On a fresh x86_64 Arch, 31 minutes with 4 slow cores and 5 on a fast Ryzen 9 |
+| **Memory** | 8 GB is comfortable. With less, it builds fewer programs at once |
+
+## Automatic Installation
+
+Clone the full history (i.e., no `--depth`) into a folder that can stay put, since the configs in your home folder will be symlinks into it. First update the system and install `git`, which a fresh Arch install does not include.
+
+```sh
+sudo pacman -Syu --needed git
+```
+
+Then, once pacman is done (it asks questions, and would take the next lines for answers):
+
+```sh
+git clone https://github.com/NeshHari/Kazahana.git ~/kazahana
+cd ~/kazahana
+./setup.sh
+```
+
+### What It Asks
+
+All of it comes before anything is changed:
+
+1. **What do you want?** xmonad {version xmonad}, niri {version niri}, Hyprland {version Hyprland}, Utakata, the clipboard history, the login screen and the two-in-one keys. All are on but the two-in-one keys, which change the keyboard everywhere. A number turns one off, Enter continues.
+2. **Only if it applies to you:** replace PulseAudio with PipeWire, and what to do with configs of yours that are in the way.
+3. **Begin?** It shows what it installs, the download, the disk space and the time.
+4. **Your password,** once, through `sudo`. The script never sees it.
+
+After that you can leave. Each step shows one line with what it is doing, and the compiler output goes into `.setup/log/`.
+
+### If Something Is in the Way
+
+- **Your own configs are never overwritten.** Either it puts them aside in `~/.local/state/kazahana-before`, and `./setup.sh remove` puts them back, or they stay and those programs keep using yours. Your login shell is not changed.
+- **Interrupted?** Run `./setup.sh` again. It continues where it stopped, with the same answers.
+- **A step failed?** The others are still done. At the end it says what was wrong and how to fix it. Run it again, and it only does what is left.
+
+## First Launch
+
+The last line of the script tells you what to do: either reboot, or log in on a TTY and run `watari run`. The [first hour](first-hour) covers the keys you need from there.
+
+*Note: no web browser is included. Install the one you prefer, and {M-b} opens it.*
+
+```sh
+sudo pacman -S firefox
+```
+
+**If the desktop does not start,** switch to a TTY ({=Ctrl+Alt+F3}), log in and run `watari doctor`. It lists what is missing, along with the command to fix it. If that does not help, [report it](tested#report-a-bug).
+
+## Installation Steps
+
+Each step can also be run on its own, e.g. `./setup.sh minato`. Run `packages` first, since the others depend on it.
+
+| Step | What it does |
+| --- | --- |
+| `packages` | updates the system and installs all dependencies with pacman, niri and Hyprland included. Enables Bluetooth if there is an adapter |
+| `minato` | builds the compositor for xmonad |
+| `watari` | builds the session manager, which starts the desktops and switches between them |
+| `utakata` | builds the scratchpad |
+| `dotfiles` | symlinks the configs into your home folder and sets the GTK fonts |
+| `fonts` | downloads the fonts used by the themes, about 40 MB |
+| `xmonad` | fetches, patches and compiles xmonad, xmonad-contrib and xmonad-extras. This is the slow one |
+| `keys` | the two-in-one keys, through keyd: Caps Lock and left Ctrl act as Escape when tapped and Ctrl when held; Tab and backslash act as Super when held. With them, Caps Lock is not the Hyper key any more |
+| `login` | installs the login screen, through greetd. If you already have another one, it stays, and Kazahana is in its list of sessions |
+| `vmware` | only done inside a VMware virtual machine |
+
+The desktop runs without `utakata`, `fonts`, `keys` and `login`. These only run when you name them:
+
+| Command | What it does |
+| --- | --- |
+| `./setup.sh kit` | the [XMonad Starter Kit](starter-kit): the same, with xmonad as the only desktop |
+| `./setup.sh again` | does everything once more with the same answers |
+| `./setup.sh choose` | asks everything again |
+| `./setup.sh without NAME`, `with NAME` | [takes a part off the disk](leave-out) and brings it back |
+| `./setup.sh demo` | Neovim, btop, yazi and the other programs in the screenshots |
+| `./setup.sh quickshell`, `rex` | rebuilds Quickshell after a Qt update, or runs the installer of the Rex terminal server |
+| `./setup.sh remove` | uninstalls it, and lists what is left. [Uninstalling](#uninstalling) |
+| `./setup.sh help` | prints a short version of this list |
+
+## Updating
+
+```sh
+watari update
+```
+
+It builds the new version while you work, and you can go back. [Updates](updates) has the details, and [the changelog](changelog) lists anything marked **Action required**.
+
+## Uninstalling
+
+Log out, log in on a TTY ({=Ctrl+Alt+F2}), and run this from the cloned folder:
+
+```sh
+./setup.sh remove
+```
+
+It prints what it is about to do and asks once. It restores the previous greetd and GTK settings, puts back the configs it had put aside, and keeps any file you modified. Finally, it lists what remains and the command to remove each: packages, the cloned folder, your notes, and the clipboard history, which may contain passwords you copied.
+
+## Locked Out by the Login Screen
+
+Switch to a TTY with {=Ctrl+Alt+F2}, log in and disable greetd:
+
+```sh
+sudo systemctl disable greetd
+```
+
+After a reboot you log in on the TTY, and `watari run` starts the desktop.
+
+## Keyboard, GPU and Monitors
+
+- **Keyboard layout:** `sudo localectl set-x11-keymap de` sets a German layout for the login screen and every desktop. [Bindings on other layouts](keys#other-keyboard-layouts)
+- **NVIDIA:** install the proprietary driver first. Refer to the [Arch wiki](https://wiki.archlinux.org/title/NVIDIA) for the one your card needs. The desktop has been tested on [eight cards](tested#real-graphics-cards), in rented VMs.
+- **Two GPUs:** xmonad only uses the first card with a monitor attached, and monitors on the other stay dark. Set `MINATO_CARD=/dev/dri/card1` in `/etc/environment` to pick the other one.
+- **Multiple monitors and scaling:** see [Monitors](settings#monitors).
+- **Wi-Fi:** the island talks to NetworkManager. The script installs it but does not enable it, as you may already use something else to manage your network.

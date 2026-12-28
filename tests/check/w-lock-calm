@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The lock with less motion: its pointer, and typing that goes to the desktop as soon as it is open.
+ONLY=calm exec "$(dirname "$0")/w-lock"

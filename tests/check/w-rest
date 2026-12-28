@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# The whole desktop goes down again after every busy moment: memory, processor time, wake-ups and drawing.
+#
+#   tests/check/w-rest                      every moment once, about two minutes: a third of them each on three desktops,
+#                                           each in a group of its own
+#   tests/check/w-rest panels song          only these (w-rest.py has the list)
+#   ROUNDS=20 tests/check/w-rest            twenty times over, for what grows slowly
+#   MACHINE=small|average|roomy ...         2 processors and 4 GB, 4 and 8 (without a word), 8 and 16
+#   JUDGE=0 ...                             only measures
+#
+# All of it runs in a group of its own with that much memory and no swap: whatever grows without end is
+# ended there, not the machine. The desktop sees the played size in /proc/meminfo, and of /proc/stat
+# only its own processors. Huge pages are off: a program would seem to hold empty ones until the kernel
+# takes them away, at some moment that has nothing to do with it. All that needs sudo, for the group and the two files. $out/rest.json has every number.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+case ${MACHINE:-average} in small) cpus=2 gb=4 ;; average) cpus=4 gb=8 ;; roomy) cpus=8 gb=16 ;; *) echo "MACHINE is small, average or roomy"; exit 2 ;; esac
+
+if [ $# = 0 ] && [ -z "${ROUNDS:-}${REST_PLAYED:-}" ]; then . "$here/lanes.sh"; lanes 1/3 2/3 3/3; exit; fi
+if [ -z "${REST_PLAYED:-}" ]; then
+  sudo -n true 2>/dev/null || { echo "FAILED: the limit on memory needs sudo"; exit 1; }
+  # Built out here: compilers may need more than the small machine has.
+  crossing_ready
+  tools=${UTAKATA_TOOLS:-$_tools}
+  (for p in "$tools"/lib/pkgconfig "$tools"/share/pkgconfig "$_tools"/lib/pkgconfig "$_tools"/share/pkgconfig; do [ ! -d "$p" ] || export PKG_CONFIG_PATH=$p:${PKG_CONFIG_PATH:-}; done
+   cd "$repo/utakata" && PATH=$PATH:$tools/bin LIBRARY_PATH=$tools/lib:$_tools/lib cargo build -q --release -p utakata)
+  played=$(mktemp -d); trap 'rm -rf "$played"' EXIT
+  first=$((RANDOM % ($(nproc --all) - cpus + 1)))
+  cat /proc/meminfo >"$played/meminfo"; cat /proc/stat >"$played/stat"
+  export REST_PLAYED=$played REST_CPUS=$first-$((first + cpus - 1)) REST_GB=$gb LP_NUM_THREADS=$((cpus < 4 ? cpus : 4)) CHECK_OUT=${out%/*}
+  code=0
+  sudo -n -E systemd-run --scope --quiet -p MemoryMax=${gb}G -p MemorySwapMax=0 -p TasksMax=4000 \
+    unshare --mount sh -c 'mount --bind "$1/meminfo" /proc/meminfo && mount --bind "$1/stat" /proc/stat && shift && exec "$@"' sh "$played" \
+    setpriv --reuid="$(id -u)" --regid="$(id -g)" --init-groups taskset -c "$REST_CPUS" \
+    env HOME="$HOME" PATH="$PATH" USER="$(id -un)" python3 "$here/w-rest.py" plain "$here/w-rest" "$@" || code=$?
+  exit $code
+fi
+
+crossing_ready
+ln -s "${CARGO_TARGET_DIR:-$repo/utakata/target}/release/utakata" "$h/.local/bin/utakata"
+echo 'idle =' >"$h/.config/watari/parts" # it would lock in the middle of the long form
+export SIZE=${SIZE:-1920x1080} UNERI_EAR=off PLAYER=$repo/tests/dev/live/player.py ISLAND_LIVING_HOUR=12
+python3 "$here/w-rest.py" play & player=$!
+crossing_begin xmonad
+pane one 3a5a8a; pane two 8a3a5a
+code=0; python3 -u "$here/w-rest.py" "$rt" "$log" "$out" "$@" || code=$?
+kill $player 2>/dev/null || true
+cp "$h/.local/state/island.log" "$out/" 2>/dev/null || true
+[ $code = 0 ] || fail "not everything came back to its rest"
+[ "${JUDGE:-1}" = 0 ] && echo "measured, not judged" || ok "after every moment the desktop is at rest again"

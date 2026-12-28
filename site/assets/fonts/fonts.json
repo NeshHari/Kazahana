@@ -1,0 +1,67 @@
+{
+ "signs": "うぎけせとねゆらりエオガゴシナノボャロン世夜明水沫泡浮渚渡港琴臥花薄風飛龍",
+ "japanese": "Mochiy Pop One",
+ "faces": [
+  {
+   "family": "Bagel Fat One",
+   "file": "bagel",
+   "weight": "400",
+   "near": {
+    "size": 103.0,
+    "up": 112.7,
+    "down": 28.0
+   }
+  },
+  {
+   "family": "Nunito",
+   "file": "nunito",
+   "weight": "500 800",
+   "near": {
+    "size": 102.5,
+    "up": 98.6,
+    "down": 34.4
+   }
+  },
+  {
+   "family": "Mochiy Pop One",
+   "file": "mochiy",
+   "weight": "400",
+   "near": {
+    "size": 126.5,
+    "up": 91.7,
+    "down": 22.8
+   }
+  },
+  {
+   "family": "Mochiy Pop One",
+   "file": "mochiy-signs",
+   "weight": "400",
+   "signs": "U+0020,U+3046,U+304E,U+3051,U+305B,U+3068,U+306D,U+3086,U+3089,U+308A,U+30A8,U+30AA,U+30AC,U+30B4,U+30B7,U+30CA,U+30CE,U+30DC,U+30E3,U+30ED,U+30F3,U+4E16,U+591C,U+660E,U+6C34,U+6CAB,U+6CE1,U+6D6E,U+6E1A,U+6E21,U+6E2F,U+7434,U+81E5,U+82B1,U+8584,U+98A8,U+98DB,U+9F8D"
+  },
+  {
+   "family": "Rounded Mplus 1c",
+   "file": "mplus-500",
+   "weight": "500",
+   "near": {
+    "size": 109.0,
+    "up": 98.6,
+    "down": 29.3
+   }
+  },
+  {
+   "family": "Rounded Mplus 1c",
+   "file": "mplus-800",
+   "weight": "800"
+  },
+  {
+   "family": "JetBrains Mono",
+   "file": "jetbrains",
+   "weight": "500",
+   "near": {
+    "size": 137.0,
+    "up": 74.4,
+    "down": 21.9
+   }
+  }
+ ]
+}

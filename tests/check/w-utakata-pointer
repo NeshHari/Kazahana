@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Utakata, the scratchpad, by the pointer: caret, selection, boxes, the menu, undo, bringing a note back.
+UTAKATA_PART=pointer exec "$(dirname "$0")/w-utakata"

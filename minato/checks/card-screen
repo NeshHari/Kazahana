@@ -1,0 +1,41 @@
+# What goes wrong between Minato and a graphics card, on a real one. From a text console:
+# SCREEN=1 minato/check card-screen
+. "$MINATO_HERE/checks/common"
+[ -n "${SCREEN:-}" ] || { echo "not tried: this one needs a screen (SCREEN=1, from a text console)"; exit 0; }
+fault() { echo "$*" >"$TRY_DIR/run/minato-faults"; }
+alive() { kill -0 "$(cat "$TRY_DIR/pid")" 2>/dev/null && ask echo here | grep -c '^here$'; }
+"$try" start 1920x1080
+"$try" window one '#89b4fa'; "$try" window two '#a6e3a1'; sleep 1.5
+told() { "$try" log | grep -c "$1"; }
+frames() { ask stats | grep -oE 'frames [0-9]+' | head -1 | cut -d' ' -f2; }
+moves() { frames >/dev/null; o key logo+shift+j; sleep 0.8; o key logo+shift+j; sleep 0.8; [ "$(frames)" -gt 60 ] && echo moves; }
+is "on the screen everything moves" "$(moves)" moves
+fault commit 1; is "one frame is refused" "$(moves)" moves
+fault busy 3; is "the card is busy for three" "$(moves)" moves
+fault commit 6; is "six are refused, and the card is asked for less" "$(moves) $(told 'asked for less')" "moves 3"
+fault flip 1; is "a page flip is never reported" "$(moves >/dev/null; moves) $(told 'never reported')" "moves 1"
+fault gpu; is "the context is lost" "$(moves)" moves
+fault gone; sleep 1; is "the card is gone, Minato is not" "$(alive)" 1
+places=$(ask windows | grep -o '^window [0-9]* at [^}]*')
+fault back; sleep 1.5; is "it comes back, and the windows are where they were" "$(ask windows | grep -o '^window [0-9]* at [^}]*')" "$places"
+is "and everything moves" "$(moves)" moves
+if [ -d /sys/module/vmwgfx ]; then
+  # a plane that the card has but refuses, with every frame
+  "$try" stop; MINATO_POINTER_PLANE=late "$try" start 1920x1080; "$try" window one '#89b4fa'; "$try" window two '#a6e3a1'; o pointer 600 600; sleep 2.5
+  is "a plane that spoils every frame is given up" "$(moves)" moves
+  "$try" stop; MINATO_POINTER_PLANE=1 "$try" start 1920x1080; "$try" window one '#89b4fa'; "$try" window two '#a6e3a1'; sleep 1; o pointer 300 300; sleep 1; ask stats >/dev/null
+  for n in $(seq 50); do o pointer $((300 + n * 5)) $((300 + n * 3)); sleep 0.02; done; s=$(ask stats | grep '^stats')
+  is "the pointer moves on its plane and nothing is drawn" "$(grep -oE 'pixels [0-9]+ \|' <<<"$s") $(grep -oE 'pointer [0-9]+ \|' <<<"$s" | awk '{ print ($2 >= 40) }')" "pixels 0 | 1"
+fi
+"$try" stop; "$try" start 1920x1080; "$try" window one '#89b4fa'; "$try" window two '#a6e3a1'; sleep 1
+if "$try" log | grep -q "explicit sync is on"; then
+  python=$(command -v python3); explicit() { "$try" run timeout 25 "$python" "$MINATO_HERE/checks/explicit.py" "$@"; }
+  explicit 1500 >"$TRY_DIR/explicit.log" 2>&1 & until_ grep -q sent "$TRY_DIR/explicit.log"
+  is "a buffer that is not ready holds up no other window" "$(moves; grep -c seen "$TRY_DIR/explicit.log")" "moves
+0"
+  sleep 1.2; is "it is shown when it is ready, and the one before is released" "$(awk '/seen/ { print ($2 >= 1500 && $2 < 1700), $5, $6 }' "$TRY_DIR/explicit.log")" "1 given back"
+  explicit never >"$TRY_DIR/never.log" 2>&1 & until_ grep -q sent "$TRY_DIR/never.log"
+  is "nor does one that is never ready" "$(moves)" moves
+else echo "not tried: this card has no explicit sync"; fi
+is "Minato is alive" "$(alive)" 1
+is "and did not panic" "$("$try" log | grep -c panicked)" 0

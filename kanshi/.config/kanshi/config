@@ -1,0 +1,15 @@
+# Which screen goes where. This file sets nothing, so each desktop puts the screens side by side.
+#
+# Write your own profiles into a file "own" beside this one: it is read instead of this, and an
+# update never touches it. "wlr-randr" lists the names of the screens. kanshi uses the profile that
+# names exactly the screens that are connected. For example, a monitor to the right of a laptop, and
+# the laptop by itself:
+#
+#   profile desk {
+#   	output eDP-1 enable position 0,0
+#   	output DP-1 enable position 1920,0
+#   }
+#
+#   profile alone {
+#   	output eDP-1 enable
+#   }

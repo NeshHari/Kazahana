@@ -1,0 +1,109 @@
+# Catppuccin Mocha, the default. Every other file takes its colours from
+# here through themes/build; change a colour here and run it again.
+name = "dark"
+title = "Catppuccin Mocha"
+label = "Dark"
+family = "Catppuccin"  # what the control centre and the settings call the pair, if not by its label
+pair = "light"
+light = false
+opacity = 0.86          # Ghostty's background, over the wallpaper
+accent = "mauve"        # the accent, unless another is chosen (Super+Ctrl+A)
+
+# Mochi: headings and the lock's clock in puffy Bagel Fat One, text in round Nunito. Numbers
+# that change are in Nunito's heaviest, whose digits are all one width.
+[fonts]
+# The theme's own set; the others are in themes/fonts/sets.toml. watari fonts changes it.
+name = "mochi"
+sets = ["pebble", "crayon", "fraunces"]
+label = "Mochi"
+about = "Dough rolled by hand: puffy headings over a calm round text"
+text = "Nunito"
+text_weight = 500
+display = "Bagel Fat One"
+weight = 400
+spacing = 0.015
+grow = 1.06
+figures = "Nunito"
+figure_weight = 850
+clock = "Bagel Fat One"
+clock_weight = 400
+
+[colours]
+rosewater = "#f5e0dc"
+flamingo = "#f2cdcd"
+pink = "#f5c2e7"
+mauve = "#cba6f7"
+red = "#f38ba8"
+maroon = "#eba0ac"
+peach = "#fab387"
+yellow = "#f9e2af"
+green = "#a6e3a1"
+teal = "#94e2d5"
+sky = "#89dceb"
+sapphire = "#74c7ec"
+blue = "#89b4fa"
+lavender = "#b4befe"
+text = "#cdd6f4"
+subtext1 = "#bac2de"
+subtext0 = "#a6adc8"
+overlay2 = "#9399b2"
+overlay1 = "#7f849c"
+overlay0 = "#6c7086"
+surface2 = "#585b70"
+surface1 = "#45475a"
+surface0 = "#313244"
+base = "#1e1e2e"
+mantle = "#181825"
+crust = "#11111b"
+
+# The colour of each part of the desktop, by the names above.
+[roles]
+# A role may also be a colour written as #rrggbb.
+ground = "crust"      # panels, the terminal, the backdrop
+terminal = "crust"
+raised = "mantle"     # a step up from it
+surface = "base"      # cards, fields
+hover = "surface0"
+line = "surface1"
+text = "text"
+soft = "subtext0"     # secondary writing
+faint = "overlay0"    # hints, never anything that has to be read
+focus = "blue"        # the focused window's border
+unfocus = "surface0"
+tab = "lavender"
+tab_rest = "surface1"
+urgent = "red"
+error = "red"
+warning = "yellow"
+success = "green"
+
+# The accents the island may take from the wallpaper.
+accents = ["pink", "mauve", "red", "maroon", "peach", "yellow", "green", "teal", "sky", "sapphire", "blue", "lavender"]
+
+# The companion of each accent, by the names above: a neighbour on the colour wheel. It is
+# only ever seen beside the accent: at the far end of a gradient, as the second line of a
+# graph, as the light on an edge. themes/build makes it a little darker or lighter where the
+# same text could not be read on both. ["blue", 0.6] is six tenths of the way to blue.
+[companions]
+pink = "mauve"
+mauve = "pink"
+red = "peach"
+maroon = "pink"
+peach = "red"
+yellow = "peach"
+green = "teal"
+teal = "blue"
+sky = "lavender"
+sapphire = "mauve"
+blue = "mauve"
+lavender = "pink"
+
+# Every window's shadow, the same in xmonad, niri and Hyprland. On a dark wallpaper a small
+# black one is lost, so the dark theme's is deep and wide, and the unfocused border
+# (surface0) is light enough to show the window's edge.
+[shadow]
+radius = 30     # how far it softens out
+x = 0
+y = 12          # how far down it falls
+colour = "#000000"
+opacity = 0.9

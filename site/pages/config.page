@@ -1,0 +1,225 @@
+title: The config, file by file
+seek: The xmonad config in Haskell, file by file
+short: The config
+group: XMonad Starter Kit
+order: 160
+says: What each module is for, what to change where, and the lines that matter.
+find: xmonad.hs lib custom module haskell dotfiles explained modular design tutorial change edit where
+---
+! Everything is in `~/.config/xmonad`. `xmonad.hs` lists the parts, `lib/Custom` has one module for each, and {M-q} compiles and restarts. Windows, layouts and tabs stay where they were.
+
+## Where To Change What {#where}
+::find where which file change edit customise
+
+| I want to change | File |
+| --- | --- |
+| a key binding | `~/.config/keys/own.toml`, no Haskell needed. [Custom bindings](keys#custom-key-bindings) |
+| the layouts, their order or the gaps | [`MyLayouts.hs`](#layouts) |
+| the borders, tabs or EasyMotion letters | [`MyDecorations.hs`](#borders) |
+| where a window opens, or that it floats | [`MyManagement.hs`](#window-rules) |
+| the scratchpads | [`MyScratchpads.hs`](#scratchpads) |
+| the names of the workspaces | [`MyWorkspaces.hs`](#workspaces) |
+| the search engines | [`MySearch.hs`](#prompts) |
+| what the mouse does | [`MyMouse.hs`](#mouse) |
+| what starts with the desktop | `~/.config/watari/parts`. [Startup applications](settings#startup-applications) |
+| the colours | `watari theme`, or a theme of your own. [Themes](themes) |
+| anything that is not there yet | [a module of your own](#adding-a-part) |
+
+## Modular Design
+
+A feature is a `Part`: one module that says what it does at the start, after each change, when a program sends it a message, and with new windows. `xmonad.hs` only puts the parts in order.
+
+::lines xmonad.hs | parts :: [Part]
+
+If two parts have a rule for the same window, the first one wins. A part that throws an exception is rolled back and logged, and the others keep running. [Error handling](xmonad#error-handling)
+
+Two modules cannot import each other. If you need something from both sides, move it into a smaller module that both import, as `MyDesk.hs` and `MyTerminal.hs` are.
+
+### Adding a Part
+
+One file, and two lines in `xmonad.hs`. The file goes into `lib/Custom`, and its name is the module's:
+
+```haskell
+-- | What it is for, in a sentence.
+module Custom.MyClock (clockPart, showClock) where
+import Custom.MyIsland (island)
+import Custom.MyPart
+import XMonad
+
+clockPart :: Part
+clockPart = (part "clock") {hears = [("_CLOCK", \_ -> showClock)]}
+
+-- | Open the clock.
+showClock :: X ()
+showClock = island "clock"
+```
+
+The two lines are `import Custom.MyClock (clockPart)` and `clockPart` in the list `parts`. All fields of a part are optional:
+
+::table docs/XMONAD.md | Adding a thing
+
+State that has to survive a restart is an `ExtensionClass` with `extensionType = PersistentExtension`.
+
+## Startup
+
+::lines MyStartupApps.hs | begin :: X ()
+
+`spawn` runs a command every time xmonad starts, so also after {M-q}. `spawnOnce` only runs it the first time in a session. There is no wallpaper or bar in here: [Watari](watari) starts both, for every desktop.
+
+## Screens and Rescreen
+::find monitor hot plug autorandr kanshi
+
+[kanshi](settings#monitors) replaces autorandr: it arranges the monitors when one is plugged in, and xmonad follows without a restart. The rescreen hook only makes sure that the bar is there:
+
+::lines MyScreen.hs | rescreenCfg :: RescreenConfig
+
+`placesPart` remembers which workspace was on which screen. When a monitor comes back, so does its workspace.
+
+## Workspaces
+
+::lines MyWorkspaces.hs | myWorkspaces :: [String]
+
+Those are always there. {M-C-p} goes to any other by name and creates it, and it disappears once it is empty and out of sight. {M-C-o} gives a workspace a folder and keeps its programs, which is what topic spaces were meant to be.
+
+The bar reads the names from xmonad, so there is nothing to keep in step as there was with polybar.
+
+### Cycling Through Workspaces
+
+::keys M-<Down> M-<Up> M-S-<Down> M-S-<Up> M-S-z M-<Right> M-<Left>
+
+They come from `XMonad.Actions.CycleWS`, as before.
+
+## Window Rules
+::find manage hook managehook float center doShift class name app id
+
+A Wayland window has one name, its app ID. `className`, `appName` and `resource` all return it, and `wlrctl toplevel list` prints it for every open window. The first rule that fits applies:
+
+::lines MyManagement.hs | placing :: ManageHook
+
+To float another program in the middle of the screen, add its app ID to `isTool` in the same file. Your own rules go into `yours`, which comes before ours, e.g. to send a program to a workspace:
+
+```haskell
+yours = [className =? "org.gnome.Calculator" -?> doShift "five"]
+```
+
+A window that wants the focus while you are elsewhere does not get it. It is marked urgent, the bar shows that, and {M-'} goes there.
+
+## Scratchpads
+
+A line for each: its key after {M-C-s}, name, description, app ID, command, and the share of the screen it gets the first time.
+
+::lines MyScratchpads.hs | pads =
+
+They keep the size and position you give them. {M-C-s} and then S turns the focused window into a scratchpad, without a line of config. Each terminal has an app ID of its own, as the rule that finds the window would otherwise take one of your tiles.
+
+## Layouts
+
+All of them are in `MyLayouts.hs`. The list, in the order of the picker:
+
+::lines MyLayouts.hs | choice =
+
+A layout from xmonad-contrib goes into it with `|||`, e.g. `||| Accordion`. {M-<Space>} goes round the first three, so put it among those if you want to reach it that way. The picker ({M-M1-<Space>}) shows it after ours, by the name it gives itself, with your windows where it would put them. The modifiers wrap all layouts together, so that windows in tabs stay in tabs when the layout changes:
+
+::lines MyLayouts.hs | myLayout =
+
+### One Layout per Screen
+::find perscreen ifWider portrait vertical monitor
+
+The kit of 2023 needed `ifWider 1080` for a portrait monitor. The layouts now turn by themselves: on a screen that is taller than wide, they stack downwards. `XMonad.Layout.PerScreen` still works if you want other layouts there.
+
+### Sublayouts and Boring Windows
+
+`subLayout [] Simplest` lets any tile hold several windows as tabs. {M-C-h} {M-C-j} {M-C-k} {M-C-l} make tabs with the window on that side, {M-C-.} and {M-C-,} go through them, and {M-C-u} takes a window out. `boringWindows` makes {M-j} and {M-k} skip the ones that are hidden.
+
+### Borders
+
+::lines MyDecorations.hs | myBorderWidth :: Dimension
+
+`smartBorders` removes the border of a single window, and {M-C-b} those of all. The colours come from the theme, the tabs from `myTabConfig` in the same file. How round windows are is `myCornerRadius` in `MyEffects.hs`.
+
+### Gaps
+
+`screenGap` is the gap at the edges of the screen, `windowGap` the one around each tile, both as top, bottom, right, left. From the fourth window on, the gaps get smaller. They change while it runs too:
+
+::keys M-C-S-k M-C-S-j M-C-S-l M-C-S-h
+
+## Events and Swallowing
+
+A program you start from a terminal takes the terminal's place until you close it. That is one line in `parts`:
+
+::lines xmonad.hs | (part "swallow") | swallow
+
+The first argument says which windows can be swallowed, the second which ones may swallow them.
+
+Some programs only set their title after the window has opened. `onXPropertyChange "WM_NAME"` runs the rules again then, which is how picture in picture is found.
+
+The fullscreen hack for Chromium is gone, as Wayland does not need it.
+
+### Java
+
+`javaHack` in `xmonad.hs` sets `_JAVA_AWT_WM_NONREPARENTING`, so that Java programs do not come up as empty windows.
+
+## Key Bindings
+::find emacs ezconfig additionalKeysP mkKeymap
+
+They are still written as in `XMonad.Util.EZConfig`, but in `keys/keys.toml`, for every desktop at once:
+
+::lines keys/keys.toml | keys = "M-j"
+
+`python3 keys/build` writes `MyKeyList.hs` from it, and the list on the screen ({M-S-/}). Before a new config replaces the old one, it is checked for bindings that are there twice or cannot be read. xmonad would drop those without a word.
+
+### Hyper Keys
+::find xcape xmodmap caps lock tab backslash keyd
+
+`./setup.sh keys` does what `xcape` and `.Xmodmap` did, with keyd: Caps Lock is Escape when tapped and Ctrl when held, and Tab and backslash are Super when held. Without it, [Caps Lock is Hyper](keys#caps-lock), and opens your programs.
+
+### EasyMotion
+
+{M-g} shows a letter on every window, and the letter moves the focus there. {M-x} closes the window instead. The letters and their look:
+
+::lines MyDecorations.hs | emConf :: X | }
+
+## Mouse
+
+::lines MyMouse.hs | ((modm, button2) | windowMenu
+
+`Flex.mouseResizeWindow` resizes a floating window from the corner that is nearest to the pointer. {=Super} and the left button drags a tile onto another one, and they swap.
+
+## Prompts and Search {#prompts}
+::find xprompt prompt man pages search engine
+
+{M-s}, then the letter of a site, then what to look for:
+
+::lines MySearch.hs | engines ::
+
+The question appears in the bar and not in a window of `XMonad.Prompt`, because it takes on the theme there. {M-M1-m} does the same for manual pages. All of `XMonad.Prompt` still works.
+
+## Haskell
+
+### The Difference Between $ and . {#operators}
+::find dollar dot operator composition cheat sheet
+
+`f $ x` applies a function, and saves the brackets round all that follows: `f $ g $ x` is `f (g x)`. `f . g` makes one function out of two, and applies nothing yet. `xmonad.hs` has both:
+
+::lines xmonad.hs | . withUrgencyHook NoUrgencyHook | $ def
+
+Each line with a dot is a function that changes a config. They are joined into one, and the `$` hands it the config after `def`. The last one runs first.
+
+### Haskell Language Server
+::find hls lsp neovim editor ghcup mason
+
+Install it with `ghcup install hls 2.15.0.0`: that version has a ready program for the config's compiler, GHC {version GHC}. The one from pacman is built for Arch's own GHC, and then says it cannot find the modules. `hie.yaml` tells it to ask Stack:
+
+::lines hie.yaml | cradle
+
+The compiler and every library come from the snapshot in `stack.yaml`, {version Stackage}.
+
+## Every File
+
+::: customs
+Put together | MyPart MyCheck MyCommands MyKeys MyKeyList MyOwnKeys
+Windows and layouts | MyLayouts MyTiles MyRound MyManagement MyWindows MyPlaces MyEverywhere MyFocus MyMax MyLone MyMouse MyEdges MyNumbers MyScratchpads
+Workspaces and screens | MyWorkspaces MyScreen MyDesktops MyCrossing
+Look | MyDecorations MyEffects MyAir MyAccent MyCatppuccin MyMotion MyLayoutRoom
+Menus, keys and programs | MyIsland MyBar MyDesk MyAsk MyChords MySearch MyHyper MyPrograms MyTerminal MyStartupApps
+:::

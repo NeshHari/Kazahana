@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# GTK programs take the desktop's colours: a real GTK 4 and a real GTK 3 window
+# under each theme, measured on the screen. An open GTK 4 window follows night to
+# day, and the user's own gtk.css stays.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+desk=$here/desk tools=$here/.tools
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+mkdir -p "$out"
+app=
+# One window at a time, or the colours of the others would be counted too.
+close() {
+  [ -n "$app" ] || return 0
+  kill "$app" 2>/dev/null || true
+  for _ in $(seq 40); do kill -0 "$app" 2>/dev/null || { app=; sleep 0.6; return 0; }; sleep 0.1; done
+  echo "FAILED: the last program did not close"; exit 1
+}
+trap '[ -z "$app" ] || kill "$app" 2>/dev/null; "$desk" stop' EXIT
+. "$here/gtk.sh"
+"$desk" start 1280x800 >"$out/programs.log" 2>&1 || { tail -20 "$out/programs.log"; exit 1; }
+conf=$dir/home/.config
+ln -s "$repo/gtk/.config/xw-gtk" "$conf/xw-gtk"
+fail() { echo "FAILED: $*"; exit 1; }
+on() { "$desk" run "$@"; }
+open() {
+  close; rm -f "$out/pid"
+  on sh -c 'echo $$ >"$1"; shift; exec "$@"' x "$out/pid" "$@" >"$out/program.log" 2>&1 &
+  for _ in $(seq 40); do [ -s "$out/pid" ] && break; sleep 0.1; done
+  app=$(cat "$out/pid")
+}
+colour() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["roles"][sys.argv[2]])' "$repo/quickshell/.config/quickshell/island/themes/$1.json" "$2"; }
+painted() { # colour: how many pixels of the screen are exactly that
+  "$desk" shot "$out/programs.png"
+  magick "$out/programs.png" -alpha off -fill black +opaque "$1" -fill white -opaque "$1" -format '%[fx:round(mean*w*h)]' info:
+}
+shows() { # what, colour: most of its window, more than a title bar
+  local n=0
+  for _ in $(seq 24); do n=$(painted "$2"); [ "$n" -gt 60000 ] && return 0; sleep 0.25; done
+  cp "$out/programs.png" "$out/programs-failed.png"
+  fail "$1 is not painted in $2 ($n pixels are)"
+}
+gtk4() { open zenity --info --width=400 --height=300 --text="GTK 4"; }
+gtk3() { open yad --width=400 --height=300 --text="GTK 3"; }
+
+for t in ${THEMES:-$(on watari theme list | tr -d "*")}; do
+  on watari theme "$t"
+  gtk4; shows "GTK 4 under $t" "$(colour "$t" surface)"; cp "$out/programs.png" "$out/gtk4-$t.png"
+  gtk3; shows "GTK 3 under $t" "$(colour "$t" ground)"; cp "$out/programs.png" "$out/gtk3-$t.png"
+done
+echo "ok: GTK 4 and GTK 3 windows are in every theme's colours"
+
+on watari theme ukiyo; gtk4; shows "GTK 4 by night" "$(colour ukiyo surface)"
+on watari theme toggle; shows "the same window by day" "$(colour ukiyo-light surface)"
+for t in rose-pine gruvbox; do
+  on watari theme $t; gtk4; shows "GTK 4 under $t" "$(colour $t surface)"
+  on watari theme toggle; shows "the same window in $t by day" "$(colour $t-light surface)"
+done
+echo "ok: an open GTK 4 window follows from night to day"
+
+close; echo "/* mine */" >"$conf/gtk-4.0/gtk.css"
+on watari theme dark 2>"$out/own.log"
+[ "$(cat "$conf/gtk-4.0/gtk.css")" = "/* mine */" ] || fail "the user's own gtk.css was overwritten"
+grep -q "is your own" "$out/own.log" || fail "nothing said that the user's own gtk.css stays"
+echo "ok: the user's own gtk.css stays"

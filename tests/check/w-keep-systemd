@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# What runs in a terminal outlives a crossing beside the systemd of your user too, and every desktop gets its graphical session.
+#
+# w-keep has no such systemd. There programs lie in scopes, and a distribution may say that every scope with "app-" in
+# front of its name ends with graphical-session.target, which ends at each crossing. That rule is here as well, and
+# a service that takes a moment to end, as portals do. It needs sudo, only to start that systemd.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+if ! sudo -n true 2>/dev/null || [ ! -d /run/systemd/system ]; then echo "skipped: w-keep-systemd needs systemd, and sudo without a password"; exit 0; fi
+crossing_ready
+user=wkeep$$-user.service units=$rt/systemd/user
+eval "$(declare -f crossing_end | sed '1s/crossing_end/leave/')"
+crossing_end() { chmod -R u+rwx "$rt/systemd" 2>/dev/null || true; leave || true; sudo systemctl stop "$user" 2>/dev/null || true; }
+trap crossing_end EXIT
+bash=$(readlink -f "$BASH") sleep=$(command -v sleep)
+mkdir -p "$units/app-.scope.d" "$units/graphical-session.target.wants"
+printf '[Unit]\nPartOf=graphical-session.target\nAfter=graphical-session.target\n' >"$units/app-.scope.d/10-defaults.conf"
+cat >"$units/portal.service" <<IN
+[Unit]
+PartOf=graphical-session.target
+After=graphical-session.target
+StartLimitIntervalSec=0
+[Service]
+ExecStart=$bash -c 'echo "\$XDG_CURRENT_DESKTOP" >>"$out/portal"; exec $sleep 10000'
+ExecStop=$sleep 0.3
+IN
+ln -s ../portal.service "$units/graphical-session.target.wants/portal.service"
+systemd=/run/current-system/systemd/lib/systemd/systemd; [ -x $systemd ] || systemd=/usr/lib/systemd/systemd
+sudo systemd-run --quiet --collect --uid="$(id -u)" --gid="$(id -g)" --unit="$user" -p Delegate=yes \
+  --setenv=XDG_RUNTIME_DIR="$rt" --setenv=HOME="$h" --setenv=DBUS_SESSION_BUS_ADDRESS="unix:path=$rt/bus" $systemd --user --unit=basic.target
+until_ 10 env XDG_RUNTIME_DIR="$rt" systemctl --user start dbus.service 2>/dev/null || fail "the user's own systemd did not start"
+
+rm "$h/.config/ghostty"; cp -rL "$repo/ghostty/.config/ghostty" "$h/.config/ghostty"; rm -f "$h/.config/ghostty/shell" "$h/.config/ghostty/theme"
+ln -s "$repo/fish/.config/fish" "$h/.config/fish"; touch "$rt/greeted"
+printf '#!/bin/sh\ni=0; while sleep 0.05; do i=$((i+1)); echo $i >"%s"; done\n' "$out/count" >"$h/.local/bin/count"; chmod +x "$h/.local/bin/count"
+mkdir -p "$h/.local/share/applications"
+# From the launcher: only what the desktop itself starts lies in its place, and is moved from there.
+entry() { printf '[Desktop Entry]\nType=Application\nName=%s\nExec=%s\n' "$1" "$2" >"$h/.local/share/applications/$1.desktop"; }
+entry zshell "$h/scripts/terminal.sh"; entry zcount "$h/scripts/terminal.sh -e count"
+crossing_begin xmonad
+of() { inside watari keep --list | python3 -c 'import json, sys
+for one in map(json.loads, sys.stdin):
+    if eval(sys.argv[1], {}, one): print(eval(sys.argv[2], {}, one))' "$1" "$2"; }
+shown() { [ "$(of 'window and not waits' id | wc -l)" = "$1" ]; }
+apart() { local p; for p in $(of True shell); do grep -q '/app.slice/.*\.scope$' "/proc/$p/cgroup" || return 1; done; }
+open_() { local n; n=$(desk_says 'len(wins)'); inside timeout 20 qs ipc -c island call island open launcher >/dev/null; sleep 1.2; inside wtype "$1"; sleep 1.2; inside wtype -k Return; until_ 20 _more "$n" || fail "the launcher did not open $1"; }
+session_() { [ "$(systemctl --user is-active watari-session.service graphical-session.target portal.service | sort -u)" = active ]; }
+began() { [ "$(wc -l <"$out/portal")" = "$1" ] && [ "$(tail -1 "$out/portal")" = "$2" ]; }
+
+until_ 10 session_ || fail "the first desktop has no graphical session"
+name=$(tail -1 "$out/portal")
+open_ zshell; open_ zcount
+until_ 10 shown 2 || fail "not both terminals are kept: $(of True '(runs, window)')"
+until_ 20 apart || fail "a terminal does not lie among the programs"
+was=$(of True shell | sort); [ "$(wc -l <<<"$was")" = 2 ] || fail "not two shells: $was"
+ok "two terminals in scopes of their own, on a desktop with a graphical session"
+turn=1
+for to in niri xmonad niri xmonad; do
+  go $to; turn=$((turn + 1))
+  until_ 5 shown 2 && [ "$(of True shell | sort)" = "$was" ] || fail "on $to other processes run than before: $(of True '(runs, shell, window)'), before: $(tr '\n' ' ' <<<"$was")"
+  until_ 10 session_ || fail "$to has no graphical session: $(systemctl --user is-active watari-session.service graphical-session.target portal.service | tr '\n' ' ')"
+  want=$to; [ $to != xmonad ] || want=$name
+  until_ 5 began $turn "$want" || fail "the service was not started anew for $to: $(tr '\n' ' ' <"$out/portal")"
+  # It may still come: the end of the last session may take the terminals with it a moment later.
+  sleep 1; for p in $was; do kill -0 "$p" 2>/dev/null || fail "$p has ended on $to"; done
+  a=$(cat "$out/count"); sleep 0.3; [ "$(cat "$out/count")" != "$a" ] || fail "the count has stopped on $to"
+  ok "to $to in $took ms: both run on, and it has a graphical session of its own"; echo "   $(timeline)"
+done
+[ "$(said 'began no graphical session')" = 0 ] || fail "a session was turned down"
+# One that takes longer to end than Watari waits: it says so, and the next desktop has its session again.
+sed -i '/^ExecStop=/s/ 0\.3$/ 13/' "$units/portal.service"; systemctl --user daemon-reload
+go niri; until_ 20 _said_more 'began no graphical session.*The last one did not end' 0 || fail "nobody says that niri has no graphical session"
+grep -a 'began no graphical session' "$log" | sed 's/^/   /'
+[ "$(of True shell | sort)" = "$was" ] || fail "the terminals have ended with it"
+go xmonad; until_ 20 session_ || fail "xmonad has no graphical session after one that would not end"
+ok "a service that does not end is named in the log, and holds up nobody"

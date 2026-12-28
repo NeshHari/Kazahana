@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Makes docs/shots out of the pictures that tests/dev/live/shots took, with an ffmpeg that has libwebp:
+# that of Arch has it, Homebrew's plain one does not.
+#   shots-pack FOLDER [NAME...]     FOLDER/NAME.png becomes docs/shots/NAME.webp; without a name, all that lie there
+#   OUT=FOLDER shots-pack …         they come there instead, to be fetched
+#   SHEET=sheet.png shots-pack …    and all of them on one sheet, to look at
+# The size is the one that site/build asks for (SHOTS): its crops are measured in it.
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/../../.." && pwd)
+[ $# -gt 0 ] || { sed -n '2,7p' "$0"; exit 2; }
+from=$1 out=${OUT:-$repo/docs/shots}; shift; mkdir -p "$out"
+grep -q ' libwebp ' <<<"$(ffmpeg -hide_banner -encoders 2>/dev/null)" || { echo "this ffmpeg cannot write webp (libwebp): run it in the machine the pictures come from, with OUT="; exit 1; }
+size=$(sed -nE 's/^SHOTS = \(([0-9]+), ([0-9]+)\).*/\1:\2/p' "$repo/site/build"); [ -n "$size" ] || { echo "site/build names no size (SHOTS)"; exit 1; }
+[ $# -gt 0 ] || { for f in "$from"/*.png; do [ -e "$f" ] || { echo "no pictures in $from"; exit 1; }; f=${f##*/}; set -- "$@" "${f%.png}"; done; }
+made=()
+for name; do
+  # The bubbles and the splash are soft and need less; deep focus has grain, which costs a lot and shows little.
+  case $name in *-focus) q=70 ;; *-bubbles | *-splash) q=84 ;; *) q=86 ;; esac
+  IFS=, read -r w h < <(ffprobe -v error -select_streams v -show_entries stream=width,height -of csv=p=0 "$from/$name.png")
+  [ $((w * ${size#*:})) = $((h * ${size%:*})) ] || { echo "$name is ${w}x$h, another shape than $size"; exit 1; }
+  to=$out/$name.webp
+  ffmpeg -nostdin -v error -y -i "$from/$name.png" -vf "scale=$size:flags=lanczos,format=yuv420p" -frames:v 1 -c:v libwebp -quality $q -compression_level 6 "$to"
+  made+=(-i "$to"); printf '%-22s %4d KB\n' "$name" $(($(wc -c <"$to") / 1024))
+done
+[ -z "${SHEET:-}" ] || { n=$((${#made[@]} / 2)) all=; for ((i = 0; i < n; i++)); do all+="[$i]scale=800:-2,setsar=1[v$i];"; done
+  for ((i = 0; i < n; i++)); do all+="[v$i]"; done
+  ffmpeg -nostdin -v error -y "${made[@]}" -filter_complex "${all}concat=n=$n,tile=3x$(((n + 2) / 3))" -frames:v 1 "$SHEET"; }

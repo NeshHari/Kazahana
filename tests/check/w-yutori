@@ -1,0 +1,84 @@
+#!/usr/bin/env bash
+# Less is drawn when frames come late, and everything again once they are on time. What is prepared in advance follows Watari's word and habit.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+export DESK_ENV="ISLAND_YUTORI="
+begin 1600x1000; made
+yutori() { timeout 10 "$desk" run qs ipc -c island call yutori "$@"; }
+is() { yutori state | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$1"; }
+soon() { for _ in $(seq 300); do is "$1" && return; sleep 0.1; done; fail "this does not hold: $1. It is $(yutori state)"; }
+living() { ask backdropState | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$1"; }
+# No picture of the wallpaper in three seconds at rest. On a busy machine pictures of the panels before came late, and the
+# wallpaper takes its new level only once nothing moves. Not across a full minute or right after it, when the clock changes: that is one picture.
+still() {
+  local a b; soon 's["waits"] == 0'; rest; sleep 1; until b=$(date +%-S); [ "$b" -ge 3 ] && [ "$b" -lt 54 ]; do sleep 0.5; done; rest
+  a=$(ask backdropFrames); sleep 3; b=$(ask backdropFrames); [ "$a" = "$b" ] || fail "the wallpaper is drawn at rest: $a, then $b, $(ask backdropState)"
+}
+soon 's["begun"] and s["waits"] == 0'
+ok "the panels are prepared in advance while nothing moves"
+
+ready() { timeout 10 "$desk" run qs ipc -c island call shabon ready; }
+ahead; [ "$(ready)" = "9 of 9" ] && is 's["drawn"] == 4 and s["left"] == 0' || fail "not every shader was drawn once in advance: $(ready), $(yutori state)"
+ok "the shaders are drawn once in advance"
+
+late() { for _ in 1 2 3; do yutori moved 20 60; done; }
+rest
+while ! is 's["level"] == 2'; do before=$(yutori state); late; [ "$(yutori state)" != "$before" ] || fail "late frames change nothing"; done
+wait_ living 's["quality"] == 0' || fail "the wallpaper is still drawn in full: $(ask backdropState)"
+rest; "$desk" key -M logo -k 2 -m logo; sleep 1; rest; "$desk" key -M logo -k 1 -m logo; sleep 1; rest
+ask open control; shown control; shot control; key -k Escape; opened ""; rest
+ask open power; opened power; shot power; key -k Escape; opened ""; rest
+ok "with less drawn, the wallpaper stands still and the panels still open and close"
+still
+ok "at rest nothing is drawn"
+clean
+# With little memory nothing is drawn in advance, and everything still opens.
+"$desk" stop; printf 'MemTotal:        2000000 kB\nMemFree:          300000 kB\nMemAvailable:     250000 kB\n' >"$out/meminfo"
+DESK_ENV="ISLAND_YUTORI= ISLAND_MEMINFO=$out/meminfo" "$desk" start 1600x1000 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+made; soon 's["begun"] and s["waits"] == 0 and s["left"] == 4'; sleep 3
+is 's["drawn"] == 0 and s["left"] == 4' && [ "$(ready)" = "0 of 0" ] || fail "with little memory shaders are drawn in advance: $(ready), $(yutori state)"
+ask open wallpapers; opened wallpapers; "$desk" keyed wallpapers; rest; key -k Escape; opened ""; rest; ask open control; shown control; "$desk" keyed control; key -k Escape; opened ""; rest
+ok "with little free memory nothing is drawn in advance, and everything still opens"
+clean
+
+# What Watari says of the machine (watari/src/yutori.rs), written by hand: here is no session that would say it.
+"$desk" stop; printf '{"opened":{"music":{"at":%s,"n":[3,3,3,3]}}}' "$(date +%s%3N)" >"$out/state.json"
+said() { printf '{"full":%s,"power":"mains","room":"%s","why":"a check","work":"%s"}\n' "${3:-false}" "$1" "$2" >"$dir/run/watari/new"; mv "$dir/run/watari/new" "$dir/run/watari/yutori"; }
+stream() { ask stream | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$1"; }
+_stream() { for _ in $(seq "$2"); do stream "$1" && return; sleep 0.2; done; fail "$3: $(ask stream), $(yutori state)"; }
+all=$("$here/contracts" --names widgets | wc -w)
+DESK_ENV="ISLAND_YUTORI=" DESK_STATE=$out/state.json "$desk" start 1600x1000 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+said tight free; soon 's["machine"] and s["machine"]["room"] == "tight"'
+_stream "s['made'] == ['music'] and s['ready']" 60 "where it is tight, what is opened often is not made, or something else is"; soon 's["begun"] and s["waits"] == 0'; sleep 3
+stream "s['made'] == ['music']" && is 's["drawn"] == 2 and s["scarce"]' && [ "$(ready)" = "0 of 0" ] || fail "where it is tight more is made ahead than what is likely: $(ask stream), $(yutori state)"
+ok "where it is tight only what is opened often is made ahead"
+ask open control; shown control; "$desk" keyed control; _stream "{'monitor', 'today'} <= set(s['made'])" 30 "what lies beside the open widget is not made"
+key -k Escape; opened ""; rest; _stream "'control' in s['made'] and s['ready']" 30 "what was just used is not made anew"
+had=$(ask stream | python3 -c 'import json,sys; print(json.load(sys.stdin)["times"])'); ask open control; shown control; stream "s['times'] == $had" || fail "what was just used is made only as it opens again: $(ask stream)"; key -k Escape; opened ""; rest
+ask open settings; opened settings; "$desk" keyed settings; key -k Escape; opened ""; rest
+still
+ok "there, what was used and what lies beside it is ready as well, and everything opens"
+said usual little; _stream "'music' in s['made']" 60 "what is opened often is not made on battery"; sleep 3
+stream "len(s['made']) < $all" || fail "on battery all is made: $(ask stream)"
+ok "on battery what is opened often is made, and the rest is not"
+said usual none true; sleep 1; had=$(ask stream); sleep 4; [ "$(ask stream)" = "$had" ] || fail "work goes on beside a film: $had, then $(ask stream)"
+said usual free; _stream "s['ready'] and len(s['made']) == $all" 150 "with room again not all is made"; ahead; soon 's["waits"] == 0 and s["later"] == 0'
+ok "beside a film nothing is made, and with room again all of it"
+# Given back where memory is short, and there again with room.
+island=$(for p in /proc/[0-9]*; do case $(readlink "$p/exe" 2>/dev/null) in *quickshell*) tr '\0' '\n' <"$p/environ" 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$dir/run" && ! tr '\0' ' ' <"$p/cmdline" | grep -q " ipc " && echo "${p#/proc/}" ;; esac; done | head -1)
+holds() { awk '/^Pss:/ {print int($2 / 1024)}' "/proc/$island/smaps_rollup"; }
+[ "$(ready)" = "9 of 9" ] || fail "with room the bubbles are not all drawn ahead: $(ready)"; had=$(holds)
+said tight free; sleep 10; now=$(holds); echo "   the island holds $had MB, and 10 s after memory is short $now MB"
+[ "$(ready)" = "0 of 0" ] && [ $((had - now)) -ge 80 ] || fail "too little is given back: $had MB, then $now MB, $(ready)"
+ask open control; shown control; said none none; sleep 1; stream "s['name'] == 'control'" || fail "the open widget is gone: $(ask stream)"; key -k Escape; opened ""; rest
+said usual free; ahead; [ "$(ready)" = "9 of 9" ] || fail "with room again the bubbles are not drawn ahead: $(ready)"; soon 's["waits"] == 0 and s["later"] == 0'
+ok "where memory is short what comes back at once is given back, nothing that is open, and with room it is there again"
+machine() { timeout 10 "$desk" run qs ipc -c island call machine state; }
+ask open today; shown today; _stream "len(s['asked']) == $all" 60 "what the widgets show is not asked for ahead"
+machine | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if s["cpu"] + s["memory"] > 0 and s["watchers"] == 0 and not s["running"] else 1)' || fail "the system's figures are not there before anybody comes to them: $(machine)"
+key -k Escape; opened ""; rest
+ok "with one widget open the others ask for what they show, once, before they are seen"
+rm "$dir/run/watari/yutori"; soon 's["machine"] is None'
+habit() { timeout 10 "$desk" run qs ipc -c island call yutori often | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$1"; }
+ask open weather; wait_ habit '"weather" in s and set(s["weather"]) == {"at", "n"}' || fail "what is opened is not remembered"; key -k Escape; opened ""; rest
+ok "without a word from Watari it is as before, and what is opened is remembered by its name alone"
+clean

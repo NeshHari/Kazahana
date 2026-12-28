@@ -1,0 +1,122 @@
+# Keys that programs type, as wtype, on-screen keyboards, remote desktops and tests/check's vinput do:
+# they act like keys of a keyboard, and each program has a keymap of its own.
+. "$MINATO_HERE/checks/common"; . "$MINATO_HERE/heard"
+HEARS='key |error|Traceback'; LOGO='/key 125/d'
+export XKB_DEFAULT_LAYOUT=us
+"$try" start 1280x720
+feet=(); trap 'kill "${feet[@]}" 2>/dev/null || true; "$try" stop' EXIT
+# vinput NAME: starts one that reads NAME.in; `v LINE...` writes to the latest
+vinput() { name=$1; rm -f "${TRY_DIR:?}/$1.in"; mkfifo "$TRY_DIR/$1.in"; sleep 600 >"$TRY_DIR/$1.in" & feet+=($!); "$try" run vinput <"$TRY_DIR/$1.in" >"$TRY_DIR/$1.log" 2>&1 & hand=$!; feet+=("$hand"); }
+v() { printf '%s\n' "$@" >"$TRY_DIR/$name.in"; }
+# tap CODE...: presses them in order and releases them in reverse
+tap() { local c all=(); for c in "$@"; do all+=("d $c"); done; for c in $(printf '%s\n' "$@" | tac); do all+=("u $c"); done; v "${all[@]}"; }
+held() { ask held | grep ^held | sed 's/ caps.*//'; }
+vinput first
+
+tell one '#89b4fa' keys; until_ windows 1; tell two '#a6e3a1' keys; until_ windows 2; sleep 1.2
+now=$(focused); other=$((3 - now)); names=(none one two); w=${names[$now]}; o_=${names[$other]}
+forget one two; run wtype -M logo -k j; comes "wtype's Logo and j are xmonad's" "$other" focused
+NOT=$LOGO hears "and no window hears the j" one ""; NOT=$LOGO hears "nor the other" two ""
+tap 125 36; comes "so are vinput's" "$now" focused
+NOT=$LOGO hears "and no window hears that j" one ""; NOT=$LOGO hears "nor the other" two ""
+is "nothing stays held" "$(held)" "held []"
+
+# A letter reaches the focused window once, whoever types it.
+forget one two
+tap 48; o key b; tap 48; hears "a letter by turns, from a program and from a keyboard" "$w" "key 48 1;key 48 0;key 48 1;key 48 0;key 48 1;key 48 0;"
+hears "and the other window hears none" "$o_" ""
+o hold b; sleep 0.2; tap 48; sleep 0.4; o let b; hears "the same key held on a keyboard comes up first" "$w" "key 48 1;key 48 0;key 48 1;key 48 0;"
+v "d 48" "d 48"; sleep 0.3; o key b; sleep 0.2; v "u 48"; hears "and held by a program too" "$w" "key 48 1;key 48 0;key 48 1;key 48 0;"
+v "u 30"; hears "what nobody saw go down does not come up" "$w" ""
+
+# A key held on one keyboard is not held on another, and stays held when the other is done.
+o hold logo; forget one two; tap 36; NOT=$LOGO hears "Logo held on a keyboard is not for a program's letters" "$w" "key 36 1;key 36 0;"
+o key j; comes "and is still held there" "$other" focused
+o let logo; is "until it is let go" "$(held)" "held []"
+o key logo+j; comes "back" "$now" focused
+
+# A key that is down while the focus goes to another window.
+forget one two; v "d 48"; hears "a program holds a key" "$w" "key 48 1;"
+o key logo+j; comes "the keyboard goes elsewhere" "$other" focused; v "u 48"; sleep 0.3
+NOT=$LOGO hears "nobody hears there that it comes up" "$o_" ""
+o key logo+j; comes "and back" "$now" focused
+
+# A group of keys: Move and size, in the middle first, goes on until Escape.
+o key logo+shift+t; sleep 1.2; tap 125 29 50; sleep 0.6; forget one two
+tap 46; sleep 1.2; read -r x y _ _ <<<"$(box "$now")"
+tap 38; tap 38; sleep 1.2; read -r x2 y2 _ _ <<<"$(box "$now")"
+is "a group of xmonad's keys goes by vinput" "$((x2 - x)) $((y2 - y))" "80 0"
+run wtype -k h -k h; sleep 1.2; read -r x2 y2 _ _ <<<"$(box "$now")"
+is "and by wtype" "$((x2 - x)) $((y2 - y))" "0 0"
+tap 1; sleep 0.4; hears "of which the window hears nothing" "$w" ""
+tap 38; hears "Escape is the end of it" "$w" "key 38 1;key 38 0;"
+
+# Logo and the pointer, both of the same program.
+to() { echo "m $1 $2 1280 720"; }
+read -r x y _ _ <<<"$(box "$now")"
+v "$(to $((x + 50)) $((y + 60)))" "d 125" "b 272 1" "s 400" "$(to $((x + 70)) $((y + 70)))" "s 20" "$(to $((x + 110)) $((y + 90)))" "s 50" "b 272 0" "u 125"; sleep 1.8
+read -r x2 y2 _ _ <<<"$(box "$now")"; is "a window is dragged by them" "$((x2 - x)) $((y2 - y))" "60 30"
+o key logo+shift+t; sleep 1.2
+
+# It ends with a letter and Logo down.
+is "the same window has the keyboard" "$(focused)" "$now"; forget one two; v "d 30" "d 125"; sleep 0.4; kill "$hand"
+comes "a program is gone: nothing is held any more" "held []" held; sleep 0.3
+is "and the window hears that it came up" "$(heard "$w" | tr ';' '\n' | grep . | sort | tr '\n' ';')" "key 125 0;key 125 1;key 30 0;key 30 1;"
+forget one two; o key j; hears "j is a letter again" "$w" "key 36 1;key 36 0;"
+is "and no shortcut" "$(focused)" "$now"
+vinput second; tap 36; hears "for a new one as well" "$w" "key 36 1;key 36 0;"
+keymaps=$(grep -c ^keymap "$TRY_DIR/$w.log"); for _ in 1 2 3; do tap 36; done; sleep 0.4
+is "one that types on does not tell its keymap again" "$(grep -c ^keymap "$TRY_DIR/$w.log")" "$keymaps"
+o key logo+c; until_ windows 1; o key logo+c; until_ windows 0
+
+# Words, also with letters that no layout here has.
+cat >"$TRY_DIR/typed.qml" <<'Q'
+import QtQuick
+import Quickshell
+ShellRoot { FloatingWindow { title: "typed"; TextInput { anchors.fill: parent; focus: true; onTextChanged: console.log("text " + text) } } }
+Q
+"$try" run qs -p "$TRY_DIR/typed.qml" --no-color >"$TRY_DIR/typed.log" 2>&1 & until_ grep -q "Configuration Loaded" "$TRY_DIR/typed.log"; until_ windows 1; sleep 1
+typed() { grep -o 'text .*' "$TRY_DIR/typed.log" | tail -1; }
+run wtype 'Grüße, 世界 {ß}'; comes "a word arrives as it is" 'text Grüße, 世界 {ß}' typed
+o key a; comes "then a keyboard has its own letters" 'text Grüße, 世界 {ß}a' typed
+run wtype 'éé'; o key shift+b; tap 46; sleep 0.2; run wtype 'я'; o key d; comes "and by turns" 'text Grüße, 世界 {ß}aééBcяd' typed
+o hold shift; run wtype 'xy'; o key e; o let shift; o key e; comes "shift held on a keyboard is for its own letters" 'text Grüße, 世界 {ß}aééBcяdxyEe' typed
+run wtype -M shift; o key f; comes "and a program's for its own, also if it never lets go" 'text Grüße, 世界 {ß}aééBcяdxyEef' typed
+
+# Typing counts as activity.
+if command -v swayidle >/dev/null; then
+  rm -f "${TRY_DIR:?}/idle"; run swayidle timeout 1 "echo away >>$TRY_DIR/idle" resume "echo back >>$TRY_DIR/idle" & feet+=($!)
+  until_ grep -q away "$TRY_DIR/idle"; tap 42; until_ grep -q back "$TRY_DIR/idle"
+  is "it counts as somebody being there" "$(head -2 "$TRY_DIR/idle" | tr '\n' ' ')" "away back "
+else echo "skipped: swayidle is missing (nix-build minato/tools.nix -o minato/.tools)"; fi
+
+# An input method gets each key once, with the keymap it belongs to, and types back what it does not want.
+HEARS='key |text (is|may)|unavailable|error|Traceback'
+tell field '#89b4fa' text; until_ windows 2; sleep 1
+"$try" run python3 "$MINATO_HERE/checks/method.py" back >"$TRY_DIR/method.log" 2>&1 & method=$!; feet+=("$method")
+until_ grep -q '^on' "$TRY_DIR/method.log"; forget method field
+tap 48; hears "the input method has a program's key" method "key 48 1;key 48 0;"; hears "and gives it back, once" field "key 48 1;key 48 0;"
+o key b; hears "a keyboard's as well" method "key 48 1;key 48 0;"; hears "which comes back too" field "key 48 1;key 48 0;"
+o hold b; sleep 0.3; kill "$method"; sleep 0.5; o let b; sleep 0.3
+is "it dies with a key down: that comes up" "$(heard field | tr ';' '\n' | grep . | uniq | tr '\n' ';')" "key 48 1;key 48 0;"
+forget field; tap 48; hears "and the window has the keys itself" field "key 48 1;key 48 0;"
+
+# The keys go to the lock, and to nothing behind it.
+cat >"$TRY_DIR/lock.qml" <<'Q'
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+ShellRoot { WlSessionLock { id: l; locked: true; WlSessionLockSurface { color: "#cba6f7"
+	TextInput { anchors.fill: parent; focus: true; onTextChanged: { console.log("text " + text); if (text.endsWith("open")) l.locked = false } } } } }
+Q
+now=$(focused); was=$(typed)
+"$try" run qs -p "$TRY_DIR/lock.qml" --no-color >"$TRY_DIR/lock.log" 2>&1 & feet+=($!)
+until_ grep -q '^minato: locked' "$TRY_DIR/minato.log"; sleep 1; forget field
+# whether Logo and j types a j is up to the lock
+tap 125 36; sleep 0.2; run wtype -M logo -k j; run wtype 'ño'; tap 25; sleep 0.6
+is "the lock has what is typed" "$(grep -o 'text .*' "$TRY_DIR/lock.log" | tail -1 | tr -d j)" "text ñop"
+hears "no window hears of it" field ""; is "nor the other" "$(typed)" "$was"
+tap 18; tap 49; sleep 1; is "it opens" "$("$try" log | grep -c '^minato: unlocked')" 1
+is "and xmonad has heard no shortcut" "$(focused)" "$now"
+is "nothing is held after all that" "$(held)" "held []"
+clean

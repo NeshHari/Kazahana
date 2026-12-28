@@ -1,0 +1,68 @@
+title: Suikin
+seek: Suikin, interface sounds computed in Rust
+sign: 水琴
+said: su · i · ki · n
+group: The parts
+order: 242
+says: The sound engine. Every sound of the desktop is a drop of water, computed the moment you hear it. There is not one sound file in it.
+what: sound engine: every click, step and bell is computed as you hear it
+word: A suikinkutsu is a jar buried upside down in a garden. Water drips in through a small hole, and the jar rings.
+why: The desktop sounds like that jar: single drops, all of one scale.
+gives: onogoro the sound of every button, list, switch and panel; shabon the pop of a bubble; shibuki its splash, in step with the picture; utakata the bell of its timers
+find: sounds audio sound engine cream drop dew click volume mute silent off suikinkutsu synthesis pipewire bell alarm
+first: yes
+try: Click for a drop. With ↑ and ↓ you walk through a list, as on the desktop: hold one down and the notes get softer and rarer.
+---
+::: stage jar
+A jar buried upside down in a garden. Water drips in through a hole at the top and rings. This demo needs JavaScript.
+:::
+
+! This page computes its sounds in your browser, with the same score and the same numbers as the desktop. Nothing is heard until you click. Mute turns it off for the whole site, and it stays off on your next visit.
+
+## Hear Them All
+
+::: piece sounds
+This demo needs JavaScript.
+:::
+
+On the desktop {M-C-S-s} goes through `dew`, which is the default, `drop`, `cream` and off. The volume is in the settings, {M-M1-,}. It starts at 60%, which is for a quiet room. From there to 100% it grows by 20 dB more, so you hear it next to music.
+
+## A Drop
+
+`dew` is a sine that is on its note almost at once and dies away. A breath of noise at the start is the touch on the water, and an octave above it is gone before the note is. A drop that slides to its note says "boing", so in this one nothing slides. In `drop` there is a slide, and a small bubble rises after it. `cream` has the drops of `dew`, but a panel or a workspace pours from one note to another, where in `dew` two single drops fall. The numbers of the three:
+
+::voices
+
+No two are the same. Pitch, glide, length, loudness and the moment of the small bubble all differ a little each time.
+
+## One Scale
+
+- **Five notes:** C, D, E, G and A, the scale of the song in the demo video. Whatever follows whatever, it fits.
+- **A list is a melody.** Down it falls, up it rises, always to the neighbouring note. At the end of the scale it turns around.
+- **Another song?** `"soundsScale": "D E G A"` in `island.json` gives the sounds other notes.
+- **Rhythm** comes from the song too. Two drops of one sound are a thirty-second apart at 112 beats a minute, or a multiple of that.
+
+## So It Never Gets on Your Nerves
+
+- At most twelve sounds a second, and one per action: if a button closes a panel, you only hear the panel.
+- A held key tires it. The steps get softer, darker and rarer, down to about five a second.
+- Splashes in a row turn into ripples: each is a little softer and darker than the one before.
+- A sound comes slightly from the side where its button is.
+- A new drop starts in phase with the ones still sounding. Out of phase they cancel out for a moment, and you hear a tick.
+- Typing, hovering and the lock screen are silent, and so is everything during do not disturb or a recording with sound.
+
+## No Sound Files
+
+Suikin talks to PipeWire directly, which asks for samples when the speaker needs them. It computes at whatever rate the speaker runs, so nothing is resampled. Six seconds after the last sound it closes the stream and waits.
+
+## In Your Own Scripts
+
+```sh
+watari sounds dew/done 0.6          # set, sound, volume from 0 to 1
+watari sounds drop/press 0.6 -0.5   # and a side, from -1 (left) to 1
+watari sounds bell 0.4
+```
+
+For many sounds in a row, start one `watari sounds` and write a line for each. In Rust it is a library, which is how [Utakata](utakata) rings.
+
+A new sound is one line with its loudness and a few notes. `suikin/README.md` shows how, and `cargo test` fails if it is too long, too sharp or too loud.

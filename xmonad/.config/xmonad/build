@@ -1,0 +1,40 @@
+#!/bin/sh
+# What `xmonad --recompile`, and so Super+Q, runs; $1 is the program to write.
+#
+# Compiles only what changed; xmonad by itself compiles everything each time.
+# The new binary replaces the old one in one step, and only if it starts and
+# passes its own --check. XMONAD_GHC names a compiler to use instead of stack's.
+set -eu
+cd "$(dirname "$0")"
+to=$1 work=${1%/*}/build
+
+changed() { # whether anything in the other arguments is newer than $1
+	since=$1; shift
+	[ ! -e "$since" ] || [ -n "$(find -L "$@" -name .stack-work -prune -o -type f -newer "$since" -print 2>/dev/null | head -n 1)" ]
+}
+changed "$to" xmonad.hs lib recipes build stack.yaml xmonad xmonad-contrib xmonad-extras || exit 0
+
+mkdir -p "$work"
+: >"$work/began"
+if [ -n "${XMONAD_GHC:-}" ]; then
+	set -- "$XMONAD_GHC"
+else
+	# Older ones cannot build with the compiler of stack.yaml. Where yours is, setup.sh put one into /usr/local/bin.
+	if [ "$(printf '%s\n' 3.11 "$(stack --numeric-version 2>/dev/null || echo 0)" | sort -V | head -n 1)" != 3.11 ]; then PATH=/usr/local/bin:$PATH; fi
+	# xmonad, contrib and extras themselves, which only change with a patch or a flag in stack.yaml. Where their
+	# compiled modules are is for XMonad.Actions.Eval, which compiles while xmonad runs.
+	if changed "$work/packages" stack.yaml xmonad xmonad-contrib xmonad-extras; then
+		stack build --silent
+		stack exec -- printenv GHC_PACKAGE_PATH >"$work/packages.new"
+		mv -f "$work/packages.new" "$work/packages"
+	fi
+	set -- stack ghc --
+fi
+# XMonad.Actions.Eval loads xmonad once more while it runs. Only a shared one is the same one: with its own copy
+# it would answer, but what it tells the compositor, such as to close a window, would go nowhere.
+if grep -q '^ *with_hint: true' stack.yaml; then set -- "$@" -dynamic; fi
+"$@" --make xmonad.hs -i -ilib -irecipes -main-is main -threaded -rtsopts -j4 -v0 -outputdir "$work" -o "$to.new" >&2
+"$to.new" --check
+# dated to when this began, so that a file saved during the build counts as newer
+touch -r "$work/began" "$to.new"
+mv -f "$to.new" "$to"

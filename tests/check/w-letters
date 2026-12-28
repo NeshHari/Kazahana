@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Every letter can be read: nothing in a panel, a card or a pill is shortened where there is room, cut off, lying on other words, covered or beyond the edge.
+#
+#   w-letters [short] [long] [THEME...]     both kinds of contents; without a THEME each kind has four of the themes, one of every pair
+#   SIZE=1280x800 SIDE=1 w-letters          another screen, and the bar at the side
+#   ONLY="today clock-2" w-letters          only these steps
+#   LOOK=1 w-letters                        a picture of each step as well, and every word in it (NAME.txt)
+#
+# The island itself says what is wrong (bar/Letters.qml): it knows where each word is and how much of it shows.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+kinds=() themes=(); for a in "$@"; do case $a in short|long) kinds+=("$a") ;; *) themes+=("$a") ;; esac; done
+[ ${#kinds[@]} -gt 0 ] || kinds=(short long)
+# Nothing here depends on another kind or theme, so they need not wait for each other.
+if [ ${#kinds[@]} = 2 ] && [ -z "${IN_LANE:-}" ]; then
+  . "$here/lanes.sh"
+  if [ ${#themes[@]} -gt 0 ]; then lanes "short ${themes[*]}" "long ${themes[*]}"
+  else lanes "short dark ukiyo-light" "short rose-pine gruvbox-light" "long light ukiyo" "long rose-pine-light gruvbox"; fi
+  exit
+fi
+all=$out bus=$dir-links pw=$dir-sound player=; rm -rf "$all"; mkdir -p "$all/stub"
+over() { kill $player 2>/dev/null || true; "$desk" stop; "$here/links-bus" stop "$bus"; "$here/sound-server" stop "$pw"; }
+trap over EXIT
+printf '#!/bin/sh\ncase $1 in -m) echo x,backlight,60,60%%,100 ;; esac\n' >"$all/stub/brightnessctl"; chmod +x "$all/stub/brightnessctl"
+
+seed() { python3 - "$1" "$2" "${SIDE:-}" <<'P'
+import datetime as d, json, sys, time
+kind, file, side = sys.argv[1:]
+now, today = int(time.time() * 1000), (d.date.today() - d.date(1970, 1, 1)).days
+long = kind == "long"
+say = lambda a, b: b if long else a
+clock = lambda h: {"offset": h * 3600, "until": None, "after": None}
+json.dump({
+    "side": "left" if side else "top", "living": False,
+    "tasks": [{"id": 1, "name": say("Buy bread", "Ask about the lease, the garden and who looks after the hedge in summer"), "done": False, "day": today, "time": 1435},
+        {"id": 2, "name": say("Call Ada", "Donaudampfschifffahrtsgesellschaftskapitänsmütze abholen"), "done": False, "day": today - 3, "important": True},
+        {"id": 3, "name": say("歯医者", "京都の大学図書館に借りた本を返してから友だちと夕ご飯を食べる"), "done": False},
+        {"id": 4, "name": "Send the photos to Ana", "done": True, "at": now},
+        {"id": 5, "name": say("Learn to sail", "Learn to sail before the summer after next, together with everybody from the reading group"), "done": False, "some": True}],
+    "timers": [{"id": 1, "name": say("Tea", "Kazahana: github.com and all that is written there"), "total": 3000, "left": 3000, "end": now + 2900000, "hue": "peach"},
+        {"id": 2, "name": say("", "Sourdough, the second rise in the cold kitchen"), "total": 7200, "left": 6000, "end": 0, "hue": "sky"},
+        {"id": 3, "name": say("お茶", "日本語の長い名前のタイマーはここに全部見えるはず"), "total": 36000, "left": 36000, "end": 0, "hue": "green"}][:3 if long else 2],
+    "alarms": [{"id": 5, "name": say("Gym", "Take the cake out of the freezer and the bread out of the oven"), "minutes": 390, "days": [0, 2, 4], "on": True, "due": now + 36000000, "snooze": 0},
+        {"id": 6, "name": "", "minutes": 1425, "days": [], "on": False, "due": 0, "snooze": 0}],
+    "watch": {"start": 0, "elapsed": say(83400, 36323400), "laps": say([61230], [6123000, 11987000, 18451000, 36302990])},
+    "cities": [{"name": "Kyoto", "country": "Japan", "zone": "Asia/Tokyo", "lat": 35, "lon": 135.8, "clock": clock(9)}] + ([
+        {"name": "Santa Cruz de Tenerife", "country": "Spain", "zone": "Atlantic/Canary", "lat": 28.5, "lon": -16.2, "clock": clock(0)},
+        {"name": "San Francisco", "country": "United States", "zone": "America/Los_Angeles", "lat": 37.8, "lon": -122.4, "clock": clock(-8)}] if long else []),
+    "habits": [{"id": 1, "name": say("Read", "Read a page before the lamp goes out"), "hue": "green", "days": [today - 1, today - 2]},
+        {"id": 2, "name": say("Go outside", "Mindestens dreißig Minuten spazieren"), "hue": "sky", "days": []}, {"id": 3, "name": "散歩", "hue": "mauve", "days": [today]}],
+    "focused": {str(today): say([1500, 1], [30300, 12]), str(today - 1): [5400, 3]},
+    "weather": {"lat": 35.0211, "lon": 135.7538, "label": say("Kyoto, Japan", "Llanfairpwllgwyngyll, Isle of Anglesey, Wales"), "name": say("Kyoto", "Llanfairpwllgwyngyll")}}, open(file, "w"))
+P
+}
+letters() { timeout 20 "$desk" run qs ipc -c island call letters "$@"; }
+wrong=0
+# look NAME: asks about what is on the screen now, once its words no longer change. Every fault of the whole run is told, not only the first.
+look() {
+  local n=$kind-$themed-$1 said was=; rest
+  for _ in $(seq 10); do said=$(letters said) || said=; [ "$said" != "$was" ] || break; was=$said; sleep 0.1; done
+  said=$(letters faults) || fail "the island does not say what can be read: $said"
+  if [ -n "${LOOK:-}" ]; then "$desk" shot "$out/$n.png"; letters said >"$out/$n.txt"; fi
+  python3 - "$n" "$said" <<'P' || { wrong=1; "$desk" shot "$out/$n.png"; }
+import json, sys
+all = json.loads(sys.argv[2])
+for f in all: print(f"    {sys.argv[1]}: “{f['text']}” {f['fault']}: {f['more']} (at {' '.join(map(str, f['at']))})")
+sys.exit(bool(all))
+P
+}
+# step NAME PANEL [KEYS...]: opens it, presses the keys, each an argument for `desk key`, and looks.
+step() {
+  local name=$1 panel=$2; shift 2
+  [ -z "${ONLY:-}" ] || [[ " $ONLY " == *" $name "* || " $ONLY " == *" ${name%%-*} "* ]] || return 0
+  "$desk" say "$panel"; opened "$panel"; "$desk" keyed "$panel" >/dev/null || fail "$panel does not get the keys"
+  local k; for k in "$@"; do eval "key $k"; sleep 0.1; done
+  # What is typed may be looked for by a program, among the files or the emoji.
+  case "$*" in ""|-k*) sleep 0.1 ;; *) sleep 0.4 ;; esac
+  look "$name"; case $name in *-writes) key -k Escape ;; esac  # what is begun would wait for the next step
+  ask close; opened ""
+}
+send() { "$desk" run busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify 'susssasa{sv}i' "$1" 0 "" "$2" "$3" "${5:-0}" ${6:+"${@:6}"} 1 urgency y "${4:-1}" 0 >/dev/null; sleep 0.3; }
+
+round() {
+  # How wide a word is depends on the fonts and the names, which the two halves of a pair share.
+  local own=("${themes[@]}"); [ ${#own[@]} -gt 0 ] || { [ "$1" = short ] && own=(dark ukiyo-light rose-pine gruvbox-light) || own=(light ukiyo rose-pine-light gruvbox); }
+  kind=$1 out=$all/$kind; mkdir -p "$out"; local h=$dir/home t n p
+  "$here/links-bus" stop "$bus"; LINKS=full "$here/links-bus" start "$bus" >"$out/bus.log" 2>&1
+  seed "$kind" "$out/seed.json"; mkdir -p "$out/home/.local/share/applications" "$out/home/Documents" "$out/home/Pictures"
+  python3 "$here/calendars.py" "$out/home/.local/share"
+  app() { printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nIcon=%s\nExec=true\n' "$2" "$3" "$1" >"$out/home/.local/share/applications/$1.desktop"; }
+  app firefox Firefox "Browse the web"; app signal Signal "Private messages"; app gimp "GNU Image Manipulation Program" "Create images and edit photographs, one layer after the other, for as long as it takes"
+  echo x >"$out/home/Documents/Rent agreement 2026 (signed, final, with the appendix about the garden and the hedge, second copy).pdf"; echo x >"$out/home/Documents/Notes.md"
+  echo x >"$out/home/Documents/読書会のための長い覚え書き、第四章から第六章まで.txt"
+  magick -size 300x200 xc:gray50 "$out/home/Pictures/2026-01-01-12:00:00.png"
+  DESK_PATH=$bus/bin:$all/stub DESK_HOME=$out/home DESK_STATE=$out/seed.json \
+    DESK_ENV="ISLAND_LETTERS=1 ISLAND_LIVING_HOUR=12 USER=mika TZ=Europe/Berlin PIPEWIRE_RUNTIME_DIR=$pw DBUS_SYSTEM_BUS_ADDRESS=$("$here/links-bus" address "$bus")" \
+    "$desk" start "${SIZE:-1920x1080}" >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+  for t in "watari theme ukiyo" "https://quickshell.org/docs/types/a/very/long/address/that/goes/on" "Meet at the north gate at half past six, and bring the umbrella that is by the door" "明日の朝、北の門で会いましょう"; do printf %s "$t" | "$desk" run cliphist store; done
+  [ "$kind" = short ] || player_ "Rain on the Conservatory Roof, a Long Title for a Short Song|Mira Okonkwo and the Greenhouse Orchestra of Lower Saxony"
+  [ "$kind" = long ] || player_ "Low Tide|The Test Tones"
+  made; ask speed 6 # only what stands at the end counts here
+  if [ "$kind" = long ]; then
+    send Signal "The reading group, Thursdays at the old library" "Sam: I have only read as far as chapter five, so please nobody say what happens at the lighthouse" 1 4 a "Answer them now" b "Mark all as read"
+    send "GNU Image Manipulation Program" "読書会のお知らせ" "木曜日の夜は図書館が閉まっているので、駅の前の喫茶店で会いましょう。" 1
+    send System "Donaudampfschifffahrtsgesellschaft" "https://example.org/a/very/long/address/that/has/no/spaces/in/it/and/goes/on/for/a/while" 2
+  else send Signal Ana "Are we still on?"; send Firefox "Download finished" "report.pdf"; fi
+  for t in "${own[@]}"; do
+    theme "$t"; sleep 1; rest
+    [ -n "${ONLY:-}" ] && [[ " $ONLY " != *" drop "* ]] || { send Signal "Ana" "Are we still on for dinner tonight?"; look drop; }
+    for _ in 1 2 3 4 5 6; do "$desk" say dismiss; sleep 0.1; done
+    [ -n "${ONLY:-}" ] && [[ " $ONLY " != *" bar "* ]] || look bar
+    for n in $("$here/contracts" --names widgets); do
+      # The readings of the System widget never rest on a busy machine: it is told to pause.
+      if [ "$n" = monitor ]; then step "$n" "$n" "-k space"; else step "$n" "$n"; fi
+    done
+    # What the widgets show after a few keys.
+    step clock-chosen clock 1 "-k Down"; step clock-writes clock 1 n "'12m tea for two'"
+    step clock-alarms clock 2; step clock-alarmed clock 2 "-k Delete"; step clock-watch clock 3; step clock-world clock 4; step clock-ahead clock 4 "-k Right"
+    step tasks-writes tasks n "'Call the bank tomorrow 10:00'"; step tasks-chosen tasks "-k Down"; step session-deletes session "-k Delete"; step session-writes session n
+    step today-writes today a "'Call the bank tomorrow 10:00'"; step today-habits today "-k Down" "-k Down" "-k Down"
+    step convert-sum convert "'12 km in miles'"; step launcher-typed launcher fi; step launcher-none launcher zzzqq; step launcher-sum launcher "=12*7.5"; for n in launcher clipboard emoji; do step "$n" "$n"; done; step emoji-cat emoji cat; step files-typed files re
+    for n in $("$here/contracts" --names panels); do case $n in wallpapers|menu|ask|choose|quit|layouts|"") ;; *) step "$n" "$n" ;; esac; done
+    step power-asks power "-k Right" "-k Right" "-k Return"; step layouts layouts
+  done
+  clean; "$desk" stop; kill $player 2>/dev/null || true
+}
+player_() { magick -size 400x400 xc:'#6a7f9a' "$out/cover.png"; "$desk" run env SONG="$1" desk-python "$repo/tests/dev/live/player.py" "$out/cover.png" >"$out/player.log" 2>&1 & player=$!; }
+
+"$here/sound-server" start "$pw"
+for k in "${kinds[@]}"; do round "$k"; done
+[ $wrong = 0 ] || { echo "FAILED: some words cannot be read whole"; exit 1; }
+ok "every word can be read, with ${kinds[*]} contents, in ${themes[*]:-a theme of every pair}, at ${SIZE:-1920x1080}${SIDE:+ with the bar at the side}"

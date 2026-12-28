@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Pictures of the lock's time and date on every wallpaper: lock-*.png in $CHECK_OUT.
+here=$(cd "$(dirname "$0")/../../check" && pwd); . "$here/common.sh"
+begin 1280x800
+gl=(env __EGL_VENDOR_LIBRARY_DIRS="$here/.tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$here/.tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe)
+rm -rf "$out/table"; cp -rL "$repo/quickshell/.config/quickshell/island" "$out/table"; cp "$repo/tests/dev/moment/lock.qml" "$out/table/lock-table.qml"
+one() { # NAME THEME PAPER
+  mkdir -p "$out/state-$1/xw"; echo "$2" >"$out/state-$1/xw/theme"
+  "$desk" run "${gl[@]}" OUT="$out/$1" PAPER="$3" PLAIN="${PLAIN:-}" XDG_STATE_HOME="$out/state-$1" timeout 90 qs -p "$out/table/lock-table.qml" --no-color >"$out/$1.log" 2>&1 || true
+  grep -Ei 'binding loop|TypeError|ReferenceError|is not a type|assign|seseragi:|error' "$out/$1.log" | sort -u | head -8
+  [ -e "$out/$1-tall.png" ] || { tail -12 "$out/$1.log"; fail "no picture of $1"; }
+}
+all=()
+for f in "$repo"/wallpapers/wallpapers/*/*.png; do t=$(basename "$(dirname "$f")"); n=$t-$(basename "$f" .png); one "$n" "$t" "$f"; all+=("$n"); done
+magick -size 1600x900 -seed 3 plasma:orange-navy "$out/own.png"; one own-dark dark "$out/own.png"; one own-light light "$out/own.png"
+PLAIN=1 one plain-dark dark ""; all+=(own-dark own-light plain-dark)
+for s in day long small tall; do (cd "$out" && magick montage "${all[@]/%/-$s.png}" -tile 2x -geometry 800x+4+4 "lock-$s.png"); done
+ok "pictures of the lock's time"
+clean

@@ -1,0 +1,1138 @@
+#!/usr/bin/env python3
+"""Makes the site: python3 site/build, and it is in site/out. Python 3.11 or newer, nothing else.
+
+    python3 site/build            makes it
+    python3 site/build --serve    makes it, shows it at http://localhost:8930 and makes it again
+                                  when something changes
+
+The words are in pages/*.page and the look in look/. Everything the repository already knows is
+read from there: colours from themes/, keys from keys/keys.toml, commands from watari/src/main.rs,
+springs from seseragi/water.mjs, and the shaders. See README.md for the markup."""
+import argparse
+import base64
+import datetime
+import html
+import json
+import math
+import os
+import re
+import shutil
+import sys
+import tomllib
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+SITE = Path(__file__).resolve().parent
+REPO = SITE.parent
+OPTIONS = argparse.ArgumentParser(description="Builds the documentation site.")
+OPTIONS.add_argument("--serve", action="store_true", help="show it, and build again after a change")
+OPTIONS.add_argument("--out", type=Path, default=SITE / "out", help="where to, if not site/out")
+OPTIONS.add_argument("--port", type=int, default=8930)
+OPTIONS = OPTIONS.parse_args()
+OUT = OPTIONS.out.resolve()
+# The address at which the site will stand, with a slash at its end, and Google's word that it is ours: see at_home().
+HOME, PROOF = os.environ.get("KAZAHANA_SITE", "").strip(), os.environ.get("KAZAHANA_GOOGLE", "").strip()
+if HOME:
+    HOME = re.sub(r"^https?://[^/]+", lambda m: m[0].lower(), HOME).rstrip("/") + "/"  # GitHub writes the owner as they do, but a host has no capitals
+sys.path.insert(0, str(SITE))
+import kit  # noqa: E402
+import parts as named  # noqa: E402
+import shaders  # noqa: E402
+import suikin  # noqa: E402
+
+_loader = SourceFileLoader("keys_build", str(REPO / "keys/build"))
+keys = module_from_spec(spec_from_loader("keys_build", _loader))
+_loader.exec_module(keys)
+
+SHOTS = (1600, 900)   # every picture in docs/shots; the crops below are in its pixels
+
+
+class Wrong(Exception):
+    pass
+
+
+# ---------------------------------------------------------------- What the desktop has: its themes and wallpapers
+WALLS = REPO / "wallpapers/wallpapers"
+_index = json.loads((REPO / "quickshell/.config/quickshell/island/themes/index.json").read_text())["themes"]
+LOOKS = [t["name"] for t in _index]
+WALLS_OF = {t["name"]: t["walls"] for t in _index}   # a theme can share the pictures of another
+NIGHT, DAY = "dark", "light"   # what a visitor sees first, by the system's own setting
+
+
+def scenes_of(look):
+    """Its wallpapers, the theme's own one first."""
+    first = next(t["wallpaper"] for t in _index if t["name"] == look)
+    return [f.stem for f in sorted((WALLS / WALLS_OF[look]).glob("*.png"), key=lambda f: (f.name != first, f.name))]
+
+
+SCENES = {l: scenes_of(l) for l in LOOKS}
+SCENE_NAMES = {s: s.replace("-", " ").capitalize() for l in LOOKS for s in SCENES[l]}
+# A wallpaper without a shader is a still picture, on the desktop too.
+LIVING = [s for s in SCENE_NAMES if (shaders.MOTION / f"{s}.frag").exists()]
+SMALL = (512, 1280, 2560)
+# Each picture once: the folder it is in, and its scene.
+PICTURES = [(l, s) for l in LOOKS if WALLS_OF[l] == l for s in SCENES[l]]
+# Which of a scene's two sets of colours a folder has, as the island has it.
+DRESS = {name: int(dress) for name, dress in re.findall(r'"?([a-z-]+)"?: \["\w+", ([01])\]', (REPO / "quickshell/.config/quickshell/island/door/place.mjs").read_text())}
+
+
+def made_ready():
+    """What site/prepare has to make first, said before anything fails for want of it."""
+    for l in LOOKS:
+        if not SCENES[l]:
+            raise Wrong(f"the theme {l} has no picture in wallpapers/wallpapers/{WALLS_OF[l]}")
+    lacks = [f"{l}/{s}" for l, s in PICTURES if not all((SITE / f"assets/walls/{l}-{s}-{w}.webp").exists() for w in SMALL)]
+    if lacks:
+        raise Wrong(f"no small copies of the wallpapers {', '.join(lacks)}: run site/prepare walls")
+    for l in ALL_LOOKS:
+        for f in {l["fonts"]["text"], l["fonts"]["display"]} - {x["family"] for x in FACES}:
+            raise Wrong(f"themes/{l['name']}.toml has the font {f}, which is not in site/assets/fonts: add it to FONTS in site/prepare and run site/prepare fonts FOLDER")
+    lacks = {c for f in (SITE / "pages").glob("*.page") for c in re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]", f.read_text())} - set(READY["signs"])
+    if lacks:
+        raise Wrong(f"the Japanese font has no {' '.join(sorted(lacks))}: run site/prepare fonts FOLDER")
+
+
+# ---------------------------------------------------------------- Colours
+def rgb(h):
+    return [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+
+
+def hexed(c):
+    return "#" + "".join(f"{round(x * 255):02x}" for x in c)
+
+
+def mix(a, b, k):
+    return [x + (y - x) * k for x, y in zip(a, b)]
+
+
+def light_of(c):
+    r, g, b = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    a, b = sorted((light_of(a), light_of(b)), reverse=True)
+    return (a + 0.05) / (b + 0.05)
+
+
+def readable(c, papers, towards, need=4.6):
+    """The colour, moved towards another until it can be read on all of these."""
+    for i in range(51):
+        got = mix(c, towards, i / 50)
+        if all(contrast(got, p) >= need for p in papers):
+            return got
+    raise Wrong(f"no readable {hexed(c)}")
+
+
+def read_look(name):
+    t = tomllib.loads((REPO / f"themes/{name}.toml").read_text())
+    named = t["colours"]
+    colour = lambda x: rgb(x if x.startswith("#") else named[x])
+    role = {k: colour(v) for k, v in t["roles"].items() if k != "accents"}
+    # A step up from the ground, one more under the hand, and the line round a window at rest.
+    papers = [role["ground"], role["raised"], mix(role["raised"], role["hover"], 0.75)]
+    ends = [1.0] * 3, [0.0] * 3
+    far = ends[0] if not t.get("light") else ends[1]
+    tokens = {
+        "ground": papers[0], "raised": papers[1], "over": papers[2], "rest": role["unfocus"], "faint": role["faint"],
+        "ink": readable(role["text"], papers, far, 7), "soft": readable(role["soft"], papers, far),
+        "over-wall": readable(role["text"], papers, far, 7),
+    }
+    accents = {}
+    for a in t["roles"]["accents"]:
+        c = colour(a)
+        near = t["companions"][a]
+        beside = mix(c, colour(near[0]), near[1]) if isinstance(near, list) else colour(near)
+        on = max((rgb("#11111b"), rgb("#ffffff")), key=lambda k: contrast(k, c))
+        accents[a] = {"name": t.get("names", {}).get(a, a).lower(), "fill": hexed(c), "with": hexed(beside), "text": hexed(readable(c, papers, tokens["ink"] if contrast(tokens["ink"], papers[2]) > 5 else far)), "on": hexed(on)}
+    return {"name": name, "title": t["title"], "label": t["label"], "light": bool(t.get("light")), "fonts": t["fonts"], "accent": t["accent"], "accents": accents, "tokens": tokens,
+            "shadow": t["shadow"], "walls": WALLS_OF[name], "toml": t}
+
+
+# Which fonts there are, and how large another one has to be to take the same room while they load:
+# written by site/prepare.
+READY = json.loads((SITE / "assets/fonts/fonts.json").read_text())
+FACES = READY["faces"]
+SPARE = '"Arial","Liberation Sans","Arimo","Helvetica","Roboto"'
+
+
+def families(*names):
+    return ",".join(f'"{n}"' for n in names) + f',"{names[0]} soon",sans-serif'
+
+
+def files_of(look):
+    """The fonts a page needs at once in this look: its headings and its text."""
+    f = look["fonts"]
+    return [next(x["file"] for x in FACES if x["family"] == f[k] and "signs" not in x) for k in ("display", "text")]
+
+
+def look_css(looks):
+    out = []
+    for f in FACES:
+        only = f"unicode-range:{f['signs']};" if "signs" in f else ""
+        out.append(f'@font-face{{font-family:"{f["family"]}";src:url(fonts/{f["file"]}.woff2) format("woff2");font-weight:{f["weight"]};{only}font-display:swap}}')
+        if near := f.get("near"):
+            local = ",".join(f"local({n})" for n in SPARE.split(","))
+            out.append(f'@font-face{{font-family:"{f["family"]} soon";src:{local};size-adjust:{near["size"]}%;ascent-override:{near["up"]}%;descent-override:{near["down"]}%;line-gap-override:0%}}')
+    out.append(f':root{{--jp:"{READY["japanese"]}",sans-serif;' + springs_css() + "}")
+    for l in looks:
+        f, s, t = l["fonts"], l["shadow"], l["tokens"]
+        of = {
+            **{k: hexed(v) for k, v in t.items()},
+            "pane": hexed(t["ground"]) + "f4",
+            "text": families(f["text"]),
+            "head": families(f["display"], f["text"]),
+            "weight": str(f["text_weight"]), "bold": "800", "apart": f'{f.get("spacing", 0)}em',
+            "shadow": f'{s["x"]}px {s["y"]}px {s["radius"]}px rgb({" ".join(str(round(x * 255)) for x in rgb(s["colour"]))} / {round(min(s["opacity"], 0.45), 2)})',
+        }
+        body = ";".join(f"--{k}:{v}" for k, v in of.items()) + f';color-scheme:{"light" if l["light"] else "dark"}'
+        out.append(f':root[data-look={l["name"]}]{{{body}}}')
+        for a, c in l["accents"].items():
+            out.append(f':root[data-look={l["name"]}][data-accent={a}]{{--lead:{c["fill"]};--with:{c["with"]};--link:{c["text"]};--on:{c["on"]}}}')
+        for scene in SCENES[l["name"]]:
+            at = f':root[data-look={l["name"]}][data-scene={scene}]'
+            wall = lambda w: f'url(walls/{l["walls"]}-{scene}-{w}.webp)'
+            # Under a picture that is about to be drawn a small one is enough; .plain: nothing draws it.
+            alone = f"{at}:is(:not(.js),.plain)" if scene in LIVING else at
+            out.append(f"{at}{{--still:{wall(1280)};--far:{wall(512)}}}{alone}{{--far:{wall(1280)}}}@media (min-width:1300px){{{alone}{{--far:{wall(2560)}}}}}")
+        out.append(f':root[data-look={l["name"]}] .of.{l["name"]}{{display:block}}')
+    return "\n".join(out)
+
+
+# ---------------------------------------------------------------- Springs
+def spring(settle, swing):
+    """The easing of a character of seseragi/water.mjs, for CSS, and how long it takes."""
+    z = 1.0
+    if swing > 0:
+        l = math.log(min(swing, 0.9))
+        z = -l / math.sqrt(math.pi ** 2 + l * l)
+
+    def at(t):
+        """Where it is, from 0 to 1, and how far from rest, at the frequency 1."""
+        if z > 0.9999:
+            e = math.exp(-t)
+            return 1 - (1 + t) * e, math.hypot((1 + t) * e, t * e)
+        wd = math.sqrt(1 - z * z)
+        e, s, c = math.exp(-z * t), math.sin(wd * t), math.cos(wd * t)
+        d, v = e * (c + z / wd * s), -e * s / wd
+        return 1 - d, math.hypot(d, v)
+
+    lo, hi = 0.0, 400.0
+    for _ in range(60):
+        m = (lo + hi) / 2
+        lo, hi = (m, hi) if at(m)[1] > 0.01 else (lo, m)
+    long = hi * 1.45
+    n = 28
+    points = [at(long * i / n)[0] for i in range(n)] + [1]
+    return "linear(" + ",".join(f"{p:.4f}".rstrip("0").rstrip(".") for p in points) + ")", settle * 1.45
+
+
+def feels():
+    text = (REPO / "seseragi/water.mjs").read_text()
+    inside = re.search(r"export const FEELS = \{(.*?)\n\};", text, re.S)[1]
+    return [(n, float(a), float(b), why.partition(", see also")[0].strip()) for n, a, b, why in re.findall(r"(\w+): \[([\d.]+), ([\d.]+)\],?(?:[ \t]*//([^\n]*))?", inside)]
+
+
+def springs_css():
+    return ";".join(f"--{n}-way:{w};--{n}-t:{t:.3f}s" for n, (w, t) in ((n, spring(a, b)) for n, a, b, _ in feels()))
+
+
+# ---------------------------------------------------------------- Keys
+SHOWN = {"M": "Super", "S": "Shift", "C": "Ctrl", "M1": "Alt"}
+ENTRIES, ALL_KEYS = keys.load()
+for _e in ENTRIES:
+    _e["does"] = _e["does"].replace("{n}", "1 to 5")
+FOR = {d: {"hyprland": "Hyprland"}.get(d, d) for d in keys.DESKTOPS}
+
+
+def chord_of(text):
+    """"M-S-w" as the names on the keys, in the order the island shows them."""
+    if text.endswith("{n}"):
+        return chord_of(text[:-3] + "1")[:-1] + ["1 to 5"]
+    mods, key = keys.split(text)
+    name = keys.name_of(key, 2)
+    return [SHOWN[m] for m in ("M", "C", "M1", "S") if m in mods] + [{"Return": "Enter"}.get(name, name)]
+
+
+KNOWN = {tuple(chord_of(e["keys"])): e for e in ENTRIES} | {tuple(chord_of(e["keys"])): e for e in ALL_KEYS}
+
+
+def chips(names):
+    return '<span class="chord">' + "".join(f"<kbd>{html.escape(n)}</kbd>" for n in names) + "</span>"
+
+
+def key_mark(text):
+    """{M-S-w} in a page. A key that is not in keys.toml is a mistake in the page; {=Tab} is any key."""
+    if text.startswith("="):
+        return chips(text[1:].split("+"))
+    names = chord_of(text)
+    if tuple(names) not in KNOWN:
+        raise Wrong(f"no such key in keys/keys.toml: {text}")
+    return chips(names)
+
+
+def for_code(names):
+    return "+".join({"Enter": "Enter", "−": "-"}.get(n, n.lower() if len(n) == 1 else n) for n in names)
+
+
+def key_rows(entries, whole=False):
+    rows = []
+    for e in entries:
+        names = chord_of(e["keys"])
+        lacks = [FOR[d] for d in FOR if d not in e]
+        has = [FOR[d] for d in FOR if d in e]
+        # "xmonad only." is what the badge says already.
+        note = "" if e.get("near") == "xmonad only." else e.get("near", "")
+        near = f'<span class="near">{inline(note)}</span>' if note else ""
+        only = f' <span class="badge">{" and ".join(has)}</span>' if lacks else ""
+        more = f' id="{key_id(e)}" data-keys="{html.escape(for_code(names))}" data-does="{html.escape(e["does"])}" data-group="{html.escape(e["group"])}"' if whole else ""
+        rows.append(f'<tr{more} role="row"><td role="cell">{chips(names)}</td><td role="cell">{inline(e["does"])}{only}{near}</td></tr>')
+    return "".join(rows)
+
+
+SIGNS = {";": "semicolon", ",": "comma", ".": "period", "'": "apostrophe", "`": "grave", "/": "slash", "=": "equal", "-": "minus", "−": "minus", "←": "left", "→": "right", "↑": "up", "↓": "down"}
+
+
+def key_id(e):
+    return "k-" + "-".join(SIGNS.get(n, re.sub(r"[^a-z0-9]+", "-", n.lower()).strip("-")) for n in chord_of(e["keys"]))
+
+
+def key_table(rows, of=""):
+    return f'<div class="scroll" tabindex="0" role="region" aria-label="Keys"{of}><table class="pair" role="table"><thead role="rowgroup"><tr role="row"><th role="columnheader">Keys</th><th role="columnheader">Action</th></tr></thead><tbody role="rowgroup">{rows}</tbody></table></div>'
+
+
+# ---------------------------------------------------------------- Tables that are already written elsewhere
+def table(rows, head, label="Table"):
+    """On a phone every row becomes a small card, where more than two columns have their names
+    beside them. What is laid out anew loses its meaning for a screen reader unless the roles say it."""
+    many = any(len(r) > 2 for r in rows)
+    of = lambda i: f' data-of="{html.escape(plain(inline(head[i])))}"' if many and i else ""
+    top = '<thead role="rowgroup"><tr role="row">' + "".join(f'<th role="columnheader">{inline(c)}</th>' for c in head) + "</tr></thead>" if head and any(head) else ""
+    body = "".join('<tr role="row">' + "".join(f'<td role="cell"{of(i)}>{inline(c)}</td>' for i, c in enumerate(r)) + "</tr>" for r in rows)
+    return f'<div class="scroll" tabindex="0" role="region" aria-label="{label}"><table class="{"many" if many else "pair"}" role="table">{top}<tbody role="rowgroup">{body}</tbody></table></div>'
+
+
+def watari_table(group):
+    """A group of Watari's commands, from its own table of them."""
+    text = (REPO / "watari/src/main.rs").read_text().split("commands::commands! {", 1)[1]
+    got = re.search(r'^    "' + re.escape(group) + r'[^"]*" \{\n(.*?)^    \}', text, re.S | re.M)
+    if not got:
+        raise Wrong(f"watari/src/main.rs has no group {group}")
+    rows = []
+    for name, takes, about in re.findall(r'^        (?:mod \w+: )?"([^"]+)", "((?:[^"\\]|\\.)*)", "((?:[^"\\]|\\.)*)" =>', got[1], re.M | re.S):
+        takes, about = (x.replace('\\"', '"') for x in (takes, about))
+        first, _, more = about.partition("\n")
+        rows.append([f"`watari {name}{' ' + takes if takes else ''}`", (first[0].upper() + first[1:] + ". " + " ".join(more.split("\n"))).strip()])
+    return table(rows, ["Command", "What it does"], "Commands")
+
+
+def table_of(file, after=None):
+    """The first table of a Markdown file of the repository, or the first after a heading."""
+    lines = (REPO / file).read_text().split("\n")
+    if after:
+        lines = lines[next(i for i, l in enumerate(lines) if re.match(rf"#+ {re.escape(after)}", l)) + 1:]
+    at = next(i for i, l in enumerate(lines) if l.startswith("|"))
+    rows = []
+    for l in lines[at:]:
+        if not l.startswith("|"):
+            break
+        rows.append([re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", c.strip()).replace("\x01", "|") for c in l.replace("\\|", "\x01").strip().strip("|").split("|")])
+    return table(rows[2:], rows[0])
+
+
+# ---------------------------------------------------------------- The markup of the pages
+def count(m):
+    """{count widgets}, {count wallpapers}, {count parts} and {count modules} in a page are counted here, so that no number in a
+    text grows old. Of the modules also those of a package or a state: {count contrib}, {count nothing}."""
+    what = m[1]
+    if what in ("widgets", "wallpapers", "parts") or kit.count(what) is not None:
+        # A scene by day is another wallpaper than the same by night.
+        n = {"widgets": lambda: len(list_widgets()[1]), "wallpapers": lambda: sum(s in LIVING for _, s in PICTURES),
+             "parts": lambda: len(named.PLACES) - 1}.get(what, lambda: kit.count(what))()   # Kazahana is all of them
+        word = "none one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen".split()[n] if n <= 16 else str(n)
+        begins = not (before := m.string[:m.start()].rstrip(" *")) or before[-1] in "\n.!|"
+        return word.capitalize() if begins else word
+    raise Wrong(f"{{count {what}}} cannot be counted")
+
+
+def counted(text):
+    """And {version niri} is the one in versions.toml."""
+    return re.sub(r"\{version ([\w-]+)\}", lambda m: kit.version(m[1]), re.sub(r"\{count ([\w-]+)\}", count, text))
+
+
+class Page:
+    def __init__(self, name):
+        self.name = name
+        self.file = SITE / f"pages/{name}.page"
+        head, _, body = counted(self.file.read_text()).partition("\n---\n")
+        self.head = dict(l.split(": ", 1) for l in head.splitlines() if ": " in l)
+        for need in ("title", "says") + (() if name == "404" else ("group", "order")):
+            if need not in self.head:
+                raise Wrong(f"pages/{name}.page: its head has no line \"{need}: …\"")
+        self.body = body
+        self.sections = []   # (id, title, level, text), for the search
+        self.words = {}      # more words by which a section is found
+        self.toc = []
+        self.pictures = set()
+        self.stage = ""      # what is alive in the opening of a part
+        self.opens = ""      # what stands under the title, on the wallpaper
+
+    @property
+    def title(self):
+        return self.head["title"]
+
+    @property
+    def url(self):
+        return self.name + ".html"
+
+
+def read_pages():
+    """Every page, by its order; a group stands where its first page does."""
+    global PAGES, GROUPS, ORDER
+    PAGES = {f.stem: Page(f.stem) for f in sorted((SITE / "pages").glob("*.page"))}
+    grouped = {}
+    for p in sorted((p for p in PAGES.values() if p.name != "404"), key=lambda p: (float(p.head["order"]), p.name)):
+        grouped.setdefault(p.head["group"], []).append(p.name)
+    GROUPS = list(grouped.items())
+    ORDER = [p for _, ps in GROUPS for p in ps]
+    try:
+        named.read(PAGES, ORDER)
+    except ValueError as e:
+        raise Wrong(str(e)) from e
+
+
+def inline(text):
+    kept = []
+
+    def keep(made):
+        kept.append(made)
+        return f"\x00{len(kept) - 1}\x00"
+
+    text = re.sub(r"`([^`]+)`", lambda m: keep(f"<code>{html.escape(m[1])}</code>"), text)
+    text = re.sub(r"\{(=?[^{}\s]+)\}", lambda m: keep(key_mark(m[1])), text)
+    text = html.escape(text, quote=False)
+    text = re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", lambda m: f'<a href="{link(m[2])}">{m[1]}</a>', text)
+    text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", text)
+    text = re.sub(r"\*(\S[^*]*?)\*", r"<em>\1</em>", text)
+    text = re.sub(r"([\u3040-\u30ff\u4e00-\u9fff]+)", r'<span lang="ja">\1</span>', text)
+    while "\x00" in text:
+        text = re.sub(r"\x00(\d+)\x00", lambda m: kept[int(m[1])], text)
+    # A bracket or a comma stays with its keys, and a long path breaks after a folder.
+    text = re.sub(r'(\(?)<span class="chord">(.*?)</span>([).,:;?]*)', r'<span class="chord">\1\2\3</span>', text)
+    return re.sub(r"<code>[^<]*</code>", lambda m: re.sub(r"(?<=\w)([/|])(?=[\w.])", r"\1<wbr>", m[0]), text)
+
+
+def link(to):
+    if re.match(r"https?:", to):
+        return html.escape(to)
+    page, _, at = to.partition("#")
+    return (page + ".html" if page else "") + ("#" + at if at else "")
+
+
+def plain(made):
+    made = re.sub(r"</?(?:a|b|code|em|i|strong)\b[^>]*>", "", made.replace("</a><a", "</a> <a"))   # a word in code may stand before a full stop
+    return html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"</kbd><kbd>", "+", made.replace("<wbr>", ""))))).strip()
+
+
+def slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def code(text, kind):
+    lines = []
+    for l in html.escape(text, quote=False).split("\n"):
+        mark = {"haskell": r"(?:^|\s)-- ", "lua": r"(?:^|\s)-- ", "text": None}.get(kind, r"(?:^|\s)# ")
+        got = re.search(mark, l) if mark else None
+        lines.append(l if not got else f'{l[:got.start()]}<span class="c">{l[got.start():]}</span>')
+    label = {"sh": "Commands", "haskell": "Haskell", "toml": "Settings"}.get(kind, "Text")
+    return f'<pre tabindex="0" role="region" aria-label="{label}"><code>' + "\n".join(lines) + "</code></pre>"
+
+
+CROPS = {"panel": (500, 6, 600, 466), "wide": (400, 6, 800, 500), "all": None}
+
+
+def shot(page, name, alt, caption="", crop="all", extra=""):
+    """A picture of the desktop, in the look that the site has. Where a look has none, the nearest."""
+    has = {l for l in LOOKS if (REPO / f"docs/shots/{l}-{name}.webp").exists()}
+    if not has:
+        raise Wrong(f"no picture docs/shots/*-{name}.webp")
+    for l in has:
+        b = (REPO / f"docs/shots/{l}-{name}.webp").read_bytes()[:30]
+        if b[12:16] == b"VP8 " and (size := (int.from_bytes(b[26:28], "little") & 0x3fff, int.from_bytes(b[28:30], "little") & 0x3fff)) != SHOTS:
+            raise Wrong(f"docs/shots/{l}-{name}.webp is {size[0]}x{size[1]}, not {SHOTS[0]}x{SHOTS[1]}")
+    day = {l["name"]: l["light"] for l in ALL_LOOKS}
+    use = {}
+    for l in LOOKS:
+        # Its own, else one as light or as dark, else any.
+        use.setdefault(min(has, key=lambda n: (n != l, day[n] != day[l], LOOKS.index(n))), []).append(l)
+    box = CROPS[crop] if crop in CROPS else tuple(int(x) for x in crop.split(","))
+    images = []
+    for file, looks in use.items():
+        page.pictures.add(f"{file}-{name}")
+        size = f' width="{SHOTS[0]}" height="{SHOTS[1]}"'
+        where = f' style="width:{100 * SHOTS[0] / box[2]:.2f}%;left:{-100 * box[0] / box[2]:.2f}%;top:{-100 * box[1] / box[3]:.2f}%"' if box else ""
+        images.append(f'<img class="of {" ".join(looks)}" src="shots/{file}-{name}.webp" alt="{html.escape(alt)}" loading="lazy" decoding="async"{size}{where}>')
+    frame = f'<div class="frame cut" style="aspect-ratio:{box[2]}/{box[3]}">' if box else '<div class="frame">'
+    said = f"<figcaption>{inline(caption)}</figcaption>" if caption else ""
+    return f'<figure{extra}>{frame}{"".join(images)}</div>{said}</figure>'
+
+
+# ---------------------------------------------------------------- Lists of what the desktop has
+def list_themes():
+    return ["Theme", ""], [(l["label"], "", f"{l['title']}, with {l['accents'][l['accent']]['name']}") for l in ALL_LOOKS]
+
+
+def list_wallpapers():
+    of = lambda s: ", ".join(l["label"] for l in ALL_LOOKS if s in SCENES[l["name"]])
+    return ["Wallpaper", ""], [(n, "", f"with {of(s)}" + ("" if s in LIVING else "; a still picture")) for s, n in SCENE_NAMES.items()]
+
+
+def list_layouts():
+    text = (REPO / "xmonad/.config/xmonad/lib/Custom/MyLayouts.hs").read_text()
+    about = dict(re.findall(r"^--   (\w+)  +(.+)$", text, re.M))
+    names = [a or b for a, b in re.findall(r'(?:tiles (\w+)|Replace "([^"]+)"\])', re.search(r"^choice = (.*)$", text, re.M)[1])]
+    return ["Layout", "Placement"], [(n, "", about.get(n, "")) for n in names]
+
+
+def list_widgets():
+    text = (REPO / "quickshell/.config/quickshell/island/Stream.qml").read_text().split("var ours: [", 1)[1].split("\n\t]", 1)[0]
+    opens = {e["island"]: e["keys"] for e in tomllib.loads(keys.SOURCE.read_text())["key"] if "island" in e}
+    rows = []
+    for line in text.splitlines():
+        w = dict(re.findall(r'(\w+): "([^"]*)"', line))
+        if w:
+            rows.append((w["title"], f"{{{opens[w['name']]}}}" if w["name"] in opens else "", w["about"]))
+    return ["Widget", "Key", "Content"], rows
+
+
+def list_voices():
+    """What a drop is made of, in each set: the numbers of suikin/src/voice.rs, in words."""
+    text = suikin.flat((suikin.SRC / "voice.rs").read_text())
+    sets = {n: suikin.numbers(v) for n, v in re.findall(r'\("(\w+)", Voice \{ (.*?) \}\)', text)}
+    ms, share, hz = (lambda x: f"{x * 1000:g} ms"), (lambda x: f"{x * 100:g}%"), (lambda x: f"{x:g} Hz")
+    rows = [("Attack", "attack", ms), ("Starts below its note by", "bend", lambda x: share(-x)), ("Glides up in", "glide", ms), ("Dies away in", "last", ms),
+            ("Octave in it", "second", share), ("Small bubble after it", "wet", share), ("which comes after", "after", ms), ("Touch at its start", "touch", share), ("Noise in it", "air", share), ("Softened above", "soft", hz), ("Slides from note to note", "flow", lambda x: "Yes" if x else "No")]
+    return table([[name, *(show(v[key]) for v in sets.values())] for name, key, show in rows], ["", *(f"`{n}`" for n in sets)], "The numbers of a drop")
+
+
+def list_parts():
+    """What one can do without, from parts.toml. look/70-pieces.js puts a switch to each."""
+    made = []
+    for kind, title in (("desktop", "Desktops"), ("widget", "Widgets"), ("program", "Programs")):
+        rows = ""
+        for p in tomllib.loads((REPO / "parts.toml").read_text())["part"]:
+            if p["kind"] != kind:
+                continue
+            what, _, where = p.get("keeps", "").partition(": ")
+            keeps = inline(f"{what[:1].lower()}{what[1:]}, `" + where.replace(" and ", "` and `") + "`") if what else ""
+            has = "".join(f' data-{k}="{html.escape(v)}"' for k, v in {"part": p["name"], "title": p["title"], "kind": kind, "keeps": p.get("keeps", ""), "must": p.get("why", "")}.items() if v)
+            more = " ".join(filter(None, [html.escape(f"Stays: {p['why'][0].lower() + p['why'][1:]}.") if p.get("must") else "", "Only <code>setup.sh</code> removes or restores it, since it changes the whole machine." if p.get("later") else "", keeps and f"Kept: {keeps}."]))
+            rows += f'<tr role="row"{has}{" data-disk" if p.get("packages") or p.get("steps") else ""}{" data-later" if p.get("later") else ""}><td role="cell"><strong>{html.escape(p["title"])}</strong>{"" if p["name"] == p["title"] else f" <code>{p['name']}</code>"}</td><td role="cell">{html.escape(p["about"])}.{f"<small>{more}</small>" if more else ""}</td></tr>'
+        made.append(f'<table class="pair sorts" role="table"><caption>{title}</caption><tbody role="rowgroup">{rows}</tbody></table>')
+    return f'<div data-piece="without">{"".join(made)}</div>'
+
+
+LISTS = {"themes": list_themes, "wallpapers": list_wallpapers, "layouts": list_layouts, "widgets": list_widgets}
+
+
+def listed(kind, own):
+    """A list the desktop has itself. The page may say better what one is: Name | words, or
+    Name | sign | words. What it leaves out has the desktop's own words, so nothing is missing."""
+    head, rows = LISTS[kind]()
+    said = {name: more for name, *more in ([c.strip() for c in l.split("|")] for l in own if l.strip())}
+    if strange := set(said) - {r[0] for r in rows}:
+        raise Wrong(f"the desktop has no {', '.join(sorted(strange))} among its {kind}")
+    made = []
+    for name, second, about in rows:
+        *sign, words = said.get(name, [about])
+        made.append([f"**{name}**" + (f" {sign[0]}" if sign else "")] + ([second] if len(head) > 2 else []) + [words])
+    return table(made, head, kind.capitalize())
+
+
+def levels(own):
+    """How full the memory is, to choose from, and what the desktop does then. Each line is: name | percent free | when | what; what; what.
+    It is a plain form, so it works without the script."""
+    rows = [[c.strip() for c in l.split("|")] for l in own if l.strip()]
+    picks = "".join(f'<label><input type="radio" name="level" id="level{i}"{" checked" if i == 0 else ""}><span>{html.escape(name)}</span></label>' for i, (name, *_) in enumerate(rows))
+    told = "".join(f'<div class="level" style="--free: {free}%"><div class="gauge" aria-hidden="true"><i></i></div><p><b>{free}% free</b> <span>{html.escape(when)}</span></p><ul>{"".join(f"<li>{html.escape(w.strip())}</li>" for w in does.split(";"))}</ul></div>' for _, free, when, does in rows)
+    return f'<div class="stage levels"><fieldset><legend class="unseen">Free memory</legend><div class="picks">{picks}</div></fieldset>{told}</div>'
+
+
+def directive(page, name, rest):
+    parts = [p.strip() for p in rest.split("|")]
+    if name == "shot":
+        return shot(page, *parts)
+    if name == "keys":
+        want = parts[0]
+        if any(e["group"] == want for e in ENTRIES):
+            return key_table(key_rows([e for e in ENTRIES if e["group"] == want]))
+        chosen = []
+        for k in want.split():
+            e = KNOWN.get(tuple(chord_of(k)))
+            if not e:
+                raise Wrong(f"no such key in keys/keys.toml: {k}")
+            chosen.append(e)
+        return key_table(key_rows(chosen))
+    if name == "allkeys":
+        out = []
+        for g in dict.fromkeys(e["group"] for e in ENTRIES):
+            rows = key_rows([e for e in ENTRIES if e["group"] == g], whole=True)
+            out.append(f'<section data-keys-of="{html.escape(g)}">{heading(page, 2, g)}{key_table(rows)}</section>')
+        return "".join(out)
+    if name == "parts":
+        return named.picture(PAGES)
+    if name == "roll":
+        return named.roll(PAGES)
+    if name == "voices":
+        return list_voices()
+    if name == "without":
+        return list_parts()
+    if name == "feels":
+        return table([[f"`{n}`", f"{a:g} s", f"{b * 100:g}%", why or f"the {n}"] for n, a, b, why in feels()], ["Preset", "Settling time", "Overshoot", "Used for"], "Spring presets")
+    if name == "swatches":
+        l = next((x for x in ALL_LOOKS if x["name"] == parts[0]), None)
+        if not l:
+            raise Wrong(f"no such theme: {parts[0]}")
+        return f'<ul class="swatches" data-piece="swatches" data-of="{parts[0]}">' + "".join(f'<li style="--dot:{c["fill"]}" data-accent="{a}">{html.escape(c["name"].capitalize())}</li>' for a, c in l["accents"].items()) + "</ul>"
+    if name == "find":
+        page.words[page.sections[-1][0]] = parts[0]
+        return ""
+    made = lambda level, text, id_=None: heading(page, level, text, id_)
+    if name == "versions":
+        return kit.versions()
+    if name == "modules":
+        return kit.modules(made)
+    if name == "states":
+        return kit.states()
+    if name == "recipes":
+        return kit.recipes(made)
+    if name == "lines":
+        return kit.excerpt(*parts)
+    if name == "demo":
+        return kit.demo(parts[0])
+    if name in LISTS:
+        return listed(name, [])
+    if name == "watari":
+        return watari_table(parts[0])
+    if name == "table":
+        return table_of(*parts)
+    if name == "film":
+        return shot(page, "desktop", "Three windows in tiles on the desktop", "A screenshot. [The film is on YouTube](https://youtu.be/0Meyd-hpcOI).", extra=' class="film" id="film"')
+    if name == "go":
+        links = [p.split(" > ") for p in parts]
+        return '<div class="goes_">' + "".join(f'<a class="go{" second" if i else ""}" href="{link(to)}">{html.escape(t)}</a>' for i, (t, to) in enumerate(links)) + "</div>"
+    if name == "fonts":
+        lines = [next(l for l in f.read_text().splitlines() if l.startswith("Copyright")) for f in sorted((SITE / "assets/fonts").glob("*-OFL.txt"))]
+        return "<ul>" + "".join(f"<li>{html.escape(l)}</li>" for l in lines) + "</ul>"
+    if name == "mit":
+        text = (REPO / "THIRD-PARTY.md").read_text()
+        return code("Copyright (c) 2014 David Hoskins\n\n" + re.search(r"## MIT.*?```text\n(.*?)```", text, re.S)[1].strip(), "text")
+    if name == "licence":
+        return code((REPO / parts[0]).read_text().strip(), "text")
+    raise Wrong(f"no such thing: ::{name}")
+
+
+TAKEN = {"wall", "island", "desk", "text", "foot", "drop", "said", "film", "query", "found", "shade"}   # ids of the page itself
+
+
+def version():
+    """The number of the whole of Kazahana, from the file VERSION at the top of the repository. Until that
+    is there, the site names none."""
+    f = REPO / "VERSION"
+    return f.read_text().strip() if f.exists() else ""
+
+
+def release_files():
+    """One file for each release in releases/. What has no date is not out yet, stands first and has the
+    number of VERSION."""
+    made = []
+    for f in (SITE / "releases").glob("*.page"):
+        head, _, body = counted(f.read_text()).partition("\n---\n")
+        head = dict(l.split(": ", 1) for l in head.splitlines())
+        if version() and "date" not in head:
+            head["title"] = version()
+        made.append((head.get("date", "9999"), head, body))
+    if version() and not any(head["title"] == version() for _, head, _ in made):
+        raise Wrong(f"VERSION says {version()}: no file in releases/ has this title, and none is without a date")
+    return sorted(made, key=lambda m: m[0], reverse=True)
+
+
+def version_line():
+    """Which version a page is about, with the way to its changes."""
+    for date, head, _ in release_files():
+        if version() == head["title"]:
+            return f'<p class="version"><a href="changelog.html#{slug(version())}">Version {html.escape(version())}</a>{"" if "date" in head else ", unreleased"}</p>'
+    return ""
+
+
+def releases(page):
+    out = []
+    for date, head, body in release_files():
+        when = f'<time datetime="{date}">{datetime.date.fromisoformat(date):%-d %B %Y}</time>' if "date" in head else "Unreleased"
+        out += [heading(page, 2, head["title"], slug(head["title"])), f'<p class="when">{when}</p>', blocks(page, body.splitlines())]
+    return "".join(out)
+
+
+def heading(page, level, text, id_=None):
+    made = inline(text)
+    id_ = id_ or slug(plain(made))
+    while id_ in TAKEN or any(id_ == s[0] for s in page.sections):
+        id_ += "-"
+    page.sections.append([id_, plain(made), level, ""])
+    if level < 4:
+        page.toc.append((level, id_, plain(made)))
+    return f'<h{level} id="{id_}"><a href="#{id_}">{made}</a></h{level}>'
+
+
+def blocks(page, lines):
+    out, i = [], 0
+
+    def add(made):
+        out.append(made)
+        if page.sections and not made.startswith("<h"):
+            page.sections[-1][3] += " " + plain(made)
+
+    while i < len(lines):
+        l = lines[i]
+        if not l.strip():
+            i += 1
+        elif got := re.match(r"::act (\S+) (\S+)(?: \| (.*))?$", l):
+            out.append(Act(*got.groups()))
+            i += 1
+        elif l.startswith("```"):
+            j = next(k for k in range(i + 1, len(lines)) if lines[k].startswith("```"))
+            add(code("\n".join(lines[i + 1:j]), l[3:].strip()))
+            i = j + 1
+        elif got := re.match(r"(#{2,4}) (.*?)(?: \{#([\w-]+)\})?$", l):
+            out.append(heading(page, len(got[1]), got[2], got[3]))
+            i += 1
+        elif got := re.match(r"(:{3,}) (\w+)(?: (.*))?$", l):
+            # A box: ::: piece desk … :::, ::: aside … :::, ::: panels … :::
+            j = next(k for k in range(i + 1, len(lines)) if lines[k].strip() == got[1])
+            inside, kind, rest = lines[i + 1:j], got[2], got[3] or ""
+            if kind == "piece":
+                name, _, has = rest.partition(" ")
+                add(f'<div class="full" data-piece="{name}"{f" data-has={has}" if has else ""}><div class="instead">{blocks(page, inside)}</div></div>')
+            elif kind == "panels":
+                figures = []
+                for k in inside:
+                    if k.strip():
+                        label, name, alt, caption, *crop = [p.strip() for p in k.split("|")]
+                        figures.append(shot(page, name, alt, caption, crop[0] if crop else "panel", f' data-name="{html.escape(label)}"'))
+                add(f'<div data-piece="panels"><div class="stack">{"".join(figures)}</div></div>')
+            elif kind == "stage":
+                # The thing itself, in the opening of a part's page.
+                name, _, has = rest.partition(" ")
+                page.stage = named.picture(PAGES) if name == "all" else levels(inside) if name == "levels" else f'<div class="stage" data-piece="{name}"{f" data-has={has}" if has else ""}><div class="instead">{blocks(page, inside)}</div></div>'
+            elif kind == "opening":
+                page.opens = blocks(page, inside)
+            elif kind == "customs":
+                add(kit.customs(inside))
+            elif kind in LISTS:
+                add(listed(kind, inside))
+            elif kind == "aside":
+                add(f'<div class="aside">{blocks(page, inside)}</div>')
+            else:
+                raise Wrong(f"no such box: {kind}")
+            i = j + 1
+        elif l == "::releases":
+            out.append(releases(page))
+            i += 1
+        elif got := re.match(r"::(\w+)(?: (.*))?$", l):
+            made = directive(page, got[1], got[2] or "")
+            out.append(made)
+            if page.sections and got[1] not in ("allkeys", "shot", "licence", "modules", "recipes", "lines", "demo"):
+                page.sections[-1][3] += " " + plain(made)
+            i += 1
+        elif l.startswith("|"):
+            rows = []
+            while i < len(lines) and lines[i].startswith("|"):
+                rows.append([c.strip().replace("\x01", "|") for c in lines[i].replace("\\|", "\x01").strip().strip("|").split("|")])
+                i += 1
+            head = rows[0] if len(rows) > 1 and set("".join(rows[1])) <= set("-: ") else None
+            body = rows[2:] if head else rows
+            add(table(body, head))
+        elif re.match(r"(- |\d+\. )", l):
+            kind = "ul" if l.startswith("- ") else "ol"
+            items = []
+            while i < len(lines) and (re.match(r"(- |\d+\. )", lines[i]) or (lines[i].startswith("   ") or lines[i].startswith("  ")) and items or (not lines[i].strip() and i + 1 < len(lines) and re.match(r"(\d+\. |  +\S)", lines[i + 1]) and items)):
+                if got := re.match(r"(?:- |\d+\. )(.*)", lines[i]):
+                    items.append([got[1]])
+                else:
+                    items[-1].append(re.sub(r"^ {2,3}", "", lines[i]))
+                i += 1
+            made = []
+            for it in items:
+                simple = len(it) == 1 or not any(re.match(r"(```|\||- |::|$)", x) for x in it[1:])
+                made.append("<li>" + (inline(" ".join(it)) if simple else blocks(page, it)) + "</li>")
+            add(f"<{kind}>{''.join(made)}</{kind}>")
+        else:
+            words = []
+            while i < len(lines) and lines[i].strip() and not re.match(r"(#{2,4} |```|\||- |\d+\. |::)", lines[i]):
+                words.append(lines[i].strip())
+                i += 1
+            if not words:
+                raise Wrong(f"cannot read: {l}")
+            text, extra = " ".join(words), ""
+            if text.startswith("!"):
+                text, extra = text[1:].strip(), ' class="lead"'
+            add(f"<p{extra}>{inline(text)}</p>")
+    return "".join(out) if not any(isinstance(o, Act) for o in out) else played(out)
+
+
+class Act:
+    """The beginning of a scene of the first page: ::act LOOK WALLPAPER | KEYS OF THE DESKTOP."""
+    def __init__(self, look, scene, pressed):
+        if scene not in SCENES.get(look, ()):
+            raise Wrong(f"no such wallpaper: {look} {scene}")
+        self.look, self.scene = look, scene
+        self.pressed = " ".join(re.sub(r"\s+", "", plain(key_mark(k))) for k in (pressed or "").split())
+
+
+def played(out):
+    """The scenes, each a section of its own. What is written stands on cards, one for each heading; what
+    is shown stands on the wallpaper."""
+    made, card, name = [], [], 0
+
+    def laid():
+        if card:
+            made.append(f'<div class="says_">{"".join(card)}</div>')
+            card.clear()
+
+    for o in out:
+        if isinstance(o, Act):
+            laid()
+            made.append("</section>" if name else "")
+            name += 1
+            made.append(f'<section class="act a{name}" data-look="{o.look}" data-scene="{o.scene}" data-pressed="{o.pressed}">')
+        elif re.match(r'<(figure|div (class="(full|parts|film)|data-piece))', o):
+            laid()
+            made.append(f'<div class="shows_">{o}</div>')
+        else:
+            if o.startswith("<h2"):
+                laid()
+            card.append(o)
+    laid()
+    return "".join(made) + "</section>"
+
+
+# ---------------------------------------------------------------- A whole page
+ICONS = {
+    "search": '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
+    "parts": '<circle cx="9" cy="10" r="5.500"/><circle cx="17.500" cy="16.500" r="3.500"/><circle cx="18" cy="6" r="1.800"/>',
+    "pages": '<rect x="3.5" y="4.5" width="7" height="15" rx="2.5"/><rect x="13.5" y="4.5" width="7" height="6" rx="2.5"/><rect x="13.5" y="13.5" width="7" height="6" rx="2.5"/>',
+    "options": '<path d="M4 8h7M17 8h3M4 16h3M13 16h7"/><circle cx="14" cy="8" r="2.600"/><circle cx="10" cy="16" r="2.600"/>',
+    "copy": '<rect x="8.5" y="8.5" width="11" height="11" rx="3"/><path d="M15.500 5.500a2 2 0 0 0-2-2H6.500a3 3 0 0 0-3 3V13.500a2 2 0 0 0 2 2"/>',
+    "check": '<path d="m5 12.500 4.500 4.500L19 7.500"/>',
+}
+BOOT = """(function(d){var g=function(k){try{return localStorage.getItem("kazahana-"+k)}catch(e){}},L=%s,l=g("look");if(!L[l])l=matchMedia("(prefers-color-scheme: light)").matches?"light":"dark";
+var o=L[l],a=g("accent"),s=g("scene");d.dataset.look=l;d.dataset.accent=o.a.indexOf(a)<0?o.d:a;d.dataset.scene=o.s.indexOf(s)<0?o.s[0]:s;if(g("calm"))d.dataset.calm="";d.classList.add("js");
+if(location.protocol!="file:"){var p=function(h,k){var n=document.createElement("link");n.rel="preload";n.as=k;n.href=h;if(k=="font")n.crossOrigin="";document.head.append(n)};
+o.f.forEach(function(f){p("fonts/"+f+".woff2","font")});if(o.w.indexOf(d.dataset.scene)>=0)p("shaders/"+d.dataset.scene+".js","script")}})(document.documentElement)"""
+
+
+def page_list(now, short=False):
+    out = []
+    for g, ps in GROUPS:
+        items = []
+        for p in ps:
+            of = PAGES[p]
+            sign = f' <span class="is">{html.escape(named.role(of))}</span>' if p in named.NAMES else ""
+            here = ' aria-current="page"' if p == now else ""
+            items.append(f'<li><a href="{of.url}"{here}>{html.escape(of.head.get("short", of.title))}{sign if not short else ""}</a></li>')
+        out.append(f"<h2>{g}</h2><ul>{''.join(items)}</ul>" if not short else f"<section><h2>{g}</h2><ul>{''.join(items)}</ul></section>")
+    return "".join(out)
+
+
+# Where the star is given.
+ADDRESS = "https://github.com/NeshHari/Kazahana"
+# Scripts that only the pages with these pieces load.
+OWN = {"sounds.js": ("jar", "sounds"), "jar.js": ("jar", "sounds"), "fluid.js": ("fluid",), "liquid.js": ("kasa", "bowl"), "bar.js": ("bar",), "note.js": ("sums", "notes"), "ring.js": ("ring",), "modules.js": ("modules",)}
+
+
+def at_home(page):
+    """What only makes sense at the address where the site will stand: which address counts, and the picture for whoever
+    shares it. KAZAHANA_SITE says it (.github/workflows/pages.yml does); without it nothing of this is written."""
+    if not HOME or page.name == "404":
+        return ""
+    at = HOME + ("" if page.name == "index" else page.url)
+    proof = f'<meta name="google-site-verification" content="{html.escape(PROOF)}">\n' if PROOF and page.name == "index" else ""
+    return f"""{proof}<link rel="canonical" href="{at}">
+<meta property="og:url" content="{at}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kazahana">
+<meta property="og:image" content="{HOME}social-card.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Kazahana, xmonad on Wayland: a round white bird on a branch, before a lake at night">
+<meta name="twitter:card" content="summary_large_image">
+"""
+
+
+def sitemap():
+    """All pages, for search engines. No dates: a copy of the repository without its history does not know them."""
+    where = "".join(f"<url><loc>{HOME}{'' if n == 'index' else p.url}</loc></url>\n" for n, p in PAGES.items() if n != "404")
+    return f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{where}</urlset>\n'
+
+
+def whole(page, order):
+    body = blocks(page, page.body.split("\n"))
+    title, sign = page.title, page.head.get("sign")
+    toc = "".join(f'<li><a href="#{i}"{" class=sub" if n > 2 else ""}>{html.escape(t)}</a></li>' for n, i, t in page.toc)
+    aside = f'<nav class="tile toc" aria-label="On this page"><h2>On this page</h2><ul>{toc}</ul></nav>' if len(page.toc) > 2 and page.head.get("toc") != "no" else ""
+    ways = ""
+    if page.name in ORDER:
+        n = ORDER.index(page.name)
+        before, after = PAGES[ORDER[n - 1]] if n else None, PAGES[ORDER[n + 1]] if n + 1 < len(ORDER) else None
+        ways = '<nav class="next" aria-label="Neighbours">' + (f'<a href="{before.url}" rel="prev"><small>Before</small><b>{html.escape(before.title)}</b></a>' if before else "<span></span>") + (f'<a href="{after.url}" rel="next"><small>Next</small><b>{html.escape(after.title)}</b></a>' if after else "") + "</nav>"
+    body = named.linked(body, page, PAGES)
+    if page.name in named.NAMES:
+        ways = named.between(page, PAGES)
+    name = "" if page.name == "index" else html.escape(page.head.get("short", title))
+    # What the browser's tab and a search engine show. "seek" says it in the words that people look for; the page about all parts is called Kazahana too.
+    seek = page.head.get("seek", "The parts" if title == "Kazahana" else title)
+    full = seek if page.name == "index" else f"{seek} · Kazahana"
+    says = html.escape(plain(inline(page.head["says"])))
+    hero = "".join(f'<div class="{c}" data-piece="{c}"></div>' for c in page.head.get("with", "").split())
+    more = (version_line() if page.head.get("version") else "") + (f"<div>{blocks(page, [page.head['go']])}</div>" if "go" in page.head else "")
+    base = '<script>document.head.insertAdjacentHTML("afterbegin","<base href=\'/"+(/github\\.io$/.test(location.hostname)?location.pathname.split("/")[1]+"/":"")+"\'>")</script>' if page.name == "404" else ""
+    boot = BOOT % json.dumps({l["name"]: {"a": list(l["accents"]), "d": l["accent"], "s": SCENES[l["name"]], "p": l["walls"], "f": files_of(l), "w": [s for s in SCENES[l["name"]] if s in LIVING]} for l in ALL_LOOKS}, separators=(",", ":"))
+    own = "".join(f'<script src="{f}" class="own" defer></script>\n' for f, of in OWN.items() if any(f'data-piece="{p}"' in page.stage + body for p in of))
+    night, day = (next(l for l in ALL_LOOKS if l["name"] == n) for n in (NIGHT, DAY))
+    return f"""<!DOCTYPE html>
+<html lang="en" data-look="{NIGHT}" data-accent="{night["accent"]}" data-scene="{SCENES[NIGHT][0]}">
+<head>
+<meta charset="utf-8">{base}
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{html.escape(full)}</title>
+<meta name="description" content="{says}">
+<meta name="theme-color" content="{hexed(night['tokens']['ground'])}" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="{hexed(day['tokens']['ground'])}" media="(prefers-color-scheme: light)">
+<meta property="og:title" content="{html.escape(full)}">
+<meta property="og:description" content="{says}">
+{at_home(page)}<link rel="icon" href="bird.svg" type="image/svg+xml">
+<script>{boot}</script>
+<link rel="stylesheet" href="site.css">
+{own}<script src="site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#text">Skip to content</a>
+<svg width="0" height="0" class="unseen" aria-hidden="true">{"".join(f'<symbol id="i-{k}" viewBox="0 0 24 24">{v}</symbol>' for k, v in ICONS.items())}</svg>
+<div id="wall" aria-hidden="true"><canvas></canvas></div>
+<header id="island"><nav class="bar" aria-label="The site">
+<a class="home" href="index.html" aria-label="Kazahana, the first page"><img src="bird.svg" alt="" width="28" height="28"><span>Kazahana</span></a>
+<span class="where">{name}</span>
+<a class="tab to-parts" href="kazahana.html" title="Parts" aria-label="Parts"{' aria-current="page"' if page.name == "kazahana" else ""}><svg class="icon" aria-hidden="true"><use href="#i-parts"/></svg><span>Parts</span></a>
+<a class="tab" href="#foot" data-view="find" title="Find" aria-label="Find"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><span>Find</span></a>
+<a class="tab" href="#foot" data-view="pages" title="Pages" aria-label="Pages"><svg class="icon" aria-hidden="true"><use href="#i-pages"/></svg><span>Pages</span></a>
+<a class="tab" href="themes.html" data-view="looks" title="Options: theme, sound, motion" aria-label="Options"><svg class="icon" aria-hidden="true"><use href="#i-options"/></svg><span>Options</span></a>
+</nav></header>
+<main id="desk" data-page="{page.name}" data-order="{order}">
+{named.opening(page, PAGES) if page.name in named.NAMES else f"""<header class="hero{" opens" if page.opens else ""}">{hero}
+<h1 tabindex="-1"><span>{html.escape(title)}</span>{f' <span lang="ja">{sign}</span>' if sign else ''}</h1>
+<p class="says">{inline(page.head['says'])}</p>{more}{page.opens}
+</header>"""}
+<div class="tiles">
+<nav class="tile pages" aria-label="Pages"><div>{page_list(page.name)}</div></nav>
+<article class="tile text" id="text">{body}{ways}</article>
+{aside}
+</div>
+</main>
+<footer id="foot"><div class="tile"><nav class="all" aria-label="Every page">{page_list(page.name, True)}</nav>
+<p class="end">{f"Kazahana {html.escape(version())}" if version() else "Kazahana"} is <a href="licences.html">free software</a>. No cookies, no analytics, nothing loaded from other servers. If you like Kazahana, <a class="give" href="{ADDRESS}">give it a star on GitHub</a>.</p></div></footer>
+<canvas id="drop" aria-hidden="true"></canvas>
+<p id="said" class="unseen" role="status" aria-live="polite"></p>
+</body>
+</html>
+"""
+
+
+# ---------------------------------------------------------------- The script
+def module(name, *files):
+    """The desktop's own sums as one object of the page. A page that is opened as a file cannot load
+    modules, so they are put together here; what one takes from another file is in the module of that name."""
+    text, gives = "", []
+    for f in files:
+        t = (REPO / f).read_text()
+        text += re.sub(r'^import \{ (.*?) \} from "[^"]*?(\w+)\.mjs";\n', lambda m: f"const {{ {m[1].replace(' as ', ': ')} }} = {m[2].capitalize()};\n", t, flags=re.M)
+    gives = re.findall(r"^export (?:const|function) (\w+)", text, flags=re.M)
+    text = re.sub(r"^export ", "", text, flags=re.M)
+    text = re.sub(r"/\*\*.*?\*/\n?", "", text, flags=re.S)
+    text = re.sub(r"^\s*//.*\n", "", text, flags=re.M)
+    text = re.sub(r"\n\s*\n", "\n", text)
+    return f"const {name} = (() => {{\n{text}\nreturn {{ {', '.join(gives)} }};\n}})();\n"
+
+
+def slim(text):
+    """Without the comments that have lines of their own, and without the indent: nobody reads it here."""
+    text = re.sub(r"^\s*/\*.*?\*/[ \t]*\n", "", text, flags=re.S | re.M)
+    return re.sub(r"^(?:\s*//.*\n|[ \t]+)", "", text, flags=re.M)
+
+
+def demo():
+    """What stands in the small windows of the tiling demo: a piece of the real config, and a real folder."""
+    text = (REPO / "xmonad/.config/xmonad/lib/Custom/MyLayouts.hs").read_text()
+    names = sorted(f.name for f in (REPO / "seseragi").iterdir() if not f.name.startswith("."))
+    # Cut by what the config itself is called, not by its comments, which are often written anew.
+    parts = [re.search(rf"^{name} =.*(?:\n[ \t]+.*)*", text, re.M) for name in ("choice", "myLayout")]
+    if not all(parts):
+        sys.exit("xmonad/.config/xmonad/lib/Custom/MyLayouts.hs has no choice or no myLayout: the tiling demo shows both")
+    code = "\n\n".join(p[0] for p in parts).replace(" ||| ", "\n  ||| ")
+    return {"code": code, "ls": "\n".join("  ".join(names[i:i + 4]) for i in range(0, len(names), 4))}
+
+
+def used(text, others):
+    """Without the desktop's sums that nothing asks for: only those that this script or the others, which it hands them to, name, and what they need in turn."""
+    def fewer(m):
+        name, body, gives = m.groups()
+        around = text.replace(m[0], "") + others
+        parts = re.split(r"\n(?=(?:const|let|function|class) )", body)
+        calls = [(re.match(r"(?:const|let|function|class) (\w+)", part) or [None, None])[1] for part in parts]
+        asked = set(re.findall(rf"\b{name}\.(\w+)", around)) | {w for them in re.findall(rf"\{{([^{{}}]*)\}} = {name}\b", around) for w in re.findall(r"\w+", them)}
+        kept = set()
+        # What has no name of its own always stays.
+        while more := {i for i, call in enumerate(calls) if i not in kept and (call is None or call in asked)}:
+            kept |= more
+            asked |= {w for i in more for w in re.findall(r"\w+", parts[i])}
+        there = {calls[i] for i in kept}
+        return "\n".join([f"const {name} = (() => {{", *(parts[i] for i in sorted(kept)), f"return {{ {', '.join(g for g in gives.split(', ') if g in there)} }};", "})();", ""])
+    return re.sub(r"^const (\w+) = \(\(\) => \{\n(.*?)\nreturn \{ (.*?) \};\n\}\)\(\);\n", fewer, text, flags=re.S | re.M)
+
+
+def script():
+    looks = {l["name"]: {"label": l["label"], "light": l["light"], "family": min(l["name"], l["toml"]["pair"]), "scenes": SCENES[l["name"]], "walls": l["walls"], "dress": DRESS.get(l["walls"], 0), "accent": l["accent"], "accents": l["accents"],
+                         "ground": hexed(l["tokens"]["ground"]), "ink": hexed(l["tokens"]["ink"])} for l in ALL_LOOKS}
+    groups = [{"name": g, "pages": [{"u": PAGES[p].url, "name": PAGES[p].head.get("short", PAGES[p].title), **({"is": named.role(PAGES[p])} if p in named.NAMES else {})} for p in ps]} for g, ps in GROUPS]
+    parts = ['"use strict";', "// Made by site/build. The sums are the desktop's own: seseragi/water.mjs and its effects.",
+             module("Water", "seseragi/water.mjs"), module("Plunge", "seseragi/effects/plunge.mjs"), module("Uneri", "seseragi/effects/uneri.mjs"),
+             module("Brim", "seseragi/effects/brim.mjs"),
+             f"const ADDRESS = {json.dumps(ADDRESS)};", "const SHADERS = globalThis.SHADERS ??= {}, LIVING = " + json.dumps(LIVING) + ";",
+             "const LOOKS = " + json.dumps(looks, separators=(",", ":")) + ";", "const SCENES = " + json.dumps(SCENE_NAMES) + ";", "const GROUPS = " + json.dumps(groups, ensure_ascii=False, separators=(",", ":")) + ";", "const DEMO = " + json.dumps(demo(), ensure_ascii=False) + ";"]
+    parts += [slim(f.read_text()) for f in sorted((SITE / "look").glob("*.js"))]
+    # As the pages get them, for the desktop's sums in them ask for some of these too.
+    others = "\n".join(own(f) for f in sorted({*OWN, "star.js"} - {"sounds.js"}))
+    return "(() => {\n" + used("\n".join(parts), others) + "})();\n"
+
+
+def own(file):
+    """A script of OWN, with its look (the .css of the same name) and the desktop's sums it asks for: a line module("Name", "path");"""
+    looks = (SITE / file).with_suffix(".css")
+    style = f"document.head.append(Object.assign(document.createElement('style'), {{ textContent: {json.dumps(slim(looks.read_text()), ensure_ascii=False)} }}));\n" if looks.exists() else ""
+    text = re.sub(r'^module\("(\w+)", "([^"]+)"\);$', lambda m: module(m[1], m[2]), slim((SITE / file).read_text()), flags=re.M)
+    for m in re.finditer(r"^const \{ .* \} = ([A-Z]\w*);$", text, re.M):
+        if not re.search(rf"\b{m[1]}\b", text[:m.start()]):
+            sys.exit(f"site/{file}: its sums take something from {m[1]}, which has no module(\"{m[1]}\", …) line before them")
+    return style + text
+
+
+def sounds():
+    """Suikin for the browser, and what is heard when: a file of its own, which comes once a page stands."""
+    return "(() => {\n\"use strict\";\n" + suikin.script() + "\n" + slim((SITE / "suikin.js").read_text()) + "\n" + module("Moments", "quickshell/.config/quickshell/island/sounds.mjs") + slim((SITE / "heard.js").read_text()) + "\nObject.assign(globalThis, { SUIKIN, suikin });\n})();\n"
+
+
+def index():
+    """What the search knows: every heading with what is under it, and every key."""
+    out = []
+    for p in (PAGES[x] for x in ORDER):
+        says = plain(inline(p.head["says"]))
+        out.append({"u": p.url, "t": p.title, "p": p.head["group"], "s": says, "w": p.head.get("find", "") + " " + p.head.get("sign", ""), "top": 1, **({"first": 1} if "first" in p.head else {})})
+        for id_, title, _, text in p.sections:
+            if p.name == "keys" and any(e["group"] == title for e in ENTRIES):
+                continue
+            out.append({"u": f"{p.url}#{id_}", "t": title, "p": p.title, "s": text.strip()[:900], **({"w": p.words[id_]} if id_ in p.words else {})})
+    for e in ENTRIES:
+        out.append({"u": f"keys.html#{key_id(e)}", "t": e["does"], "p": "Keys", "s": plain(inline(e.get("near", ""))), "k": chord_of(e["keys"]), "w": e["group"]})
+    out += kit.found()
+    return "globalThis.FIND=" + json.dumps(out, ensure_ascii=False, separators=(",", ":")) + ";"
+
+
+def bubbles():
+    """The wallpapers, small, inside a script: a page opened as a file may not give a picture to WebGL."""
+    all_ = {f"{l}-{s}": "data:image/webp;base64," + base64.b64encode((SITE / f"assets/walls/{l}-{s}-512.webp").read_bytes()).decode() for l, s in PICTURES}
+    return "globalThis.BUBBLES=" + json.dumps(all_, separators=(",", ":")) + ";"
+
+
+def build():
+    global ALL_LOOKS
+    ALL_LOOKS = [read_look(l) for l in LOOKS]
+    for l in ALL_LOOKS:
+        l["shadow"] = l["toml"]["shadow"]
+    made_ready()
+    kit.begin(REPO, inline, code)
+    read_pages()
+    made = {}
+    for n, (name, p) in enumerate((x, PAGES[x]) for x in [*ORDER, "404"]):
+        try:
+            made[p.url] = whole(p, n)
+        except kit.Missing as e:
+            raise Wrong(f"pages/{name}.page: {e}") from e
+        except (Wrong, StopIteration, KeyError) as e:
+            raise Wrong(f"pages/{name}.page: {e!r}") from e
+    made["site.css"] = "/* Made by site/build. */\n" + look_css(ALL_LOOKS) + "\n" + named.css() + "\n".join(slim(f.read_text()) for f in sorted((SITE / "look").glob("*.css")))
+    made["site.js"], made["find.js"], made["bubbles.js"], made["sounds.js"] = script(), index(), bubbles(), sounds()
+    for f in {*OWN, "star.js"} - {"sounds.js"}:
+        made[f] = own(f)
+    # Each shader is a file of its own: a page only loads those it draws with.
+    for name, it in shaders.all_(LIVING).items():
+        made[f"shaders/{name}.js"] = f"(globalThis.SHADERS??={{}}).{name}=" + json.dumps(it, separators=(",", ":")) + ";"
+    made[".nojekyll"] = ""
+    if HOME:
+        made["sitemap.xml"] = sitemap()
+    if OUT.exists():
+        if any(OUT.iterdir()) and not (OUT / "site.css").exists():
+            raise Wrong(f"{OUT} has something else in it, and building would delete that")
+        shutil.rmtree(OUT)
+    (OUT / "shaders").mkdir(parents=True)
+    for f, text in made.items():
+        (OUT / f).write_text(text)
+    shutil.copytree(SITE / "assets/fonts", OUT / "fonts", ignore=shutil.ignore_patterns("fonts.json"))
+    shutil.copytree(SITE / "assets/walls", OUT / "walls")
+    shutil.copy(REPO / "docs/art/logo-dark.svg", OUT / "bird.svg")
+    if HOME:
+        shutil.copy(REPO / "docs/art/social-card.png", OUT)
+    (OUT / "shots").mkdir()
+    for s in sorted(set().union(*(p.pictures for p in PAGES.values()))):
+        shutil.copy(REPO / f"docs/shots/{s}.webp", OUT / "shots")
+    size = sum(f.stat().st_size for f in OUT.rglob("*") if f.is_file())
+    print(f"{len(PAGES)} pages, {size / 1e6:.1f} MB, in {OUT.relative_to(REPO) if OUT.is_relative_to(REPO) else OUT}")
+
+
+def serve():
+    import http.server
+    import subprocess
+    import threading
+    import time
+
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *a, **k):
+            super().__init__(*a, directory=str(OUT), **k)
+
+        def end_headers(self):
+            self.send_header("Cache-Control", "no-store")
+            super().end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    of = [SITE / "pages", SITE / "look", SITE, SITE / "assets/fonts", REPO / "keys", REPO / "themes", REPO / "docs", REPO / "docs/shots", REPO / "xmonad", REPO / kit.CONFIG, REPO / kit.LIB, REPO / kit.CONFIG / "recipes", REPO / "seseragi", REPO, suikin.SRC, shaders.MOTION, shaders.EFFECTS]
+    # How many as well, as a file that is taken away has no time.
+    there = lambda: (lambda all_: (len(all_), max(f.stat().st_mtime for f in all_)))([f for d in of for f in d.iterdir() if f.is_file()])
+    threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", OPTIONS.port), Quiet).serve_forever, daemon=True).start()
+    print(f"http://localhost:{OPTIONS.port}")
+    last = there()
+    while True:
+        time.sleep(0.5)
+        if (now := there()) != last:
+            last = now
+            subprocess.run([sys.executable, __file__, "--out", str(OUT)])   # anew, as this file may be what changed
+
+
+if __name__ == "__main__":
+    try:
+        build()
+    except (Wrong, kit.Missing) as e:
+        sys.exit(str(e))
+    if OPTIONS.serve:
+        serve()

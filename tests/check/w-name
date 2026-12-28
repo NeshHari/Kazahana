@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# The desktop's name in the bar. Along the top it is written out. On the left its first letter stands upright, the
+# name comes out of it on arrival and under the pointer, and a click opens the desktops.
+#   LOOK="dark light" tests/check/w-name     pictures as well
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+# Stand-ins, so that there is more than one desktop to be on.
+two=$(mktemp -d); for p in niri Hyprland hyprland; do printf '#!/bin/sh\nexit 0\n' >"$two/$p"; chmod +x "$two/$p"; done
+echo '{"side":"left","living":false}' >"$two/seed.json"; export DESK_PATH=$two DESK_STATE=$two/seed.json
+begin 1600x1000; trap '"$desk" stop; rm -rf "$two"' EXIT
+bar() { timeout 10 "$desk" run qs ipc -c island call activities state; }
+name() { bar | python3 -c 'import json,sys; n=json.load(sys.stdin)["name"]; sys.exit(0 if n and eval(sys.argv[1]) else 1)' "$1"; }
+until_() { for _ in $(seq 120); do name "$1" && return; sleep 0.05; done; "$desk" shot "$out/failed.png"; fail "this does not hold: $1. The name is $(bar | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])')"; }
+to() { echo "m $1 $2 1600 1000" >"$dir/kin"; }
+until_ 'n["read"] > 0.95 and n["turned"] == 0'; "$desk" shot "$out/left-arrived.png"
+ok "on the left the name is written out on arrival, and nothing is turned on its side"
+to 900 600; until_ 'n["read"] == 0'; rest; "$desk" shot "$out/left-rest.png"
+until_ 'n["at"][0] == 8 and n["at"][2] == 34 and n["at"][3] == 28'
+ok "at rest only its first letter stands in the bar"
+read -r x y <<<"$(bar | python3 -c 'import json,sys; a=json.load(sys.stdin)["name"]["at"]; print(a[0]+a[2]//2, a[1]+a[3]//2)')"
+to "$x" "$y"; until_ 'n["read"] == 1'; "$desk" shot "$out/left-under.png"
+for t in ${LOOK:-}; do theme "$t"; to "$((x + 1))" "$y"; until_ 'n["read"] == 1'; rest; "$desk" shot "$out/left-under-$t.png"; done
+ok "under the pointer the whole name comes out"
+echo "b 272 1" >"$dir/kin"; sleep 0.06; echo "b 272 0" >"$dir/kin"; opened desktops; "$desk" keyed desktops; to 900 600; key -k Escape; opened ""; rest
+ok "a click opens the desktops, and Escape goes back"
+"$desk" say side; sleep 1; rest; until_ 'n["read"] == 1 and n["turned"] == 0 and n["at"][2] > 34'; "$desk" shot "$out/top.png"
+ok "along the top it is written out"

@@ -1,0 +1,112 @@
+title: Utakata
+seek: Utakata, a scratchpad that does your sums as you type
+sign: 泡沫
+said: u · ta · ka · ta
+group: The parts
+order: 225
+says: A scratchpad that calculates. Sums, units, currencies, dates and time zones are evaluated while you type, at the exchange rates of the day.
+what: notes that calculate: money, units, dates and code, evaluated while you type
+word: Foam on water, which forms and disappears. It is in the opening lines of the Hojoki, written in 1212.
+why: It is meant for things you only need for a while. Empty notes delete themselves, the others are kept.
+gives: onogoro your default currency, for every calculation in the island
+try: Drag a number sideways. Click an answer and type what it should be.
+find: notes scratchpad sums math calculator currency units timer list markdown antinote solve goal seek drag loan split bill link backlink search
+---
+::: stage sums
+A note that starts with `math` evaluates every line: `rent: 900 EUR`, then `rent * 12`. Drag a number and every answer follows, or set an answer and the number behind it changes. This demo needs JavaScript.
+:::
+
+! {M-C-n} drops it down from the top of the screen, and the same key or Escape hides it. There is nothing to name, save or file. The window grows with the note, until you resize it.
+
+## Calculator
+
+End a line with `=` to evaluate it. In a note that starts with `math`, every line is evaluated. Variables keep their value and unit.
+
+- **Hold a number and drag it.** Every answer that depends on it follows. 900 goes in steps of 10, 4.5 in steps of 0.1, a date in days. {=Ctrl+Alt+↑} and {=Ctrl+Alt+↓} do the same at the caret, with Shift ten times as fast. One {=Ctrl+Z} restores the old number.
+- **Set the answer.** Double-click it, or press {=Ctrl+Alt+Enter} on its line, and type what it should be. If `rent * 12` has to be 15000, the rent becomes 1250. If more than one number could change, you choose.
+- **A click copies an answer.** In the demo above, a click sets it.
+
+It handles units, currencies, dates and times, and what people write next to them:
+
+```text
+math
+rent: 900 EUR
+power: 65 EUR
+total / 3 in USD                      344.41 USD
+132 EUR between 5 people              26.40 EUR
+loan 200000 EUR at 4% over 30 years   954.83 EUR/month
+80 km / 50 min in km/h                96 km/h
+10k at 5:30/km                        55 minutes
+```
+
+## Finding and Linking
+
+{=Ctrl+K} searches all notes, {=Ctrl+O} shows them all at once. You search by what you remember: words in any order, a day, or a kind of note. One wrong letter does not matter.
+
+::: piece notes
+Six notes to search: `ferry last week`, `todo`, `photos since March`, `rent 2025`. Their links lead from one to the other. This demo needs JavaScript.
+:::
+
+`[[Boat club]]` is a link to the note with that title. Click it or press {=Ctrl+Shift+O}, and if there is no such note, it is created. Rest the pointer on it to read the note without leaving yours. {=Ctrl+Shift+L} lists the links in both directions, {=Ctrl+Shift+B} goes back.
+
+Enter opens a note at the place that was found, and {=F3} jumps to the next one. In "quotes" the words have to match exactly. The launcher ({M-p}) searches the same way.
+
+## Note Types
+
+The first word of a note sets its type:
+
+::table utakata/README.md | What starts a kind of note
+
+## Writing
+
+An empty note shows a line you could write, with its answer: Tab takes it, ↓ shows another. While Utakata is new to you, a hint at the bottom names the key for what you just wrote. Each hint comes at most twice, and never again once you have used its key.
+
+- **Checklists:** type `- [ ] milk`. Enter adds the next item, {=Ctrl+Enter} toggles one. {=Alt+↑} and {=Alt+↓} move an item with everything nested below it, or drag it by its box.
+- **Timers:** type `timer 10 tea` and click it to start. It goes off even while Utakata is hidden.
+- **Pasting:** {=Ctrl+V} keeps the headings, lists, links and tables of a web page. {=Ctrl+Shift+V} pastes only the words, also those in a copied picture.
+- **Moving around:** {=Ctrl+N} creates a note, a two-finger swipe browses them, {=Ctrl+\} puts two side by side.
+- **Throwing away:** {=Ctrl+W}, and {=Ctrl+Shift+T} brings the note back.
+- **Earlier versions:** {=Ctrl+T} steps back through one note.
+- **Slots:** {=Alt+Shift+1} pins a note to slot 1, and {=Alt+1} opens it. There are nine.
+- **Selection:** {M-C-S-n} turns the selected text into a new note.
+
+{=Ctrl+/} lists every shortcut.
+
+## Command Line
+
+```sh
+utakata add "call the bank" --to today
+utakata sum "15% of 240 EUR in USD"
+utakata search harbour
+ls | utakata new
+```
+
+`utakata help` lists the rest. Add `--json` to use the output in scripts.
+
+## Commands Inside a Note
+
+Type `::` and a name on a separate line, e.g. `::today`, `::sort`, `::table` or `::template meeting`. A command applies to the selection, or to the whole note if nothing is selected. {=Ctrl+Z} undoes it.
+
+You can add your own. Any executable in `~/.config/utakata/commands` that reads stdin and writes stdout becomes a command. This one is `::shout`:
+
+```sh
+#!/bin/sh
+[ "$1" = --about ] && { echo "Says it louder"; exit; }
+tr a-z A-Z
+```
+
+## Storage
+
+Notes are plain Markdown files in `~/.local/share/utakata/notes`, so you can edit them with anything or sync them (e.g. with Syncthing). If two machines edit the same note, both versions are kept. Deleted notes stay in the bin for 30 days.
+
+*Note: the only network access is for exchange rates from the European Central Bank, at most once a day, and only when a note contains a currency.*
+
+## Configuration
+
+{=Ctrl+,} opens the settings, each with an example. They are stored in `~/.config/utakata/utakata.toml`:
+
+::table utakata/docs/settings.md
+
+## Credit
+
+The idea comes from [Antinote](https://antinote.io) for macOS. No code or artwork was taken from it.

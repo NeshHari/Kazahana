@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""What the desktop takes at rest and after each busy moment, before and after, for two versions of the repository.
+
+    tests/dev/yutori/compare BEFORE AFTER [MOMENT ...]      each a checkout, or a folder with rest.json files
+    RUNS=3 MACHINE=small tests/dev/yutori/compare ...       as often as that, in turn; the machine as in tests/check/w-rest
+
+A checkout is measured with the tests/check/w-rest of this one, so an older version need not have it. Each number is the
+middle of the runs, with the least and the most. A row whose runs overlap says nothing, and is marked with ~.
+"""
+import json, os, pathlib, re, shutil, statistics, subprocess, sys, tempfile
+HERE = pathlib.Path(__file__).resolve().parents[2] / "check"
+KEYS = {"own": "MB", "cpu": "ms/s", "wake": "wakes/s", "drawn": "pictures/s"}
+
+
+def measure(tree, to, moments):
+    for f in ("w-rest", "w-rest.py"):
+        if (tree / "tests/check").resolve() != HERE: shutil.copy(HERE / f, tree / "tests/check" / f)
+    env = dict(os.environ, JUDGE="0", CHECK_OUT=str(to))
+    if "CARGO_TARGET_DIR" in env: env["CARGO_TARGET_DIR"] += "-" + re.sub(r"\W", "-", str(tree.resolve()))
+    subprocess.run([tree / "tests/check/w-rest", *moments], env=env, check=True, stdout=sys.stderr)
+
+
+def rows(files):
+    """{(what, program): {key: [a number for each run]}}; a program that is not there takes nothing"""
+    out, runs = {}, [json.loads(f.read_text()) for f in files]
+    for i, run in enumerate(runs):
+        for look in run:
+            what = re.sub(r" \(.*\)$", "", look["what"]); whole = dict.fromkeys(KEYS, 0)
+            for who, r in look["rows"].items():
+                for k in KEYS: whole[k] += r[k]; out.setdefault((what, who), {k: [0] * len(runs) for k in KEYS})[k][i] = r[k]
+            out[(what, "all of it")] = {k: out.get((what, "all of it"), {}).get(k, [0] * len(runs))[:i] + [whole[k]] + [0] * (len(runs) - i - 1) for k in KEYS}
+    return out
+
+
+def table(before, after):
+    a, b = rows(before), rows(after)
+    print(f"before: {len(before)} runs, after: {len(after)}\n\n| after what | program | " + " | ".join(KEYS.values()) + " |\n|---|---|" + "---|" * len(KEYS))
+    both = {w for w, _ in a} & {w for w, _ in b}  # one side may have gone on for more rounds
+    for what, who in dict.fromkeys(k for k in [*a, *b] if k[0] in both):
+        cells = []
+        for k in KEYS:
+            x, y = a.get((what, who), {}).get(k, [0]), b.get((what, who), {}).get(k, [0])
+            if max(x + y) < .05: cells.append(""); continue
+            tell = lambda n: f"{statistics.median(n):.1f} ({min(n):.1f} to {max(n):.1f})"
+            cells.append(f"{tell(x)} -> {tell(y)}" + (" ~" if min(x) <= max(y) and min(y) <= max(x) else ""))
+        if any(cells): print(f"| {what} | {who} | " + " | ".join(cells) + " |")
+
+
+if len(sys.argv) < 3: sys.exit(__doc__)
+sides, runs = [pathlib.Path(p) for p in sys.argv[1:3]], int(os.environ.get("RUNS", 3))
+found = [sorted(s.rglob("*rest*.json")) if not (s / "tests/check").is_dir() else [] for s in sides]
+with tempfile.TemporaryDirectory() as work:
+    for n in range(runs):
+        for i, s in enumerate(sides):
+            if (s / "tests/check").is_dir():
+                to = pathlib.Path(work, f"{i}-{n}"); to.mkdir(); measure(s, to, sys.argv[3:]); found[i].append(to / "w-rest/rest.json")
+    for s, f in zip(sides, found):
+        if not f: sys.exit(f"{s}: neither a checkout nor a folder with rest.json files")
+    table(*found)

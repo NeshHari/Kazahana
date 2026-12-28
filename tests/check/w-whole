@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Every panel is whole on a small screen, also on its way: its size, its corners, what stands in it.
+#
+#   PART="fits theme overview corners"     only these
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+parts=" ${PART:-fits theme overview corners} "
+part() { [[ $parts == *" $1 "* ]]; }
+ipc() { timeout 10 "$desk" run qs ipc -c island call "$@"; }
+rm -rf "$out"; mkdir -p "$out"; trap '"$desk" stop' EXIT; all=$out
+up() { out=$all/${1/@/-at-}; mkdir -p "$out"; "$desk" start "$1" >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }; }
+# Where the panel was at every step since the line of the log it is given: least and greatest of a number. A step
+# before it opens finds a panel of less than a point, with nothing in it.
+span() { tail -n +"$1" "$dir/island.log" | python3 -c '
+import json, re, sys
+at = [json.loads(m[1]) for m in (re.search(r"trace \d+ \S+ ({.*})", l) for l in sys.stdin) if m]
+of = [a[sys.argv[1]] for a in at if a["panelW"] >= 1]
+print(round(min(of)), round(max(of)), len(of)) if of else print("0 0 0")' "$2"; }
+now() { echo $(($(wc -l <"$dir/island.log") + 1)); }
+
+# --- On screens as small as 1280 by 720 points, one smaller still, and one on its side, 720 wide. The island's
+# window ends above the screen's lower edge, and what goes past that is cut off straight.
+if part fits; then
+  # A Watari that has versions, or the settings would have a line less than on a real desktop.
+  mkdir -p "$out/bin"; cat >"$out/bin/watari" <<'SH'
+#!/bin/sh
+[ "$1 $2" != "update json" ] || { echo '{"version":"0.1.0","follow":"steady","daily":false,"new":"","ready":"","back":"","stayed":""}'; exit; }
+IFS=:; for d in $PATH; do [ "$d/watari" -ef "$0" ] || [ ! -x "$d/watari" ] || exec "$d/watari" "$@"; done
+SH
+  chmod +x "$out/bin/watari"; export DESK_PATH=$all/bin
+  for size in ${SIZES:-2560x1440@2 1366x768@1.25 1080x1920@1.5}; do
+    up "$size"; bad=
+    for p in $("$here/contracts" --names widgets) overview files windows clipboard private settings bar emoji keys layouts desktops launcher adjust power; do
+      ask open "$p" >/dev/null; opened "$p"; rest
+      said=$(ipc activities state | python3 -c 'import json,sys
+s=json.load(sys.stdin); x,y,w,h=s["panel"]; print(x, y, w, h, *s["window"], "whole" if x>=0 and y>=0 and x+w<=s["window"][0] and y+h+6<=s["window"][1] else "CUT")')
+      echo "   $p: $said"; [[ $said == *whole ]] || bad+=" $p"
+      [ "$p" != settings ] || shot settings
+    done
+    [ -z "$bad" ] || fail "cut off at $size:$bad"
+    ask open settings; opened settings; rest
+    # The last line is reached by the keys, and the first again: whichever is chosen can be seen whole.
+    seen() { ipc settings state | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if s["at"]==sys.argv[1] and s["seen"] else 1)' "$1"; }
+    key -k Up; rest; wait_ seen more || fail "the last line of the settings is out of sight: $(ipc settings state)"; shot settings-end
+    key -k Down; rest; wait_ seen theme || fail "the first line of the settings is out of sight: $(ipc settings state)"; key -k Escape; opened ""
+    clean; "$desk" stop; ok "$size: every panel and widget is whole"
+  done
+fi
+
+export DESK_ENV="ISLAND_TRACE=1 ISLAND_LIVING_HOUR=12"
+if part theme || part overview; then
+  up 1600x1000; made
+  if part theme; then
+    ask open control; shown control; "$desk" keyed control; key t; says "s['at'].startswith('theme ')"; sleep 1; rest
+    at=$(now); key t; sleep 1.2; rest; read -r low high n <<<"$(span "$at" panelH)"
+    [ "$n" = 0 ] || [ $((high - low)) -le 1 ] || fail "the control centre is $low to $high high as T changes the theme"
+    # From any other place the hints do change, but the panel keeps its size.
+    key w; key w; sleep 0.5; rest; at=$(now); key t; sleep 1.2; rest; read -r low high n <<<"$(span "$at" panelH)"
+    [ $((high - low)) -le 1 ] || fail "the control centre is $low to $high high as T is pressed on the Wi-Fi switch"
+    key -k Escape; opened ""; ok "T in the control centre: the panel keeps its size"
+  fi
+  if part overview; then
+    rest; for side in top left; do
+      at=$(now); ask open overview; opened overview; sleep 0.5; rest
+      cp "$dir/island.log" "$out/$side.log"
+      for d in panelW panelH; do read -r low high n <<<"$(span "$at" $d)"; echo "   $side $d: $low $high $n"; [ $((high - low)) -le 2 ] || bad+=" $side: $d $low to $high;"; done
+      key -k Escape; opened ""; rest; [ $side = left ] || { key -M logo -M shift -k b -m shift -m logo; sleep 1.5; rest; }
+    done
+    [ -z "${bad:-}" ] || fail "the overview comes out in another size than it has:$bad"
+    ok "the overview comes out whole, from either edge"
+  fi
+  clean; "$desk" stop
+fi
+
+# --- As one widget flows into the next, and as the overview comes out of the left bar: the corners stay round. The
+# wallpaper is one strong colour, so that the panel's ground in a corner cannot be taken for anything else.
+if part corners; then
+  export DESK_ENV="ISLAND_MOTION_SPEED=0.06"; seed=$(mktemp); echo '{"living":false}' >"$seed"
+  DESK_STATE=$seed up 1600x1000; rm -f "$seed"; theme light
+  magick -size 160x100 xc:'#d00080' "$out/plain.png"; "$desk" run watari wallpaper "$out/plain.png" >/dev/null; sleep 4
+  # Within three dots of each corner of the panel's box there is the wallpaper, not the ground.
+  corners() { magick "$1" -depth 8 rgb:- | python3 -c '
+import sys
+w, h = 1600, 1000; d = sys.stdin.buffer.read(); at = lambda x, y: d[3 * (y * w + x):3 * (y * w + x) + 3]
+# The wallpaper beside the panel is much redder than anything in it, the light along its edge too.
+wall = lambda p: p[0] - p[1] > 108
+mid = w // 2
+def wide(y):
+    l = r = mid
+    while l > 0 and not wall(at(l - 1, y)): l -= 1
+    while r < w - 1 and not wall(at(r + 1, y)): r += 1
+    return l, r
+y = next((y for y in range(60, h - 8) if all(wall(at(mid, y + i)) for i in range(6))), 0)
+if not y: sys.exit("no panel in the picture")
+(L, R), (l, r) = wide(y - 40), wide(y - 1)
+print(f"   the lowest row {y - 1} goes from {l} to {r}, the panel from {L} to {R}")
+sys.exit(0 if l - L >= 5 and R - r >= 5 else 1)'; }
+  ask open weather; for _ in $(seq 60); do sleep 0.5; [ "$(ask moving)" != 0 ] || break; done; "$desk" shot "$out/still.png"; corners "$out/still.png" || fail "at rest the corners are not round, or this check cannot see them"
+  key -k Tab; bad=
+  for i in 1 2 3 4 5 6; do sleep 0.7; "$desk" shot "$out/flow-$i.png"; corners "$out/flow-$i.png" || bad+=" $i"; done
+  [ -z "$bad" ] || fail "a square corner on the way from one widget to the next, pictures$bad"
+  ok "from one widget to the next the corners stay round"
+  # Pictures of the way, to look at: the overview from the left bar.
+  key -k Escape; sleep 8; key -M logo -M shift -k b -m shift -m logo; sleep 12; "$desk" say overview; for i in $(seq 12); do sleep 0.25; "$desk" shot "$out/over-$i.png"; done
+  clean; "$desk" stop
+fi

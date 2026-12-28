@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+# To-dos, habits, clocks, calendar, Today and the focus dock by pointer alone: every action, and taking it back.
+#
+#   w-day [tasks today clocks others rings calendar dock again]
+#   w-day look [light]          pictures of each with something chosen, instead of checking; SIZE=1280x800
+# Coordinates are inside a widget; panel_ asks the island where the widget is on the screen.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+# The first day of the week comes from the locale. day_ counts with Sunday, so the locale is set as well.
+export TZ=Europe/Berlin DESK_ENV="TZ=Europe/Berlin LC_ALL=en_US.UTF-8"
+mkdir -p "$out"; seed=$(mktemp); size=${SIZE:-1600x1000}
+python3 - "$seed" <<'PY'
+import datetime as d, json, sys, time
+now, today = int(time.time() * 1000), (d.date.today() - d.date(1970, 1, 1)).days
+json.dump({"tasks": [{"id": 1, "name": "Book the train", "done": False}, {"id": 2, "name": "Water the plants", "done": False}, {"id": 3, "name": "Buy bread", "done": False},
+    {"id": 4, "name": "Take the bins out", "done": False, "day": today, "rule": "FREQ=WEEKLY"},
+    {"id": 5, "name": "Next week", "done": False, "day": today + 7}, {"id": 6, "name": "Learn to sail", "done": False, "some": True}, {"id": 7, "name": "Old one", "done": True, "at": now - 86400000}],
+  "timers": [{"id": 1, "name": "Tea", "total": 3000, "left": 3000, "end": 0, "hue": "peach"}],
+  "alarms": [{"id": 5, "name": "Gym", "minutes": 390, "days": [0, 2, 4], "on": True, "due": now + 36000000, "snooze": 0}],
+  "habits": [{"id": 1, "name": "Read a page", "hue": "green", "days": [today - 1, today - 2]}, {"id": 2, "name": "Go outside", "hue": "sky", "days": []}]}, open(sys.argv[1], "w"))
+PY
+ipc() { timeout 10 "$desk" run qs ipc -c island call "$@"; }
+# is WHAT EXPRESSION COMMAND...: waits until the expression is true of the command's answer (s, in python).
+_is() { local e=$1; shift; "$@" 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$e" 2>/dev/null; }
+is() { local what=$1; shift; wait_ _is "$@" || fail "this does not hold: $what: $("${@:2}")"; }
+todo() { is "$1" "(lambda n: $2)(lambda x: next((t for t in s['all'] if t['name']==x), {}))" ipc todo state; }
+clock() { is "$1" "$2" ipc clock state; }
+
+# --- The pointer.
+# With a timeout: if the desktop is gone nobody reads the pipe, and writing would hang for ever.
+vin() { printf '%s\n' "$@" | timeout 5 tee "$dir/kin" >/dev/null; }
+wide=752
+# Asking for a widget that is already open would close it.
+open_() { [ "$(ask panel)" = "" ] || { ask close; opened ""; rest; }; ask open "$1"; shown "$1"; rest; wide=${2:-752}; panel_; }
+panel_() { read -r px py scale < <(ipc activities state | python3 -c 'import json,sys; s=json.load(sys.stdin)["panel"]; k=s[2]/(float(sys.argv[1])+2*float(sys.argv[2])); print(s[0]+k*float(sys.argv[2]), s[1]+k*56, k)' "$wide" "${EDGE:-18}"); }
+# X Y in the widget, as a point on the screen.
+on() { python3 -c 'import sys; x,y,k,X,Y=map(float,sys.argv[1:]); print(round(x+k*X), round(y+k*Y))' "$px" "$py" "$scale" "$1" "$2"; }
+m() { echo "m $(on "$1" "$2") ${size/x/ }"; }
+over() { vin "$(m "$1" "$2")" "s 60"; }
+# click X Y [TIMES] [BUTTON]. On the same place again it waits a little: a second click at once would be a double click, which does not answer a question.
+click() { local n l=(); [ "$1 $2" != "${last:-}" ] || sleep 0.45; last="$1 $2"; l=("$(m "$1" "$2")" "s 40"); for n in $(seq "${3:-1}"); do l+=("b ${4:-272} 1" "s 30" "b ${4:-272} 0" "s 60"); done; vin "${l[@]}"; sleep 0.25; }
+# Clicks on the button with that word or symbol, wherever it is now.
+click_on() { local x y w h; read -r x y w h < <(ipc click spot "$1" 0); [ -n "${h:-}" ] || fail "nothing is called $1"; vin "m $x $y ${size/x/ }" "s 40" "b 272 1" "s 30" "b 272 0" "s 60"; sleep 0.25; }
+# From X Y to X Y, in steps, as a hand moves.
+drag() { vin "$(m "$1" "$2")" "s 60" "b 272 1" "s 60" "$(m "$1" $(($2 + ($4 - $2) / 4)))" "s 40" "$(m "$1" $(($2 + ($4 - $2) / 2)))" "s 40" "$(m "$3" "$4")" "s 120" "b 272 0" "s 60"; sleep 0.5; }
+
+look() {
+  theme "${1:-dark}"
+  open_ tasks; click 90 "$(row 'Buy bread')"; sleep 0.4; shot tasks; click 90 "$(row 'Buy bread')" 1 273; sleep 0.4; shot tasks-asks
+  click 200 59; key 'Call Ada tomorrow 10:00'; sleep 0.6; shot tasks-writes; click 446 59; ask close; opened ""
+  open_ today 720; click $(card due 28 53); over $(card due 100 85); sleep 0.5; shot today; click $(card due 28 53); ask close; opened ""
+  open_ clock 744; click 454 30; sleep 0.7; click 420 98; sleep 0.4; shot alarms; click 400 368; key '7:30 gym'; sleep 0.4; shot alarms-writes
+  click 344 30; sleep 0.7; click 666 93; sleep 0.4; shot timers-asks; click 640 93; sleep 0.5; shot timers-gone; click 674 30; sleep 0.7; click 400 368; key Kyoto; sleep 0.4; key -k Return; sleep 0.5; shot world; click 564 30; sleep 0.7; shot stopwatch; ask close; opened ""
+  open_ calendar; click $(day_ 1) 2; key 'Swim 12:00 for 1h'; sleep 0.3; key -k Return; says "s['events']==1"; click 520 143; sleep 0.5; shot calendar; click 714 143; sleep 0.4; shot calendar-asks; ask close; opened ""
+  deep; edge; shot dock; ipc focus toggle; edge; shot dock-on
+}
+# How far down in the widget a to-do is; the wheel scrolls it into sight first.
+row() {
+  local y was=; for _ in $(seq 12); do
+    y=$(ask stream | python3 -c 'import json,sys; s=json.load(sys.stdin)["says"]; print(round(38+s["list"]-s["from"]+dict(reversed(s["at"]))[sys.argv[1]]+20))' "$1")
+    if [ "$y" -lt 105 ]; then vin "$(m 250 260)" "w 0 -1" "s 60"; elif [ "$y" -gt 365 ]; then vin "$(m 250 260)" "w 0 1" "s 60"; elif [ "$y" = "$was" ]; then break; fi
+    was=$y; sleep 0.25
+  done; echo "$y"
+}
+
+# --- To-dos.
+nap() { sleep "${1:-0.5}"; }
+tasks() {
+  local n at to
+  open_ tasks
+  click 33 "$(row 'Water the plants')"; todo "a click on the circle checks it off" "n('Water the plants')['done']"
+  click 33 "$(row 'Water the plants')"; todo "one more click, with the pointer still there, opens it" "not n('Water the plants')['done'] and not n('Buy bread')['done']"
+  click 33 "$(row 'Water the plants')" 2; nap; todo "a double click checks it off once" "n('Water the plants')['done'] and not n('Buy bread')['done']"
+  over 600 300; says "[a[0] for a in s['at']].index('Water the plants') > [a[0] for a in s['at']].index('Learn to sail')"
+  click 33 "$(row 'Water the plants')"; todo "one that lies with the done ones is opened again" "not n('Water the plants')['done']"; ok "to-dos are checked off and opened again by their circle, once for a double click"
+  over 600 300; nap 0.8; for n in 'Book the train' 'Water the plants' 'Buy bread'; do vin "$(m 33 "$(row "$n")")" "b 272 1" "s 20" "b 272 0"; sleep 0.15; done
+  todo "three quick clicks on three" "all(n(x)['done'] for x in ('Book the train','Water the plants','Buy bread'))"
+  over 600 300; nap 0.9; for n in 1 2 3; do click 425 21; done
+  todo "undo three times" "not any(n(x)['done'] for x in ('Book the train','Water the plants','Buy bread'))"; ok "three at once, and three times Undo"
+  # A repeating one.
+  over 600 300; nap 0.9; click 33 "$(row 'Take the bins out')"; todo "a repeating one is done" "n('Take the bins out')['done'] and sum(t['name']=='Take the bins out' for t in s['all'])==2"
+  click 33 "$(row 'Take the bins out')"; todo "and opened again it is there once, today" "sum(t['name']=='Take the bins out' for t in s['all'])==1 and n('Take the bins out')['day']==s['today'] and not n('Take the bins out')['done']"
+  ok "a repeating one opened again is back on its day, with no copy"
+  over 600 300; nap 0.9; rest
+  # Deleting asks first, and a double click does not count as the answer.
+  click 200 "$(row 'Buy bread')"; says "s['chosen']=='Buy bread'"; click 440 "$(row 'Buy bread')" 2; says "s['armed']=='drop3'"; todo "still there" "n('Buy bread')"
+  ask close; ask open tasks; shown tasks; _says "s['armed']==''" || fail "closed and opened again at once, the question whether to delete still stands"
+  rest; click 440 "$(row 'Buy bread')" 2; says "s['armed']=='drop3'"
+  click 425 "$(row 'Buy bread')"; todo "deleted" "not n('Buy bread')"; click 425 21; todo "and back" "n('Buy bread')"; ok "deleted after a question, and taken back"
+  # Changed, and then a click elsewhere.
+  nap; rest; click 80 "$(row 'Buy bread')"; click 80 "$(row 'Buy bread')"; says "s['writing']=='edit' and s['text']=='Buy bread'"
+  key -k End ' and jam'; says "s['text']=='Buy bread and jam'"; rest; click 200 "$(row 'Book the train')"
+  todo "the change went to the right one" "n('Buy bread and jam') and n('Book the train') and not n('Buy bread')"; says "s['writing']==''"
+  ok "a click on the words changes them, and a click elsewhere keeps the change"
+  # A half-written one waits.
+  nap; rest; click 200 59; says "s['writing']=='new'"; key 'Call'; says "s['text']=='Call'"; ask close; opened ""; open_ tasks; click 200 59; says "s['writing']=='new' and s['text']=='Call'"
+  key ' Ada'; says "s['text']=='Call Ada'"; click 373 59; todo "added by its button" "n('Call Ada')"; click 446 59; says "s['writing']==''"; ok "what was begun waits, and is added by pointer"
+  # Its day, and its place.
+  nap; rest; click 200 "$(row 'Call Ada')" 1 273; says "s['asking']=='Call Ada'"; click "${tomorrow:-236}" "$(row 'Call Ada')"; todo "tomorrow" "n('Call Ada').get('day')==s['today']+1"; click 425 21; todo "today again" "n('Call Ada').get('day') in (None, s['today'])"
+  nap; rest; drag 200 "$(row 'Buy bread and jam')" 200 $(($(row 'Book the train') - 8)); todo "carried to the top" "s['all'].index(n('Buy bread and jam')) < s['all'].index(n('Book the train'))"
+  nap; rest; to=$(row 'Next week'); at=$(row 'Call Ada'); to=$(row 'Next week'); drag 200 "$at" 200 $((to + 12)); todo "carried to another day" "n('Call Ada').get('day', 0) > s['today']"; click 425 21; todo "and back" "n('Call Ada').get('day') in (None, s['today'])"
+  nap; rest; to=$(row 'Old one'); click 415 $((to - 35)) 2; says "s['armed']=='clear'"; todo "it asks" "n('Old one')"; click 415 $((to - 35)); todo "cleared" "not n('Old one')"; click 425 21; todo "and back" "n('Old one')"; ok "what is done is cleared after a question, and taken back"
+  ok "another day by its menu, another place by carrying it, and back"
+}
+
+# --- Today. X Y in the card of that name, X from its right edge if below 0.
+card() { ask stream | python3 -c 'import json,sys; s={r[0]: r[1:] for r in json.load(sys.stdin)["says"]["slots"]}[sys.argv[1]]; X,Y=map(int,sys.argv[2:]); print(round(s[0]+(X if X>=0 else s[2]+X)), round(s[1]+Y))' "$@"; }
+count() { todo "$1" "sum(t['done'] for t in s['all'])==$2"; }
+habit() { is "$1" "(lambda n: $2)(lambda x: next(h for h in s['habits'] if h['name']==x))" ipc focus state; }
+today() {
+  local at n now_; now_=$(python3 -c 'import datetime as d; print((d.date.today()-d.date(1970,1,1)).days)'); open_ today 720; at=$(todos done)
+  click $(card due 28 53); count "checked off in Today" $((at + 1)); says "True"
+  click $(card due 28 53); count "and opened again" "$at"
+  click $(card due 5 53); count "at the edge of the card" $((at + 1)); click $(card due 5 53); count "and back" "$at"; shown today
+  over 300 100; nap 0.9; rest; vin "$(m $(card due 28 53))" "b 272 1" "s 20" "b 272 0" "s 100" "$(m $(card due 28 85))" "b 272 1" "s 20" "b 272 0"; count "two quick clicks on two" $((at + 2))
+  over 300 100; nap 0.9; rest; click_on self_improvement; is "the corner begins a session" "s['on']" ipc focus state; shown today; ipc focus stop; rest
+  ok "Today's circles check off and open again, and never open the card"
+  open_ today 720; click $(card habits 60 53); shown today; habit "a habit is marked" "$now_ in n('Read a page')['days']"; click $(card habits 60 53) 2; habit "a double click takes it back once" "$now_ not in n('Read a page')['days']"; ok "a habit is marked and unmarked"
+  "$desk" run busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify susssasa{sv}i Post 0 "" "A letter" "It is here" 0 0 100 >/dev/null
+  says "'notices' in s['cards']"; rest; click $(card notices -21 20); says "'notices' not in s['cards']"; shown today; rest; click_on undo; says "'notices' in s['cards']"; ok "a notice is put away and taken back"
+  click $(card due 100 53); shown tasks; says "s['chosen']"; one=$(ask stream | python3 -c 'import json,sys; print(json.load(sys.stdin)["says"]["chosen"])')
+  # The second one too: Tasks is loaded by now and has something chosen already.
+  open_ today 720; click $(card due 100 85); shown tasks; says "s['chosen'] and s['chosen']!='$one'"; open_ today 720; click 300 60; shown calendar; ok "the words lead to that to-do, the second as well as the first, the picture of the day to the calendar"
+}
+todos() { ipc todo state | python3 -c 'import json,sys; print(sum(t[sys.argv[1]] for t in json.load(sys.stdin)["all"]))' "$1"; }
+
+# --- Clocks.
+timers() { clock "$1" "(lambda n: $2)({t['name']: t for t in s['timers']})"; }
+clock_() { open_ clock 744; }
+clocks() {
+  clock_; click 344 30; says "s['part']==0"; rest
+  click 321 93; timers "the ring starts it" "n['Tea']['on']"; click 321 93; timers "and pauses it" "not n['Tea']['on']"; click 321 93 2; nap; timers "a double click is one" "n['Tea']['on']"
+  click "${plus:-628}" 93; timers "a minute more" "n['Tea']['left']>3000"; click "${plus:-628}" 93; timers "and one more" "n['Tea']['left']>3060"
+  click "${minus:-593}" 93; timers "one less" "3000<n['Tea']['left']<=3060"
+  click "${close:-666}" 93 2; nap; timers "it asks" "'Tea' in n"; click "${sure:-640}" 93; timers "removed" "'Tea' not in n"; click 700 368; timers "and back" "'Tea' in n"; ok "a timer started, paused, longer, shorter, removed and taken back"
+  click 320 317 2; nap; clock "one from the row of times, once for a double click" "len(s['timers'])==2 and s['timers'][1]['on']"
+  click 454 30; says "s['part']==1"; rest
+  click 695 98; clock "an alarm is off" "not s['alarms'][0]['on']"; click 695 98 2; nap; clock "on, once for a double click" "s['alarms'][0]['on']"
+  click "${bin:-650}" 98; says "s['armed']"; nap; click "${bin:-630}" 98; clock "deleted" "not s['alarms']"; click 700 368; clock "and back" "s['alarms'][0]['name']=='Gym' and s['alarms'][0]['on']"; ok "an alarm off, on, deleted and taken back"
+}
+others() {
+  clock_; click 564 30; says "s['part']==2"; rest
+  click 519 364; clock "the stopwatch runs" "s['running'] or s['elapsed']>0"; nap 1.2; click 519 364; click "${reset:-405}" 364; says "s['armed']=='watch'"; nap; click "${reset:-405}" 364; clock "started over" "s['elapsed']==0"
+  click "${undo:-640}" 364; clock "and had back" "s['elapsed']>900"; ok "the stopwatch runs, stops, is reset and restored"
+  click 674 30; says "s['part']==3"; rest; click 400 368; says "s['writing']"; key kyot; nap; click 400 80; clock "a city by a click" "s['cities']==['Kyoto']"
+  [ "$(ask stream | python3 -c 'import json,sys; print(json.load(sys.stdin)["says"]["writing"])')" = False ] || click 716 368; rest
+  click "${city:-613}" 90; says "s['armed']"; nap; click 613 90; clock "gone" "s['cities']==[]"; click 700 368; clock "back" "s['cities']==['Kyoto']"; ok "a city found, removed and taken back"
+}
+rings() {
+  clock_; click 344 30; says "s['part']==0"; click 400 368; says "s['writing']"; key '9s egg'; says "'egg' in s['text']"; click "${start:-664}" 368; timers "started" "n['Egg']['on']"; says "not s['writing']"
+  ask close; opened ""; for n in $(seq 70); do _is "s['ringing']" ipc clock state && break; sleep 0.2; done; sleep 1; rest; "$desk" shot "$out/rings.png"
+  clock_; click "${stop:-166}" 325; clock "silenced" "not s['ringing']"; ok "a timer that rings is silenced"
+}
+
+# --- The calendar.
+# Where the day that many days from today is in the month. Weeks begin on Sunday here.
+day_() { python3 -c 'import datetime as d,sys; t=d.date.today()+d.timedelta(int(sys.argv[1])); f=t.replace(day=1); n=t.day-1+(f.weekday()+1)%7; print(67+50*(n%7), round(110+49.5*(n//7)))' "$1"; }
+calendar() {
+  local other; other=$(python3 -c 'import datetime as d; print(1 if d.date.today().day<20 else -1)')
+  open_ calendar; click $(day_ "$other"); says "s['day']==s['today']+$other"; ask stream >"$out/day"; click 280 32; says "s['day']==s['today']"; ok "a click on a day, and back to today"
+  click 375 32; says "s['day']>s['today']+20"; click 335 32; says "s['day']==s['today'] or abs(s['day']-s['today'])<4"; vin "$(m 200 250)" "w 0 1" "s 400"; says "s['day']>s['today']+20"; vin "w 0 -1" "s 400"; says "abs(s['day']-s['today'])<4"; ok "months by the arrows and by the wheel"
+  rest; [ "$(ask stream | python3 -c 'import json,sys; s=json.load(sys.stdin)["says"]; print(s["day"]==s["today"])')" = True ] || click 280 32
+  click $(day_ "$other") 2; says "s['mode']=='write' and s['base']==s['today']+$other"; key 'Swim 12:00 for 1h'; says "'1h' in s['text']"; click 700 366; says "s['mode']=='' and s['events']==1"; ok "written for a day by a double click on it"
+  rest; click 520 143; says "s['mode']=='list' and s['event']=='Swim'"; click "${bin2:-714}" 143 2; says "s['armed']"; nap; click "${bin2:-690}" 143; says "s['events']==0 and s['gone']==1"; click "${back:-672}" 29; says "s['events']==1 and s['gone']==0"; ok "an event chosen, deleted and taken back"
+  rest; click 520 143; says "s['mode']=='list'"; click 520 330; says "s['mode']==''"; ok "a click beside it deselects it"
+}
+
+# --- The dock of deep focus, and all of it after the island has started again.
+dock() {
+  ask close; deep; edge; "$desk" shot "$out/dock.png"
+  at_ "${start:-1252}" "${acts:-938}"; is "started from the dock" "s['on'] and not s['held']" ipc focus state
+  edge; "$desk" shot "$out/dock-on.png"; at_ "${hold:-1321}" "${acts:-938}"; is "paused" "s['held']" ipc focus state; edge; at_ "${hold:-1321}" "${acts:-938}"; is "goes on" "s['on'] and not s['held']" ipc focus state
+  edge; at_ "${skip:-1408}" "${acts:-938}"; is "the break" "s['pause']" ipc focus state; edge; at_ "${end:-1515}" "${acts:-938}"; is "ended" "not s['on']" ipc focus state; ok "a session from the dock: started, paused, going on, skipped, ended"
+  key -M logo -M ctrl -k f -m ctrl -m logo; sleep 1
+}
+deep() {
+  QT_QUICK_BACKEND=software WINDOW_COLOUR=#89b4fa WINDOW_TITLE=one "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+  sleep 2; key -M logo -M ctrl -k f -m ctrl -m logo; sleep 1.5
+}
+edge() { vin "m 800 999 ${size/x/ }"; sleep 1; }
+at_() { vin "m $1 $2 ${size/x/ }" "s 200" "b 272 1" "s 40" "b 272 0" "s 60"; sleep 0.3; }
+again() {
+  local was now; was=$(state_); sleep 1; kill "$(cat "$dir/run/island/pid")"; sleep 2
+  for n in $(seq 100); do now=$(state_ 2>/dev/null) && [ -n "$now" ] && break; sleep 0.2; done; risen
+  [ "$was" = "$now" ] || fail "before: $was after: $now"; ok "to-dos, clocks and habits are the same after the island has started again"
+}
+state_() { { ipc todo state; echo; ipc clock state; echo; ipc focus state; } | python3 -c 'import json,sys; t,c,f=[json.loads(l) for l in sys.stdin if l.strip()]; print(json.dumps([[(x["name"],x["done"],x.get("day")) for x in t["all"]], [(x["name"],x["on"]) for x in c["timers"]], [(a["name"],a["on"]) for a in c["alarms"]], f["habits"]]))'; }
+
+parts=("$@"); [ $# -gt 0 ] || parts=(tasks today clocks others rings calendar dock again)
+DESK_STATE=$seed begin "$size"
+if [ "${1:-}" = look ]; then look "${2:-}"; else
+  # Each part in its own subshell, so that a failure does not hide the others.
+  bad=0; for p in "${parts[@]}"; do (trap - EXIT; "$p") || { bad=1; mv "$out/failed.png" "$out/failed-$p.png" || true; ask close; vin "b 272 0"; }; done
+  [ $bad = 0 ] || { cp "$dir/island.log" "$out/"; exit 1; }
+fi
+clean

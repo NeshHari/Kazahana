@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Your own widgets and panels, outside the repo: a good one of each, a broken one, a taken name, and the order.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+export DESK_ENV="FALLBACK_AFTER=99 XDG_DATA_DIRS=$here/.tools/share"
+begin 1600x1000
+own=$dir/home/.config/island/own
+new() { XDG_CONFIG_HOME=$dir/home/.config python3 "$repo/tests/dev/new" "$@" --own; }
+# Waits until this python expression holds; s is what the island says of them.
+_own() { ask own 2>/dev/null | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$1" 2>/dev/null; }
+own_() { for _ in $(seq 150); do _own "$1" && return; sleep 0.1; done; fail "this does not hold: $1: $(ask own)"; }
+again() { local was; was=$(cat "$dir/run/island/pid"); ask again || true; for _ in $(seq 100); do [ "$(cat "$dir/run/island/pid" 2>/dev/null)" = "$was" ] || break; sleep 0.1; done; own_ True; risen; "$desk" say living; }
+row() { ask open "$1"; shown "$1"; "$desk" keyed; key -k Tab; shown "$2"; key -k Escape; opened ""; }
+
+own_ "s == {'good': [], 'wrong': []}"
+row monitor control
+ok "without the folder the stream is unchanged"
+
+new widget tides --title Tides --symbol waves --about "High and low water" >"$out/new.log"
+new panel dice --title Dice --symbol casino --about "A throw" >>"$out/new.log"
+! new widget weather 2>>"$out/new.log" || fail "it made a widget with a name that is taken"
+mkdir "$own/storm" "$own/weather"
+echo '{ "kind": "widget", "title": "Storm", "symbol": "storm" }' >"$own/storm/about.json"
+printf 'import qs.parts\nWidget {\n\tinsideWidth: \n}\n' >"$own/storm/Storm.qml"
+cp "$own/tides/about.json" "$own/weather/"; cp "$own/tides/Tides.qml" "$own/weather/Weather.qml"
+again
+own_ "s['good'] == ['dice', 'tides'] and sorted(w['name'] for w in s['wrong']) == ['storm', 'weather']"
+own_ "'Storm.qml, line ' in str(s['wrong']) and 'already' in str(s['wrong'])"
+told() { [[ " $(ask notices) " = *" Island:$1 "* ]]; }
+wait_ told 1 || fail "there is no notice about it: $(ask notices)"
+shot said
+ok "the good ones are loaded, and one notice says what is wrong with the other two"
+
+"$desk" say tides; shown tides; "$desk" keyed
+key -k Down; key -k Return; says "s == {'at': 1, 'done': 1}"
+for t in dark light; do theme $t; shot tides; done
+key -k Tab; shown control; key -M shift -k Tab -m shift; shown tides
+key -k Escape; opened ""
+"$desk" say dice; opened dice; "$desk" keyed; shot dice; key -k Escape; opened ""
+ask open weather; shown weather; "$desk" keyed; says "s is None or 'done' not in s"; key -k Escape; opened ""
+ok "their names open them, Tab reaches them, and Weather is still the island's"
+for p in Tides Dice; do
+  ask open launcher; opened launcher; "$desk" keyed; key "$p"; sleep 0.4; key -k Return; opened "${p,,}"; "$desk" keyed "${p,,}"; key -k Escape; opened ""
+done
+ok "the launcher finds them"
+HOME=$dir/home "$desk" run watari doctor >"$out/doctor" 2>&1 || true
+grep -q '^! widgets and panels of your own: .*storm is left out: Storm.qml, line' "$out/doctor" || fail "watari doctor does not say it: $(grep own "$out/doctor")"
+ok "watari doctor says it too"
+clean
+
+rm -r "$own/storm" "$own/weather"
+new remove panel dice >>"$out/new.log"; [ ! -e "$own/dice" ] || fail "dice is still there"
+sed -i 's/insideWidth: 640/insideWidth: 700/; s/says: ({/says: ({ wide: insideWidth,/' "$own/tides/Tides.qml"
+! new remove widget tides 2>>"$out/new.log" || fail "a widget that had been edited was removed"
+mkdir "$own/lame"; echo '{ "kind": "widget", "title": "Lame", "symbol": "star", "after": "today" }' >"$own/lame/about.json"
+printf 'import QtQuick\nItem { implicitWidth: 600; implicitHeight: 300 }\n' >"$own/lame/Lame.qml"
+echo '{ "order": ["music", "tides", "today"], "hide": ["convert"] }' >"$own/stream.json"
+again
+own_ "s == {'good': ['lame', 'tides'], 'wrong': []}"
+row music tides; ask open tides; shown tides; "$desk" keyed; says "s['wide'] == 700"; key -k Escape; opened ""
+ask open convert; sleep 0.3; opened ""
+ok "after one restart of the island the changes are there, in the order asked for, and a hidden widget is not"
+ask open lame; own_ "[w['name'] for w in s['wrong']] == ['lame']"; opened ""
+wait_ told 1 || fail "there is no notice that lame is not a widget"
+row today calendar
+ok "a widget that fails only when it is opened is dropped, and the island goes on"
+clean

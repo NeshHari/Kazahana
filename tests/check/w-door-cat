@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Garyu and Nagisa on the lock: where the bird and the text stand on every shape of screen, the same numbers as in the shaders, and text readable on every pixel of the real pictures by night and by day.
+#   w-door-cat [sums readable]
+set -eu
+here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../.." && pwd)
+desk=$here/desk tools=$here/.tools out=${CHECK_OUT:-$(mktemp -d)}/door-cat
+PATH="$tools/bin:$PATH"; mkdir -p "$out"
+fail() { echo "FAILED: $*"; exit 1; }
+parts=("$@"); [ $# -gt 0 ] || parts=(sums readable)
+
+sums() { node "$here/w-door-cat.mjs" "$repo" || fail "the layout of the two places is wrong"; }
+
+readable() {
+  local t s f shots= table=$out/table island=$repo/quickshell/.config/quickshell/island
+  # With many letters typed, so that everything that could get in the way is shown.
+  for t in {dark,light,rose-pine,rose-pine-light}/{garyu,nagisa}; do for s in 1920x1080 1280x800 3440x1440 1080x1920 1024x768; do shots+="${t/\//-}-$s|$s|$t|awake|30;"; done; done
+  # The test window of w-door-scene, beside only those files of the island that the door needs.
+  rm -rf "$table"; mkdir -p "$table"
+  for f in Theme.qml Look.qml Watched.qml shelf.mjs sky.mjs themes seseragi door; do cp -rL "$island/$f" "$table/"; done; cp "$here/w-door-scene.qml" "$table/door-table.qml"
+  printf 'pragma Singleton\nimport Quickshell\nSingleton { property var data: ({}); function put(key: string, value) {} }\n' >"$table/Memory.qml"
+  cp "$repo/docs/art/logo-dark.svg" "$out/logo-bird.svg"
+  trap '"$desk" stop' EXIT; "$desk" start 1280x800 >"$out/desk.log" 2>&1 || { tail "$out/desk.log"; exit 1; }
+  "$desk" run env __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+    WALLPAPERS="$repo/wallpapers/wallpapers" DO=pictures OUT="$out" ART="$repo/docs/art" SHOTS="$shots" timeout 200 qs -p "$table/door-table.qml" --no-color >"$out/log" 2>&1 || { tail -5 "$out/log"; fail "no pictures"; }
+  if grep -Ei 'binding loop|TypeError|ReferenceError|Cannot assign|ShaderEffect.*(fail|error)|could not be loaded' "$out/log"; then fail "errors in the log"; fi
+  SHOTS=$shots node "$here/w-door-cat.mjs" "$repo" >"$out/rooms.json" || fail "cannot work out where the text stands"
+  python3 - "$out" <<'P' || fail "text is not readable on every picture"
+import json, subprocess, sys
+out = sys.argv[1]
+part = [v / 255 / 12.92 if v / 255 <= .04045 else ((v / 255 + .055) / 1.055) ** 2.4 for v in range(256)]
+lum = lambda r, g, b: .2126 * part[r] + .7152 * part[g] + .0722 * part[b]
+bad, least = 0, {}
+for name, it in json.load(open(out + "/rooms.json")).items():
+    for room, r in it["rooms"].items():
+        ink = it["ink" if room == "timeRoom" else "ground"]; i = lum(*(int(ink[k:k + 2], 16) for k in (1, 3, 5)))
+        crop = f"{int(r['width'])}x{int(r['height'])}+{int(r['x'])}+{int(r['y'])}"
+        # Every pixel counts, except one in a thousand.
+        raw = subprocess.run(["magick", f"{out}/{name}.png", "-crop", crop, "+repage", "-depth", "8", "rgb:-"], capture_output=True, check=True).stdout
+        l = sorted(lum(*raw[k:k + 3]) for k in range(0, len(raw), 3)); edge = l[-1 - len(l) // 1000] if i > l[len(l) // 2] else l[len(l) // 1000]
+        worst = (max(i, edge) + .05) / (min(i, edge) + .05); least[room] = min(least.get(room, (99, "")), (worst, name))
+        if worst < 4.5: print(f"  {name} {room}: {worst:.1f} to 1, 4.5 needed"); bad += 1
+print("  the least: " + ", ".join(f"{room} {v:.1f} ({n})" for room, (v, n) in least.items()))
+if not bad: print("ok: time, field and edge can be read on the dragon and the shore, night and day, on five shapes of screen")
+sys.exit(bad > 0)
+P
+}
+
+for p in "${parts[@]}"; do "$p"; done

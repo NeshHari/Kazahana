@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Compiles every shader of Minato (its own and Smithay's) with the real compilers of the cards'
+# drivers, without a card: Mesa's drm-shim stands in for the kernel and draws nothing.
+#
+#   minato/hardware/shaders [CHIP...]   for these chips (default: all, a minute): what failed, and how long
+#                                     the longest compiled fragment shader is
+#
+# The shaders are captured from Minato itself as it starts (CAUGHT=FOLDER: use those captured before).
+# This proves that a compiler accepts them and how long the programs get, not what they look like or
+# how fast they are. NVIDIA's own compiler is not here, only Mesa's for its older cards.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+tools=${CHECK_TOOLS:-$here/../../tests/check/.tools}; export PATH="$tools/bin:$PATH" TRY_DIR=${TRY_DIR:-/tmp/minato-try}
+target=${CARGO_TARGET_DIR:-$here/target}/release
+if [ -n "${CAUGHT:-}" ]; then caught=$CAUGHT; else
+  caught=$TRY_DIR/caught; rm -rf "${caught:?}"; mkdir -p "$caught"
+  MESA_SHADER_CAPTURE_PATH=$caught MESA_SHADER_CACHE_DISABLE=1 "$here/../try" start; "$here/../try" stop
+fi
+[ "$(ls "$caught"/*.shader_test 2>/dev/null | wc -l)" -ge 10 ] || { echo "NOT ok: Minato gave the driver no shaders"; exit 1; }
+for t in compilers libglvnd; do [ -e "$here/.$t" ] || nix-build "$here/tools.nix" -A $t -o "$here/.$t" >/dev/null; done
+C=$(readlink -f "$here/.compilers") G=$(readlink -f "$here/.libglvnd")
+# name, library, the variable that sets the chip, a pattern for the start of the renderer's name, the cards
+chips="gcn1 amdgpu AMDGPU_GPU_ID=pitcairn .*pitcairn Radeon HD 7800
+gcn2 amdgpu AMDGPU_GPU_ID=bonaire .*bonaire Radeon HD 7790
+polaris amdgpu AMDGPU_GPU_ID=polaris10 .*polaris10 Radeon RX 480
+polaris12 amdgpu AMDGPU_GPU_ID=polaris12 .*polaris12 Radeon RX 550
+vega amdgpu AMDGPU_GPU_ID=vega10 .*vega10 Radeon RX Vega
+raven amdgpu AMDGPU_GPU_ID=raven .*raven Ryzen 2000G
+raven2 amdgpu AMDGPU_GPU_ID=raven2 .*raven2 Ryzen 3 3200U, Athlon 3000
+renoir amdgpu AMDGPU_GPU_ID=renoir .*renoir Ryzen 4000
+rdna1 amdgpu AMDGPU_GPU_ID=navi10 .*navi10 Radeon RX 5700
+rdna2 amdgpu AMDGPU_GPU_ID=navi21 .*navi21 Radeon RX 6800
+vangogh amdgpu AMDGPU_GPU_ID=vangogh .*vangogh Steam Deck
+rembrandt amdgpu AMDGPU_GPU_ID=rembrandt .*rembrandt Ryzen 6000
+rdna3 amdgpu AMDGPU_GPU_ID=navi31 .*navi31 Radeon RX 7900
+navi33 amdgpu AMDGPU_GPU_ID=navi33 .*navi33 Radeon RX 7600
+phoenix amdgpu AMDGPU_GPU_ID=phoenix .*phoenix Ryzen 7040
+strix amdgpu AMDGPU_GPU_ID=strix1 .*strix1 Ryzen AI 300
+rdna4 amdgpu AMDGPU_GPU_ID=gfx1201 .*gfx1201 Radeon RX 9070
+cayman radeon RADEON_GPU_ID=CAYMAN .*CAYMAN Radeon HD 6900 (r600)
+caicos radeon RADEON_GPU_ID=CAICOS .*CAICOS Radeon HD 6450 (r600)
+ivb intel INTEL_STUB_GPU_PLATFORM=ivb .*Intel.* Core of 2012 (crocus)
+hsw intel INTEL_STUB_GPU_PLATFORM=hsw .*Intel.* Core of 2013 (crocus)
+bdw intel INTEL_STUB_GPU_PLATFORM=bdw .*Intel.* Core of 2014
+skl intel INTEL_STUB_GPU_PLATFORM=skl .*Intel.* Core of 2015
+icl intel INTEL_STUB_GPU_PLATFORM=icl .*Intel.* Core of 2019
+tgl intel INTEL_STUB_GPU_PLATFORM=tgl .*Intel.* Core of 2020, Iris Xe
+adl intel INTEL_STUB_GPU_PLATFORM=adl .*Intel.* Core of 2021
+dg2 intel INTEL_STUB_GPU_PLATFORM=dg2 .*Intel.* Arc A
+mtl intel INTEL_STUB_GPU_PLATFORM=mtl .*Intel.* Core Ultra 1
+lnl intel INTEL_STUB_GPU_PLATFORM=lnl .*Intel.* Core Ultra 2
+bmg intel INTEL_STUB_GPU_PLATFORM=bmg .*Intel.* Arc B
+kepler nouveau NOUVEAU_CHIPSET=e4 NVE4 GeForce GTX 600, nouveau
+maxwell nouveau NOUVEAU_CHIPSET=117 NV117 GeForce GTX 750 and 750 Ti, nouveau
+gm206 nouveau NOUVEAU_CHIPSET=126 NV126 GeForce GTX 960, nouveau
+pascal nouveau NOUVEAU_CHIPSET=134 NV134 GeForce GTX 1070 and 1080, nouveau
+gp106 nouveau NOUVEAU_CHIPSET=136 NV136 GeForce GTX 1060, nouveau
+gp107 nouveau NOUVEAU_CHIPSET=137 NV137 GeForce GTX 1050 and 1050 Ti, nouveau
+volta nouveau NOUVEAU_CHIPSET=140 NV140 Titan V, nouveau"
+out=$TRY_DIR/shaders; mkdir -p "$out"; rm -f "${out:?}"/*
+one() {
+  read -r name lib set _ <<<"$1"; more=
+  [ $lib = radeon ] && more=MESA_LOADER_DRIVER_OVERRIDE=r600
+  # `timeout` stands before all of it: the machine's own does not start with the libraries that are for `compile`
+  timeout 60 env $set $more AMD_DEBUG=ps R600_DEBUG=ps INTEL_DEBUG=fs LD_PRELOAD="$C/lib/lib${lib}_noop_drm_shim.so" LD_LIBRARY_PATH="$G/lib:$C/lib" LIBGL_DRIVERS_PATH="$C/lib/dri" \
+    __EGL_VENDOR_LIBRARY_DIRS="$C/share/glvnd/egl_vendor.d" MESA_SHADER_CACHE_DISABLE=1 \
+    "$target/compile" "$caught"/*.shader_test >"$out/$name" 2>"$out/$name.err" </dev/null || echo "ended with $?" >>"$out/$name"
+}
+export -f one; export C G target caught out
+[ $# -gt 0 ] && chips=$(for c in "$@"; do grep "^$c " <<<"$chips" || { echo "no such chip: $c" >&2; exit 2; }; done)
+tr '\n' '\0' <<<"$chips" | nice xargs -0 -P "${JOBS:-4}" -I{} bash -c '[ -z "$1" ] || one "$1"' sh {}
+bad=0 files=$(ls "$caught"/*.shader_test | wc -l)
+while read -r name lib set want card; do
+  r=$(sed -n 's/^driver: //p' "$out/$name" | head -1)
+  # if a driver does not start, Mesa falls back to software rendering, which would prove nothing
+  if ! grep -qE "^$want" <<<"$r"; then echo "NOT ok: $name ($card): its driver did not start, but this one did: ${r:-none}"; bad=1; continue; fi
+  if grep -q "^ended with\|^NOT" "$out/$name"; then echo "NOT ok: $name ($card):"; grep "^ended with\|^NOT" "$out/$name" | head -5; bad=1; continue; fi
+  # the length of each fragment shader's machine code, as the driver prints it: bytes or instructions
+  case $lib in
+  amdgpu) sizes=$(sed -n 's/.*Code Size: \([0-9]*\) .*(PS.*/\1/p' "$out/$name"); unit=bytes ;;
+  intel) sizes=$(grep -ahoE 'SIMD[0-9]+ shader: [0-9]+ inst' "$out/$name" "$out/$name.err" | awk '{print $3}'); unit=instructions ;;
+  nouveau) sizes=$(sed -n 's/.*type: 4,.* inst: \([0-9]*\),.*/\1/p' "$out/$name"); unit=instructions ;;
+  radeon) sizes=$(sed -n 's/^bytecode \([0-9]*\) dw .*/\1/p' "$out/$name.err"); unit="words of code" ;;
+  esac
+  n=$(grep -c . <<<"$sizes" || true)
+  if [ "$n" -lt "$files" ]; then echo "NOT ok: $name ($card): machine code for $n of $files fragment shaders"; bad=1; continue; fi
+  echo "ok: $name ($card): all $files compile, the longest to $(sort -n <<<"$sizes" | tail -1) $unit; $(sed "s/, ACO.*)$/)/; s/ (DRM.*//" <<<"$r")"
+done <<<"$chips"
+exit $bad

@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# The highlight in the panels and pickers: always on what is chosen, also after quick keys, typing and scrolling, and at rest nothing moves.
+#   w-honey-panels [marks words lists tools]        words: Log out, Restart and Shut down ask for the second press without a word cut off
+#   w-honey-panels typing          how long the launcher takes to show a typed letter
+#   BEFORE=FOLDER w-honey-panels typing     the same, taking turns with the island in that folder
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+parts=("$@"); [ $# -gt 0 ] || parts=(marks words lists tools)
+begin 1600x1000
+# A Quickshell configuration sees only its own folder, so the test window goes into a copy of the island.
+lay() { rm -rf "$2"; mkdir -p "$out/state"; cp -rL "$1" "$2"; cp "$here/w-honey-panels.qml" "$2/table.qml"; }
+table=$out/table; lay "$repo/quickshell/.config/quickshell/island" "$table"
+gl=(env __EGL_VENDOR_LIBRARY_DIRS="$here/.tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$here/.tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe)
+on_table() {
+  "$desk" run "${gl[@]}" DO="$1" XDG_STATE_HOME="$out/state" timeout 220 qs -p "$table/table.qml" --no-color >"$out/$1.log" 2>&1
+}
+typing() {
+  local t; [ -z "${BEFORE:-}" ] || lay "$BEFORE" "$out/before"
+  for t in ${BEFORE:+"$out/before"} "$table" ${BEFORE:+"$out/before" "$table"}; do
+    table=$t on_table typing || { tail -20 "$out/typing.log"; exit 1; }
+    echo "$(basename "$t"): $(grep -o 'TIME .*' "$out/typing.log" | tr '\n' ' ')"
+  done
+}
+marks() { on_table marks || { grep WRONG "$out/marks.log" || tail -20 "$out/marks.log"; echo "FAILED: a highlight is not where it should be"; exit 1; }
+  ! grep -Ei 'binding loop|TypeError|ReferenceError|is not a type|Cannot assign|Unable to assign|seseragi:' "$out/marks.log" || { echo "FAILED: errors in the log"; exit 1; }
+  ok "the highlight lies on what is chosen in every panel and list, $(grep -o 'ALL OK .*' "$out/marks.log" | cut -d' ' -f3) times, and nothing is drawn at rest"; }
+
+words() { on_table words || { grep WRONG "$out/words.log" || tail -20 "$out/words.log"; echo "FAILED: a question or a name beside it is cut off"; exit 1; }
+  ok "Log out, Restart and Shut down ask in whole words in both sets of fonts, by night and by day, and so do the names beside them, $(grep -o 'ALL OK .*' "$out/words.log" | cut -d' ' -f3) times"; }
+
+# The same with real keys, read from the screen: one lit band in the lists, one row high, and
+# one lit plate among the tools of the screenshot editor.
+lists() {
+  local n
+  seq -f "line %g" 90 | "$desk" run "$repo/scripts/scripts/menu.sh" >"$out/answer" 2>&1 & local asked=$!
+  opened menu; "$desk" keyed menu; for n in $(seq 40); do echo "-k Down"; done | xargs "$desk" key; key -k Next -k Next -k Up; rest; "$desk" shot "$out/menu.png"
+  band menu 42; key -k Return; opened ""; wait $asked; [ "$(cat "$out/answer")" = "line 54" ] || fail "40 down, two pages down and one up is '$(cat "$out/answer")', not 'line 54'"
+  mkdir -p "$dir/home/Projects"; for n in $(seq 30); do echo "$n" >"$dir/home/Projects/tide $n.md"; done
+  ask open files; opened files; "$desk" keyed files; key tid; sleep 0.6; key -k Down -k Down -k Down; key e; sleep 0.5; key -k Down -k Down; rest; "$desk" shot "$out/files.png"
+  band files 56; key -k Escape; opened ""
+  ok "after quick keys and typing one row has the highlight, and Enter takes that one"
+}
+tools() {
+  rest; "$desk" say shot; tool "s['choosing']"; key -k Return; tool "s['tool']=='arrow' and not s['choosing']"
+  sleep 0.8; "$desk" shot "$out/arrow.png"; key h; tool "s['tool']=='hide'"; sleep 0.8; "$desk" shot "$out/hide.png"; key -k Return; tool "s['active']==-1"; sleep 0.8; "$desk" shot "$out/hidden.png"
+  python3 - "$out" <<'P' || fail "the highlight among the tools of the screenshot editor is wrong"
+import subprocess, sys
+from collections import Counter
+def plate(name):
+    # In the row of the tools, just below their symbols: runs of at least 20 pixels in a fifth of the accent over the ground. The ground is the commonest colour of that row.
+    w, top = 1600, 884
+    raw = subprocess.run(["magick", f"{sys.argv[1]}/{name}.png", "-alpha", "off", "-crop", f"{w}x1+0+{top}", "+repage", "-depth", "8", "rgb:-"], capture_output=True, check=True).stdout
+    ground = Counter(raw[3 * x:3 * x + 3] for x in range(w)).most_common(1)[0][0]
+    quiet = [g + (a - g) * 0.2 for g, a in zip(ground, (0xcb, 0xa6, 0xf7))]
+    on = [max(abs(raw[3 * x + i] - c) for i, c in enumerate(quiet)) < 6 for x in range(w)] + [False]
+    runs, begun = [], None
+    for x, lit in enumerate(on):
+        if lit and begun is None: begun = x
+        elif not lit and begun is not None:
+            if x - begun >= 20: runs.append((begun, x - begun))
+            begun = None
+    return runs
+def dot(name, x, y): return subprocess.run(["magick", f"{sys.argv[1]}/{name}.png", "-alpha", "off", "-crop", f"1x1+{x}+{y}", "+repage", "-depth", "8", "rgb:-"], capture_output=True, check=True).stdout
+arrow, hide, hidden = plate("arrow"), plate("hide"), plate("hidden")
+print("    the plate, from where and how wide:", arrow, hide, hidden)
+assert len(arrow) == len(hide) == len(hidden) == 1, "not one plate"
+assert hidden[0][0] > arrow[0][0] + 200, "it is not on another tool"
+assert hide[0][1] < 60, "it is not on a symbol alone"
+# The first colour lies under the middle of the first tool. It is chosen and has a ring in the text colour, 10 pixels from its middle, where the others show the ground.
+first = arrow[0][0] + arrow[0][1] // 2 - 10
+def ring(x): return max(abs(a - b) for a, b in zip(dot("arrow", x, 921), (0xcd, 0xd6, 0xf4))) < 60
+print("    the ring of the colours:", [ring(first + 28 * n) for n in range(6)])
+assert [ring(first + 28 * n) for n in range(6)] == [True] + [False] * 5, "the ring is not round the first colour alone"
+P
+  key -k Escape -k Escape -k Escape; sleep 0.3; key -k Escape
+  ok "one highlight among the tools, on the one a key has chosen"
+}
+tool() { for _ in $(seq 40); do python3 -c 'import json,sys; s=json.loads(sys.argv[1] or "{}"); sys.exit(not eval(sys.argv[2]))' "$("$desk" run qs ipc -c island call shots state 2>/dev/null || true)" "$1" 2>/dev/null && return; sleep 0.1; done; fail "this does not hold of the screenshot editor: $1"; }
+# band NAME HIGH: across the list there is exactly one lit band, as high as a row is on this screen.
+band() {
+  python3 - "$out/$1.png" "$2" <<'P' || fail "the highlight in $1 is wrong"
+import subprocess, sys
+name, high = sys.argv[1], int(sys.argv[2])
+w, h, size = 1600, 620, 0.88
+raw = subprocess.run(["magick", name, "-alpha", "off", "-crop", f"{w}x{h}+0+0", "+repage", "-depth", "8", "rgb:-"], capture_output=True, check=True).stdout
+half = {42: 280, 56: 336}[high] * size - 18
+across = range(800 - int(half), 800 + int(half), 3)
+def tint(x, y):
+    # Lit by the accent, which is mauve: more red and blue than green. The ground is nearly grey.
+    r, g, b = raw[3 * (y * w + x):3 * (y * w + x) + 3]
+    return min(r, b) - g >= 5
+runs = []
+for y in range(60, 560):
+    # At least half of the row's width: the text in it covers only a part.
+    if 2 * sum(tint(x, y) for x in across) < len(across): continue
+    if runs and y == runs[-1][1] + 1: runs[-1][1] = y
+    else: runs.append([y, y])
+runs = [r for r in runs if r[1] - r[0] > 6]
+print("    lit in", name.split("/")[-1], runs)
+assert len(runs) == 1 and abs(runs[0][1] - runs[0][0] + 1 - high * size) <= 3, "it should be one, and %.0f high" % (high * size)
+P
+}
+for p in "${parts[@]}"; do "$p"; done

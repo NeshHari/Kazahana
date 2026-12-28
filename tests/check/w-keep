@@ -1,0 +1,199 @@
+#!/usr/bin/env bash
+# What runs in a terminal keeps running through a crossing, and ends when its window is closed at any other time.
+#   CROSSING=guest   to a real Hyprland and back, in a virtual machine: many minutes
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"; . "$here/own-pids.sh"
+crossing_ready
+(cd "$repo/watari" && cargo build -q --release --example stand)
+# In the guest everything is slow, so there only a shell and a counting program go to Hyprland and back
+# (niri has no screen in there). All the rest is checked without CROSSING.
+if [ "$crossing" = guest ]; then
+  rm -rf "$h/.config/fish"; cp -rL "$repo/fish/.config/fish" "$h/.config/fish"; rm -f "$h/.config/ghostty/shell" "$h/.config/ghostty/theme"
+  printf '#!/bin/bash\necho $$ >~/count.pid; i=0\nwhile sleep 0.5; do i=$((i + 1)); echo "line $i"; echo $i >>~/count.said; done\n' >"$h/count"; chmod +x "$h/count"
+  crossing_begin xmonad
+  me_() { in_guest "me $(printf '%q' "$1")"; }
+  of() { me_ "watari keep --list" | python3 -c 'import json, sys
+for line in sys.stdin:
+    one = json.loads(line) if line.startswith("{") else {}
+    if one and eval(sys.argv[1], {}, one): print(eval(sys.argv[2], {}, one))' "$1" "$2"; }
+  shown() { [ "$(of 'window and not waits' id | wc -l)" = "$1" ]; }
+  _open_() { local n; n=$(desk_says 'len(wins)'); me_ "setsid ~/scripts/terminal.sh $* >/dev/null 2>&1 &"; until_ 20 _more "$n" || fail "no window came of terminal.sh $*"; }
+  _open_; until_ 10 eval '[ -n "$(of "runs == \"fish\"" id)" ]' || fail "the shell is not kept: $(of True '(runs, window)')"
+  _open_ -e /home/me/count; until_ 10 eval '[ "$(of True id | wc -l)" = 2 ]' || fail "the program is not kept: $(of True '(runs, window)')"
+  # A third out of sight, which stays so: Hyprland gives such a window no frames by itself, and Ghostty would wait for one.
+  # On a real graphics card such terminals were lost. Not in this guest: it passed without render_unfocused (hypr/quiet.lua) too.
+  me_ "xmonad --send XMONAD_COMMAND workspace 2" >/dev/null; sleep 4; _open_; until_ 10 eval '[ "$(of True id | wc -l)" = 3 ]' || fail "the shell on workspace 2 is not kept: $(of True '(runs, window)')"
+  me_ "xmonad --send XMONAD_COMMAND workspace 1" >/dev/null; sleep 4
+  was=$(of True '(id, shell)' | sort)
+  for to in hyprland xmonad; do
+    from=$now; go $to; until_ 10 shown 3 || fail "on $to not all three have a window: $(of True '(runs, window, waits)')"
+    [ "$(of True '(id, shell)' | sort)" = "$was" ] || fail "on $to other processes run than before: $(of True '(id, shell, runs)')"
+    n=$(in_guest 'wc -l </home/me/count.said'); sleep 10; [ "$(in_guest 'wc -l </home/me/count.said')" -gt "$n" ] || fail "the count has stopped on $to"
+    shot "$out/guest-$from-$to.png"; ok "$from to $to in $((took / 1000)) s: the shell and the program run on"
+  done
+  in_guest 'cat /home/me/count.said' | awk '$1 != NR { bad = 1 } END { print "   1 to " NR; exit bad || NR < 10 }' || fail "a number is missing: $(in_guest 'cat /home/me/count.said' | tr '\n' ' ')"
+  ok "and every number is there"; exit
+fi
+# Fish with this repository's settings, and Ghostty before a shell or a theme was chosen.
+rm "$h/.config/ghostty"; cp -rL "$repo/ghostty/.config/ghostty" "$h/.config/ghostty"; rm -f "$h/.config/ghostty/shell" "$h/.config/ghostty/theme"
+ln -s "$repo/fish/.config/fish" "$h/.config/fish"
+# No key repeats: on a busy machine wtype can let go of a key more than 350 ms late, and the terminal writes the
+# letter twice, as for any key held that long. "set colouur" was the shell that had "forgotten" its variable.
+mkdir -p "$h/.config/minato"; echo 'keyboard repeat-rate 0' >"$h/.config/minato/input"
+rm "$h/.config/niri"; cp -rL "$repo/niri/.config/niri" "$h/.config/niri"; echo 'input { keyboard { repeat-rate 0; }; }' >"$h/.config/niri/own.kdl"
+t=$out/t; mkdir -p "$t"; touch "$rt/greeted"
+export WATARI_HYPRLAND=$out/no-desktop; printf '#!/bin/sh\nexit 3\n' >"$WATARI_HYPRLAND"; chmod +x "$WATARI_HYPRLAND"
+crossing_begin xmonad
+doors=$rt/watari/keep
+of() { inside watari keep --list | python3 -c 'import json, sys
+for one in map(json.loads, sys.stdin):
+    if eval(sys.argv[1], {}, one): print(eval(sys.argv[2], {}, one))' "$1" "$2"; }
+count() { of True id | wc -l; }
+are() { [ "$(count)" = "$1" ]; }
+shown() { [ "$(of 'window and not waits' id | wc -l)" = "$1" ]; }
+runs() { [ -n "$(of "runs == '$1'" id)" ]; }
+gone() { ! kill -0 "$1" 2>/dev/null; }
+# With the socket of niri, if that is the desktop.
+there_() { local d=; [ "$now" != niri ] || d=$(ls -t "$rt"/niri.*.sock | head -1); inside env ${d:+NIRI_SOCKET="$d"} "$@"; }
+stand_() { there_ stand "$@"; }
+wins() { stand_ | python3 -c 'import json, sys
+for w in map(json.loads, sys.stdin):
+    if eval(sys.argv[1]): print(w["id"])' "$1"; }
+type_() { inside wtype "$@"; sleep 0.2; }
+to_() { stand_ focus "$(wins "$1" | head -1)"; sleep 0.3; }
+open_() { WAYLAND_DISPLAY=$(_door) "$h/scripts/terminal.sh" "$@" 9>&-; }
+more() { local n; n=$(desk_says 'len(wins)'); "$@"; until_ 20 _more "$n" || fail "no window came of: $*"; }
+says() { until_ 5 test -s "$1" && until_ 3 grep -qx -- "$2" "$1" || fail "$3: $(cat "$1" 2>&1)"; }
+
+# A shell with a variable, a program that counts, and Neovim with a line that is not saved.
+more open_; until_ 10 runs fish || fail "the shell of a new terminal is not kept: $(of True runs)"; sleep 0.5
+shell=$(of "runs == 'fish'" shell)
+type_ 'set colour (math 6 x 7)' -k Return
+cat >"$t/colours" <<'IN'
+printf '\e[31mred \\e[1;44mbold on blue\\e[0m \\e[4:3mwavy\\e[0m 漢字 é │─┌ \\e[38;2;250;150;50mmixed\e[0m\n'; seq -s ' ' 60
+IN
+echo "echo \$colour >$t/set" >>"$t/colours"
+type_ ". $t/colours" -k Return
+says "$t/set" 42 "before any crossing the shell has not got its variable"
+more open_ -e sh -c "echo \$\$ >$t/count.pid; i=0; while sleep 0.05; do i=\$((i+1)); echo \"line \$i\"; echo \$i >$t/count; done"
+_open ghostty --gtk-single-instance=false --class=desk.editor -e watari keep nvim -u NONE "$t/letter"
+until_ 10 runs nvim || fail "Neovim is not there: $(of True runs)"; sleep 0.5
+to_ 'w["app"] == "desk.editor"'; type_ 'inot saved yet' -k Escape
+are 3 || fail "three terminals and $(count) sessions"
+nvim=$(of "runs == 'nvim'" shell) counts=$(cat "$t/count.pid")
+[ "$(stat -c %a "$doors") $(stat -c %a "$doors"/*.sock | sort -u)" = "700 600" ] || fail "others can reach the keepers' sockets: $(ls -la "$doors")"
+ok "three terminals, each with a keeper that only its user can reach: a shell, a program that counts, Neovim"
+
+# The file is empty for a moment each time the program writes to it.
+counted() { local c=; until_ 2 eval 'c=$(cat "$t/count"); [ -n "$c" ]' || true; echo "${c:-0}"; }
+# Every window has its own title again, not the session name it had during the crossing.
+named() { ! desk_says "w['title'] for w in wins" | grep -q '^watari:'; }
+same() { # where
+  until_ 5 shown 3 || fail "on $1 not all have a window: $(of True '(runs, window, waits)')"
+  local p; for p in $shell $counts $nvim; do ! gone "$p" || fail "on $1 $p has ended"; done
+  [ "$(of "runs == 'fish'" shell) $(of "runs == 'nvim'" shell)" = "$shell $nvim" ] || fail "on $1 other processes run than before: $(of True '(runs, shell)')"
+  desk_says "w['app'] for w in wins" | grep -qx desk.editor || fail "Neovim's window has lost its name on $1: $(windows)"
+  until_ 2 named || fail "a window still has the name of its session on $1: $(windows)"
+  local a; a=$(counted); sleep 0.4; [ "$(counted)" -gt "$a" ] || fail "the count has stopped on $1"
+}
+same xmonad; shot "$out/before.png"
+if [ "$crossing" = guest ]; then ways="hyprland niri xmonad"; else ways="niri xmonad"; fi
+for to in $ways; do
+  go $to; same $to; sleep 0.5; shot "$out/after-$to.png"
+  ok "to $to in $took ms, and all three run on with the numbers they had"; echo "   $(timeline)"
+done
+# It is the same shell: it knows its variable, and what it starts goes to the current desktop.
+go niri; same niri
+to_ 'w["app"] == "com.mitchellh.ghostty" and not w["title"].startswith("sh")'
+# The commands are in a file and only its name is typed: wtype makes a new keyboard for every call, and capitals can get mixed up.
+echo "echo \$colour >$t/colour; echo \$NIRI_SOCKET >$t/niri; echo \$WAYLAND_DISPLAY >$t/display; watari list >$t/list" >"$t/ask"
+type_ ". $t/ask" -k Return
+says "$t/colour" 42 "the shell has forgotten its variable"
+says "$t/niri" "$(ls "$rt"/niri.*.sock | head -1)" "the shell does not know the socket of the current desktop"
+says "$t/display" "$(_door)" "nor its display"
+until_ 5 grep -q "● niri" "$t/list" || fail "watari in it takes the desktop before for the one of now: $(cat "$t/list")"
+to_ 'w["app"] == "desk.editor"'; type_ ':wq' -k Return
+says "$t/letter" "not saved yet" "Neovim's line is lost"
+until_ 5 are 2 || fail "Neovim has ended and its keeper has not"
+# Its window goes a moment later; the next steps count windows.
+_two() { [ "$(desk_says 'len(wins)')" = 2 ]; }; until_ 5 _two || fail "Neovim has ended and its window has not: $(windows)"
+ok "the shell has its variable and the new desktop's names, and Neovim writes the line that was not saved"
+
+# Tabs: two shells in one window, and so again after the crossing.
+surface=$(of "shell == $shell" "int(about['env']['GHOSTTY_SURFACE_ID'], 16)")
+app=/com/mitchellh/ghostty; order() { inside busctl --user -- call com.mitchellh.ghostty $app org.gtk.Actions Activate 'sava{sv}' "$@" 0; }
+order new-tab 1 "(tas)" "$surface" 0; until_ 5 are 3 || fail "no tab came"
+inside "$_tools/bin/ghostty" +list-keybinds >/dev/null 2>&1 || true
+tab=$(of "runs == 'fish' and shell != $shell" shell); n=$(desk_says 'len(wins)')
+go xmonad; until_ 5 shown 3 || fail "not all three have a window: $(of True '(runs, window, waits)')"
+[ "$(desk_says 'len(wins)')" = "$n" ] || fail "the tab has become a window: $(windows)"
+! gone "$tab" && ! gone "$shell" || fail "a shell in a tab has ended"
+ok "a tab comes back as a tab, behind the same window"
+
+# A window that does not close: the crossing is called off, and the terminals stay as they are.
+pane stuck; stuck=$(own_pids "$rt" 'pane stuck' | tail -1); kill -STOP "$stuck"
+was=$(wins '"ghostty" in w["app"]' | sort)
+if timeout 30 watari to niri 2>"$out/objects"; then fail "watari went although a window did not close"; fi
+kill -CONT "$stuck"; until_ 5 shown 3 || fail "still waits: $(of True '(runs, window, waits)')"
+[ "$(wins '"ghostty" in w["app"]' | sort)" = "$was" ] || fail "the terminals have other windows now"
+! gone "$shell" && ! gone "$tab" && ! gone "$counts" || fail "something ended with a crossing that was called off"
+until_ 2 named || fail "a window kept the name of its session: $(windows)"
+until_ 5 gone "$stuck" || kill "$stuck"
+ok "a program that does not close leaves the terminals as they were"
+
+# A desktop that does not start.
+n=$(said " is ready, "); timeout 20 watari to hyprland || fail "watari to hyprland did not answer"
+until_ 20 _said_more " is ready, " "$n" || fail "nothing was ready after the desktop that does not start"; lifted
+until_ 5 shown 3 || fail "not all windows came back: $(of True '(runs, window, waits)')"
+! gone "$shell" && ! gone "$tab" && ! gone "$counts" || fail "something ended with a desktop that does not start"
+ok "if the next desktop does not start, Watari goes back, and everything runs on"
+
+# A session that has a window gives no second one, not even to its own user.
+id=$(of "shell == $shell" id)
+inside script -qec "watari keep --take $id" /dev/null </dev/null >"$out/second" 2>&1 || true
+grep -q "is in another window" "$out/second" || fail "a second window for the same session: $(cat "$out/second")"
+shown 3 || fail "the second one has taken it from the first"
+ok "a session that has a window cannot be taken over"
+
+# Without a crossing it ends as in any terminal: closed by hand, by exit, with the terminal, or with the keeper.
+closed() { until_ 5 gone "$1" || fail "$2: $1 keeps running without a window"; }
+kill "$(of "shell == $counts" "about['terminal']")" 2>/dev/null; closed "$counts" "the terminal has ended"; closed "$shell" "the terminal has ended"; closed "$tab" "the terminal has ended"
+until_ 5 are 0 || fail "keepers are left: $(of True '(runs, window, waits)')"
+# The windows go a moment later, and would be counted.
+until_ 5 eval '[ -z "$(wins "\"ghostty\" in w[\"app\"]")" ]' || fail "the windows of a terminal that has ended are still there"
+more open_; until_ 10 runs fish; shell=$(of True shell); type_ 'sleep 5000 &' -k Return; type_ 'sleep 5001' -k Return; until_ 5 runs sleep || fail "sleep does not run"
+job=$(own_pids "$rt" 'sleep 5000'); front=$(own_pids "$rt" 'sleep 5001')
+stand_ close "$(wins '"ghostty" in w["app"]')"; closed "$shell" "closed by hand"; closed "$front" "closed by hand"; closed "$job" "closed by hand"
+until_ 5 eval '[ -z "$(wins "\"ghostty\" in w[\"app\"]")" ]' || fail "a window that was closed is still there"
+more open_; until_ 10 runs fish; shell=$(of True shell); sleep 0.5; type_ 'exit' -k Return; closed "$shell" "exit"
+until_ 5 eval '[ -z "$(wins "\"ghostty\" in w[\"app\"]")" ]' || fail "the window of a shell that has ended is still there"
+# Not within its first quarter of a second: Ghostty would leave the window open to show what went wrong.
+more open_; until_ 10 runs fish; shell=$(of True shell); sleep 1
+kill -9 "$(ps -o ppid= -p "$shell")"; closed "$shell" "its keeper was killed"
+until_ 5 are 0 || fail "keepers are left"; [ -z "$(ls "$doors")" ] || fail "sockets are left: $(ls "$doors")"
+ok "closed by hand, by exit, with its terminal or with its keeper, nothing is left behind"
+
+# New files with an older Watari, as after a git pull: a terminal opens, as an ordinary one.
+mkdir -p "$out/old"; printf '#!/bin/sh\necho "watari: there is no \\"keep\\"." >&2; exit 1\n' >"$out/old/watari"; chmod +x "$out/old/watari"
+# The last window goes a moment after its keeper, and would be counted.
+until_ 5 eval '[ -z "$(wins "\"ghostty\" in w[\"app\"]")" ]' || fail "the window of a killed keeper is still there"
+(PATH=$out/old:$PATH; _open ghostty --gtk-single-instance=false --class=desk.old)
+old=$(own_pids "$rt" 'class=desk.old' | head -1); _plain() { pgrep -P "$old" -x fish >/dev/null; }
+until_ 10 _plain || fail "no shell in a terminal with an old Watari: $(pgrep -aP "$old")"
+sleep 0.5; are 0 || fail "an old Watari keeps something"; shot "$out/old.png"
+kill "$old"; until_ 5 gone "$old" || true
+ok "with an older Watari a terminal still opens"
+
+# Watari is killed during a crossing: the next one brings back what was kept.
+more open_; until_ 10 runs fish; shell=$(of True shell) id=$(of True id)
+printf '{"ask":"hold","seconds":60,"on":"%s"}\n' "$(_door)" | python3 -c 'import socket, sys
+s = socket.socket(socket.AF_UNIX); s.connect(sys.argv[1]); s.sendall(sys.stdin.read().encode()); print(s.recv(4096).decode()[:20])' "$doors/$id.sock" >/dev/null
+kill -9 "$session"; kill -9 $(pgrep -P "$session") $(pgrep -f "$rt/xmonad" || true) 2>/dev/null || true; kill -9 "$(of True "about['terminal']")" 2>/dev/null || true
+sleep 1; ! gone "$shell" || fail "what was kept has ended with Watari"
+for p in $(grep -lzsxF -e "XDG_RUNTIME_DIR=$rt" /proc/[0-9]*/environ | cut -d/ -f3); do [ -e "/proc/$p" ] || continue; case $(tr '\0' ' ' 2>/dev/null <"/proc/$p/cmdline") in *minato*|*xmonad-*|*quickshell*|*"watari parts"*) kill -9 "$p" 2>/dev/null || true;; esac; done
+watari run niri >>"$log" 2>&1 & session=$!; now=niri
+until_ 20 shown 1 || fail "the next Watari does not bring it back: $(of True '(runs, window, waits)')"
+! gone "$shell" || fail "it came back as another one"
+ok "what a killed Watari kept, the next one brings back"
+# After logging out nothing is left. watari quit may fail: niri goes without an answer.
+WATARI_DESK=$now there_ watari quit 2>/dev/null || true; closed "$shell" "logged out"
+ok "and with the session all of it ends"

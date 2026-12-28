@@ -1,0 +1,201 @@
+#!/usr/bin/env bash
+# Living wallpapers move on desktop events, settle within 6 s and draw no frames
+# at rest. They hold still when covered, in deep focus, while locked and under
+# Less motion, and the switch (M-C-S-w) is saved.
+#   living [scenes|still|switch]...   all three without a name
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+mkdir -p "$out"
+trap '"$desk" stop' EXIT
+
+DESK_ENV="ISLAND_LIVING_HOUR=12" "$desk" start 1280x800 >"$out/living.log" 2>&1 || { tail -25 "$out/living.log"; exit 1; }
+ask() { "$desk" run qs ipc -c island call island "$@"; }
+fail() { echo "FAILED: $*"; cp "$dir/island.log" "$out/island.log" 2>/dev/null || true; exit 1; }
+
+wait_rest() {
+  local limit=${1:-75}
+  for _ in $(seq 1 "$limit"); do
+    if [[ $(ask moving) == 0 ]]; then return 0; fi
+    sleep 0.1
+  done
+  fail "springs did not settle within $((limit / 10))s (moving=$(ask moving))"
+}
+
+# Sends an event that must move nothing. The desktop clock draws one frame when the
+# minute turns, which can happen just now, so a single frame gets a second try.
+holds_still() {
+  local why=$1 event=$2 f1 f2
+  for _ in 1 2; do
+    f1=$(ask backdropFrames)
+    "$desk" run qs ipc -c island call island livingEvent "$event" 1 0.5 0.5
+    sleep 0.6
+    f2=$(ask backdropFrames)
+    if [ "$f1" = "$f2" ]; then return 0; fi
+    [ "$((f2 - f1))" = 1 ] || break
+  done
+  fail "backdrop moved $why ($f1 -> $f2)"
+}
+
+assert_zero_frames_at_rest() {
+  local label=$1
+  wait_rest 80
+  sleep 0.4
+  local f1 f2
+  f1=$(ask backdropFrames)
+  sleep 2.2
+  f2=$(ask backdropFrames)
+  [ "$((f2 - f1))" != 1 ] || { f1=$f2; sleep 2.2; f2=$(ask backdropFrames); }
+  [ "$f1" = "$f2" ] || fail "$label: backdrop kept drawing at rest ($f1 -> $f2)"
+}
+
+# After the start each scene's shader is warmed up, which draws a few frames.
+for _ in $(seq 60); do [[ $(ask backdropState) == *'"warmed":1'* ]] && break; sleep 0.5; done
+[[ $(ask backdropState) == *'"warmed":1'* ]] || fail "the scenes were not warmed up after the start"
+
+# Ukiyo's yoake by night. Wait for the ripple and the arrival movement to settle.
+mkdir -p "$dir/home/.local/state/xw"
+echo ukiyo >"$dir/home/.local/state/xw/theme"
+"$desk" say theme ukiyo
+sleep 1.2
+wait_rest 90
+[[ $(ask wallpaper) == */ukiyo/yoake.png ]] || fail "expected ukiyo/yoake.png, got $(ask wallpaper)"
+
+scenes() {
+f_before=$(ask backdropFrames)
+"$desk" key -M logo -k 2 -m logo
+sleep 0.45
+f_mid=$(ask backdropFrames)
+[ "$f_mid" -gt "$f_before" ] || fail "workspace switch did not draw any living frames ($f_before -> $f_mid)"
+t0=$(date +%s)
+wait_rest 65
+t1=$(date +%s)
+[ $((t1 - t0)) -le 7 ] || fail "living motion took too long to settle ($((t1 - t0))s)"
+assert_zero_frames_at_rest "yoake night after workspace switch"
+echo "ok: yoake night moves on workspace switch, settles in <=6s, and draws 0 frames at rest"
+
+# The day variant.
+echo ukiyo-light >"$dir/home/.local/state/xw/theme"
+"$desk" say theme ukiyo-light
+sleep 1.2
+wait_rest 90
+f_before=$(ask backdropFrames)
+"$desk" key -M logo -k 1 -m logo
+sleep 0.45
+f_mid=$(ask backdropFrames)
+[ "$f_mid" -gt "$f_before" ] || fail "yoake day did not draw frames on workspace switch ($f_before -> $f_mid)"
+assert_zero_frames_at_rest "yoake day after workspace switch"
+echo "ok: yoake day moves on workspace switch and draws 0 frames at rest"
+
+# The other three scenes, and two of them in their second set of colours.
+for spec in "ukiyo susuki" "dark garyu" "light nagisa" "rose-pine garyu" "gruvbox-light yoake"; do
+  set -- $spec
+  th=$1 sc=$2
+  echo "$th" >"$dir/home/.local/state/xw/theme"
+  "$desk" say theme "$th"
+  sleep 0.9
+  wait_rest 80
+  "$desk" run watari wallpaper "$dir/home/wallpapers/$th/$sc.png" >/dev/null 2>&1 || true
+  sleep 0.9
+  wait_rest 80
+  [[ $(ask backdropState) == *"\"scene\":\"$sc\""* ]] || fail "expected living scene $sc, got $(ask backdropState)"
+  fb=$(ask backdropFrames)
+  "$desk" run qs ipc -c island call island livingEvent workspace 1 0.5 0.5
+  sleep 0.45
+  fm=$(ask backdropFrames)
+  [ "$fm" -gt "$fb" ] || fail "$sc ($th) did not draw living frames ($fb -> $fm)"
+  assert_zero_frames_at_rest "$sc ($th)"
+done
+echo "ok: all four living scenes (yoake, susuki, garyu, nagisa) move and return to 0 frames at rest"
+}
+
+still() {
+# Back to yoake by day.
+echo ukiyo-light >"$dir/home/.local/state/xw/theme"
+"$desk" say theme ukiyo-light
+sleep 1.0
+wait_rest 80
+
+# Locked: the file is what sets Idle.locked.
+mkdir -p "$dir/run/island"
+printf 'locked\n' >"$dir/run/island/locked"
+sleep 0.4
+wait_rest 80
+holds_still "while locked" workspace
+printf '' >"$dir/run/island/locked"
+sleep 0.5
+wait_rest 80
+echo "ok: holds still on lock screen and settles after unlock"
+
+# Covered by a window, then in deep focus.
+win_count() {
+  python3 - "$dir/run/xmonad/_DESK" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+print(len(d["ws"][d["screens"][d["focus"]]["ws"]]["wins"]))
+PY
+}
+QT_QUICK_BACKEND=software WINDOW_COLOUR="#89b4fa" WINDOW_TITLE="one" "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+w_pid=$!
+for _ in $(seq 1 80); do [ "$(win_count 2>/dev/null || echo 0)" = "1" ] && break; sleep 0.1; done
+[ "$(win_count 2>/dev/null || echo 0)" = "1" ] || fail "test window did not appear"
+sleep 0.4
+wait_rest 80
+sleep 0.3
+holds_still "while covered by a window" workspace
+"$desk" key -M logo -M ctrl -k f -m ctrl -m logo
+# On entering deep focus FocusDock stays up for 3.8 s.
+sleep 4.5
+wait_rest 80
+sleep 0.3
+holds_still "during deep focus" close
+"$desk" key -M logo -M ctrl -k f -m ctrl -m logo
+sleep 0.5
+"$desk" key -M logo -k c -m logo
+for _ in $(seq 1 40); do [ "$(win_count 2>/dev/null || echo 1)" = "0" ] && break; sleep 0.1; done
+kill "$w_pid" 2>/dev/null || true
+assert_zero_frames_at_rest "yoake after closing window"
+echo "ok: holds still when covered and in deep focus, and settles after close"
+
+# Less motion.
+"$desk" say launcher; sleep 0.6
+"$desk" key ">less motion"; sleep 0.5
+"$desk" key -k Return; sleep 0.8
+wait_rest 80
+sleep 0.4
+[[ $(ask backdropState) == *'"reduced":true'* ]] || fail "Less motion did not enable reduced mode ($(ask backdropState))"
+holds_still "under Less motion" workspace
+"$desk" say launcher; sleep 0.6
+"$desk" key ">more motion"; sleep 0.5
+"$desk" key -k Return; sleep 0.8
+wait_rest 80
+echo "ok: holds still under Less motion"
+}
+
+switch() {
+[ "$(ask living)" = "true" ] || fail "expected living=true before toggle, got $(ask living)"
+"$desk" key -M logo -M ctrl -M shift -k w -m shift -m ctrl -m logo
+sleep 0.6
+[ "$(ask living)" = "false" ] || fail "M-C-S-w did not toggle living off (got $(ask living))"
+grep -q '"living":false' "$dir/home/.local/state/island.json" || fail "living=false was not saved to island.json"
+# Switched off, the moon first glides back to where the still picture has it.
+wait_rest 80
+sleep 0.3
+holds_still "while living was off" workspace
+"$desk" key -M logo -M ctrl -M shift -k w -m shift -m ctrl -m logo
+sleep 0.6
+[ "$(ask living)" = "true" ] || fail "M-C-S-w did not toggle living back on"
+grep -q '"living":true' "$dir/home/.local/state/island.json" || fail "living=true was not saved to island.json"
+echo "ok: M-C-S-w switches living wallpapers off and on, and remembers the choice"
+}
+
+[ $# -gt 0 ] || set -- scenes still switch
+for part in "$@"; do "$part"; done
+
+cp "$dir/island.log" "$out/living-island.log"
+if grep -Ei 'failed to load|binding loop|TypeError|ReferenceError|spring was dropped|shader.*failed|not assigned a valid texture provider' "$out/living-island.log"; then
+  fail "QML/shader errors found in island.log"
+fi
+echo "ok: zero QML or shader errors in island.log"

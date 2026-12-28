@@ -1,0 +1,46 @@
+nvim/.config/nvim/plugin
+lazygit/.config/lazygit/state.yml
+video/
+
+watari/target/
+suikin/target/
+# Sources on their way, while setup.sh fetches them.
+/.fetch/
+# What setup.sh keeps for its next run, and its logs.
+/.setup/
+
+# Written while the desktop runs, by watari and the island.
+niri/.config/niri/accent.kdl
+niri/.config/niri/calm.kdl
+niri/.config/niri/theme.kdl
+niri/.config/niri/pointer.kdl
+niri/.config/niri/screens.kdl
+niri/.config/niri/digits.kdl
+niri/.config/niri/hyper.kdl
+niri/.config/niri/ground.kdl
+niri/.config/niri/quiet.kdl
+niri/.config/niri/deep.kdl
+ghostty/.config/ghostty/shell
+ghostty/.config/ghostty/theme
+ghostty/.config/ghostty/fonts
+ghostty/.config/ghostty/water
+btop/.config/btop/themes/xw.theme
+television/.config/television/themes/
+lazygit/.config/lazygit/xw.yml
+quickshell/.config/quickshell/island/**/qmldir
+# A file on its way to its name, left if Watari is killed in that moment.
+.watari-*
+tests/check/.snap-now
+niri/.config/niri/without-own.kdl
+niri/.config/niri/live.kdl
+niri/.config/niri/live-own.kdl
+niri/.config/niri/live-keys.kdl
+
+# Yours (docs/ARCHITECTURE.md, "Your own, apart from the repo"). They are in here
+# when stow has linked the whole folder into the home.
+fish/.config/fish/own.fish
+fish/.config/fish/fish_variables
+niri/.config/niri/own.kdl
+hypr/.config/hypr/own.lua
+ghostty/.config/ghostty/own
+kanshi/.config/kanshi/own

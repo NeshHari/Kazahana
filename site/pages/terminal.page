@@ -1,0 +1,52 @@
+title: Terminal
+seek: Ghostty, fish and starship in one theme
+group: Every day
+order: 325
+says: Ghostty with fish and starship, themed along with the rest of the desktop.
+find: ghostty fish starship shell neovim btop yazi atuin lazygit nushell demo cursor fluid typing
+---
+{M-<Return>} opens [Ghostty](https://ghostty.org) with [fish](https://fishshell.com) and [starship](https://starship.rs). {M-t} toggles a small floating terminal for quick commands.
+
+*Note: all windows belong to one Ghostty process, which makes new ones open faster. The downside is that a crash closes all of them.*
+
+Your own Ghostty settings go into `~/.config/ghostty/own`.
+
+## Changing the Shell
+
+```sh
+watari shell nu
+```
+
+`fish`, `zsh` and `bash` work too. This applies to new terminals only. The login shell of your account is not changed, so a broken shell config cannot lock you out.
+
+## Typing Effect
+
+{M-C-S-t} toggles a fluid that follows the cursor. Its strength is set with `watari typing strength quiet`, `clear` or `strong`.
+
+It is off by default, because the focused terminal has to be redrawn continuously while it is on. It pauses on battery.
+
+## Demo Programs
+
+The programs in the screenshots are not dependencies, so they are only installed on request:
+
+```sh
+./setup.sh demo
+```
+
+| Program | Purpose |
+| --- | --- |
+| [Neovim](https://github.com/neovim/neovim/) with lazy | editor |
+| [yazi](https://yazi-rs.github.io) | file manager, on `y` |
+| [btop](https://github.com/aristocratos/btop) | system monitor |
+| [lazygit](https://github.com/jesseduffield/lazygit) and [delta](https://github.com/dandavison/delta) | git |
+| [atuin](https://atuin.sh) | shell history, on {=Ctrl+R}. Stays on this machine |
+| [eza](https://github.com/eza-community/eza), [zoxide](https://github.com/ajeetdsouza/zoxide), [television](https://github.com/alexpasmantier/television) | `ls`, `z` to jump to a folder by part of its name, and fuzzy finding |
+| [fastfetch](https://github.com/fastfetch-cli/fastfetch) | shown in the first terminal |
+
+All of them follow the theme. Neovim downloads its plugins on first launch. [What these programs send](privacy#the-programs-of-demo)
+
+::shot desktop | Three windows with terminal programs, side by side in tiles | Terminal programs in the current theme. | all
+
+## Switching Desktops
+
+Whatever runs in a terminal survives a switch to niri or Hyprland and back. [Persistent terminals](watari#persistent-terminals)

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Yoake and Susuki on the lock: where the bird, its branch and the text stand on every shape of screen, and text readable on the real pictures by night and by day, living and still.
+#   w-door-ukiyo [sums readable]
+set -eu
+here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../.." && pwd)
+desk=$here/desk tools=$here/.tools out=${CHECK_OUT:-$(mktemp -d)}/door-ukiyo
+PATH="$tools/bin:$PATH"; mkdir -p "$out"
+fail() { echo "FAILED: $*"; exit 1; }
+parts=("$@"); [ $# -gt 0 ] || parts=(sums readable)
+
+sums() { node "$here/w-door-ukiyo.mjs" "$repo" || fail "the layout of the two places is wrong"; }
+
+readable() {
+  local table=$out/table island=$repo/quickshell/.config/quickshell/island shots= t s f
+  rm -rf "$table"; mkdir -p "$table"
+  for f in Theme.qml Look.qml Watched.qml shelf.mjs sky.mjs themes seseragi door; do cp -rL "$island/$f" "$table/"; done; cp "$here/w-door-scene.qml" "$table/door-table.qml"
+  cp "$repo/docs/art/logo-dark.svg" "$out/logo-bird.svg"
+  # With many letters typed, so that everything that could get in the way is shown.
+  for t in {ukiyo,gruvbox}{,-light}/{yoake,susuki}; do for s in 1920x1080 1280x800 3440x1440 1080x1920; do shots+="${t/\//-}-$s|$s|$t|awake|30;"; done; done
+  trap '"$desk" stop' EXIT; "$desk" start 1280x800 >"$out/desk.log" 2>&1 || { tail "$out/desk.log"; exit 1; }
+  # Once living, and once as still pictures cropped to the screen, where the disc and the water are elsewhere.
+  for still in "" 1; do
+  [ -z "$still" ] || { sed -i 's/id: wall; anchors/id: wall; living: false; anchors/' "$table/door-table.qml"; grep -q "wall; living: false" "$table/door-table.qml" || fail "the wall cannot be made to stand still"; }
+  "$desk" run env __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+    WALLPAPERS="$repo/wallpapers/wallpapers" DO=pictures OUT="$out" ART="$repo/docs/art" SHOTS="$shots" timeout 200 qs -p "$table/door-table.qml" --no-color >"$out/log" 2>&1 || { tail -5 "$out/log"; fail "no pictures"; }
+  if grep -Ei 'binding loop|TypeError|ReferenceError|Cannot assign|ShaderEffect.*(fail|error)|could not be loaded' "$out/log" | grep -v 'Memory is not defined'; then fail "errors in the log"; fi
+  STILL=$still SHOTS=$shots node "$here/w-door-ukiyo.mjs" "$repo" >"$out/rooms.json" || fail "cannot work out where the text stands"
+  python3 - "$out" "${still:+still}" <<'P' || fail "text is not readable on every picture"
+import json, subprocess, sys
+out = sys.argv[1]
+lum = lambda c: sum(k * (v / 12.92 if v <= .04045 else ((v + .055) / 1.055) ** 2.4) for k, v in zip((.2126, .7152, .0722), c))
+bad, least = 0, {}
+for name, it in json.load(open(out + "/rooms.json")).items():
+    for room, r in it["rooms"].items():
+        ink = it["ink" if room == "timeRoom" else "ground"]; i = lum([int(ink[k:k + 2], 16) / 255 for k in (1, 3, 5)])
+        # In patches the size of a letter: a single star or firefly does no harm, an edge across many does.
+        w, h = int(r["width"]), int(r["height"]); across, down = max(8, w // 24), max(2, h // 24)
+        raw = subprocess.run(["magick", f"{out}/{name}.png", "-crop", f"{w}x{h}+{int(r['x'])}+{int(r['y'])}", "+repage", "-resize", f"{across}x{down}!", "-depth", "8", "rgb:-"], capture_output=True, check=True).stdout
+        c = sorted((max(i, l) + .05) / (min(i, l) + .05) for l in (lum([v / 255 for v in raw[k:k + 3]]) for k in range(0, len(raw), 3)))
+        worst = c[len(c) // 50]; least[room] = min(least.get(room, (99, "")), (worst, name))
+        if worst < 4.5: print(f"  {name} {room}: {worst:.1f} to 1, 4.5 needed"); bad += 1
+print(f"  the least{' on still pictures' if sys.argv[2] else ''}: " + ", ".join(f"{room} {v:.1f} ({n})" for room, (v, n) in least.items()))
+if not bad: print("ok: time, field and edge can be read on both pictures, night and day, on four shapes of screen" + (", still ones too" if sys.argv[2] else ""))
+sys.exit(bad > 0)
+P
+  done
+}
+for p in "${parts[@]}"; do $p; done

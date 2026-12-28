@@ -1,0 +1,68 @@
+# Room to spare (src/yutori.rs): what Minato leaves out when memory is short or frames take too long, that it
+# goes and comes back without a jump, and what it does not do for nobody.
+. "$MINATO_HERE/checks/common"
+export MINATO_GROUND=e08040
+main=$TRY_DIR
+room() { mkdir -p "$TRY_DIR/run/watari"; echo "{\"room\":\"$1\",\"work\":\"free\",\"power\":\"mains\",\"full\":false,\"why\":\"\"}" >"$TRY_DIR/run/watari/new"; mv "$TRY_DIR/run/watari/new" "$TRY_DIR/run/watari/yutori"; }
+# as the island says that its start is done
+started() { mkdir -p "$TRY_DIR/run/watari"; echo 1 >"$TRY_DIR/run/watari/started-$(sed -n 's/^minato: WAYLAND_DISPLAY=//p' "$TRY_DIR/minato.log" | tail -1)"; }
+draws() { run python3 "$MINATO_HERE/checks/patch.py" "$@" >/dev/null 2>&1 & }
+step() { ask yutori | sed -E 's/.*step ([0-9]).*/\1/'; }
+on_step() { [ "$(step)" = "$1" ]; }
+there() { ask yutori | grep -c "glass $1 shadow $2"; }
+all_there() { [ "$(there "$@")" = 1 ]; }
+# still [PIXELS]: two pictures a moment apart are the same, but for so many pixels. How long a window takes to its place depends on the machine.
+still() { look; cp "$TRY_DIR/now.png" "$TRY_DIR/was.png"; sleep 0.4; look; [ "$(differs was)" -le "${1:-0}" ]; }
+differs() { magick compare -metric AE "$TRY_DIR/$1.png" "$TRY_DIR/now.png" null: 2>&1 | sed 's/[ .].*//'; }
+# the shades of red at $spot in 60 pictures in a row, and the largest step from one to the next
+film_long() { rm -f "$TRY_DIR"/long-*; for n in $(seq 100 159); do o shot "$TRY_DIR/long-$n.png"; sleep 0.04; done; sleep 1; magick "$TRY_DIR"/long-*.png -format "%[fx:round(255*p{$spot}.r)]\n" info: >"$TRY_DIR/steps"; }
+jump() { awk 'NR > 1 { d = $1 - l; if (d < 0) d = -d; if (d > m) m = d } { l = $1 } END { print m + 0 }' "$TRY_DIR/steps"; }
+
+# frames that take too long, with a Minato of its own: beside this one, for `try` ends all that is below it
+frames() {
+  export TRY_DIR=$main-frames MINATO_YUTORI=on; mkdir -p "$TRY_DIR"; cp "$main"/xmonad-* "$TRY_DIR/"; trap '"$try" stop' EXIT
+  "$try" start 640x400; "$try" window one '#3060e0'; echo "slow 25" >"$TRY_DIR/run/minato-faults"; sleep 1
+  for n in $(seq 100); do o pointer $((100 + n * 3)) 200; sleep 0.03; done
+  is "slow frames while the desktop starts cost nothing" "$(step)" 0; started
+  for n in $(seq 100); do o pointer $((100 + n * 3)) 200; sleep 0.03; done
+  is "frames that take too long cost the shadows too" "$(step)" 2
+  echo "slow 0" >"$TRY_DIR/run/minato-faults"; sleep 12; is "nothing comes back at once" "$(step)" 2
+  for _ in 1 2 3; do until_ on_step 0; done; until_ all_there 1.00 1.00; is "but once it is calm" "$(step)" 0; clean
+}
+frames >"$main/frames.said" 2>&1 & frames=$!
+
+MINATO_YUTORI=room MINATO_SPEED=0.25 "$try" start 960x540
+"$try" window one '#3060e0'; sleep 1
+draws glass glass 0 com.mitchellh.ghostty; glass=$!; sleep 1.5
+o pointer 700 250; sleep 0.3; o key logo+shift+t; sleep 1; o pointer 5 5; until_ still
+cp "$TRY_DIR/now.png" "$TRY_DIR/full.png"; read -r x y w h < <(window "$(ask windows | grep 'focused true' | cut -d' ' -f2)" | sed -E 's/^window [0-9]+ at [^{]*\{ x: (-?[0-9]+), y: (-?[0-9]+), width: ([0-9]+), height: ([0-9]+).*/\1 \2 \3 \4/')
+spot=$((x + w / 4)),$((y + h / 2)); blue=$(at $spot)
+is "with nothing said everything is drawn" "$(step) $(there 1.00 1.00)" "0 1"
+
+room tight; sleep 1.5; is "while the desktop starts, short memory takes nothing" "$(step) $(there 1.00 1.00)" "0 1"
+room none; until_ on_step 1; is "unless it runs out" "$(step)" 1; room tight; until_ on_step 0; until_ all_there 1.00 1.00
+started; film_long; until_ all_there 0.00 1.00; look
+is "memory is short: the glass of a window over others shows the wallpaper" "$(step) $([ "$(at $spot)" != "$blue" ] && echo another)" "1 another"
+is "it changes little by little (by $(jump) of 255 at most)" "$([ "$(jump)" -le 12 ] && [ "$(sort -u "$TRY_DIR/steps" | wc -l)" -ge 8 ] && echo yes)" yes
+room usual; film_long; until_ all_there 1.00 1.00; look
+is "and back in the same way (by $(jump) at most)" "$([ "$(jump)" -le 12 ] && [ "$(sort -u "$TRY_DIR/steps" | wc -l)" -ge 8 ] && echo yes)" yes
+is "to the very same picture" "$(differs full)" 0
+for bad in '' '{' '{"room":7}' nonsense; do echo "$bad" >"$TRY_DIR/run/watari/yutori"; done; sleep 0.5; is "what it cannot read is no reason" "$(step)" 0
+room none; until_ on_step 1; rm "$TRY_DIR/run/watari/yutori"; until_ on_step 0; is "nor is a file that is gone" "$(step)" 0
+
+# what nobody sees
+blur() { ask memory | grep -oE '[(, ]blur [0-9]+' | grep -oE '[0-9]+' || echo 0; }
+is "glass has its textures" "$([ "$(blur)" -gt 2 ] && echo yes)" yes
+draws stubborn board 16; until_ all_there 1.00 1.00; sleep 1; o pointer 5 5; until_ still 200; cp "$TRY_DIR/now.png" "$TRY_DIR/three.png"; o key logo+2
+# The window draws sixty times a second, so a second and a half without a frame says enough. How long the change of workspace takes depends on the machine.
+costs() { ask stats >/dev/null; sleep 1.5; cost=$(ask stats | grep -oE 'frames [0-9]+ empty [0-9]+'); [ "$cost" = "frames 0 empty 0" ]; }
+until_ costs; is "a hidden window that draws all the time costs no frame" "$cost" "frames 0 empty 0"
+is "nor does it keep a second buffer for it" "$(ask memory | grep -cE '[(, ]last ')" 0
+hidden() { ask memory | grep -oE 'hidden [0-9]+' | cut -d' ' -f2 || true; }
+is "with room, the pictures of hidden windows stay" "$([ "$(hidden)" -ge 1 ] && echo yes)" yes
+room tight; none_hidden() { [ -z "$(hidden)" ]; }; until_ none_hidden; is "without, they go" "$(hidden)" ""
+no_blur() { [ "$(blur)" = 0 ]; }; until_ no_blur; is "ten seconds later the glass has given its textures back" "$(blur)" 0
+room usual; o key logo+1; until_ all_there 1.00 1.00; sleep 1; o pointer 5 5; until_ still 200; off=$(differs three)
+is "back on the workspace it all is as it was, but for the patch that blinks ($off pixels)" "$([ "$off" -le 200 ] && echo yes)" yes
+clean
+wait $frames; cat "$main/frames.said"

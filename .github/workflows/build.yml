@@ -1,0 +1,72 @@
+# Builds and tests Minato, Watari, Utakata and the patched xmonad on Arch (x86_64), and the packages of
+# Minato and Utakata.
+#
+# Runs only by hand: Actions, "Build on Arch", "Run workflow". The first run takes about half an hour. It can
+# only read the repo and has no secrets. The actions are pinned by commit, and Arch by its digest.
+name: Build on Arch
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    # archlinux:base-devel of December 2026. The first step updates it, as Arch does not support partial updates.
+    container: archlinux@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36
+    timeout-minutes: 60
+    strategy:
+      # If one part fails the others go on, so that one run shows everything that is wrong.
+      fail-fast: false
+      matrix:
+        include:
+          - part: minato
+            needs: ""
+          - part: watari
+            needs: rust pkgconf fontconfig ffmpeg libxkbcommon jq
+          - part: utakata
+            needs: ""
+          - part: xmonad
+            needs: stack gcc gmp make pkgconf libxkbcommon libx11 libxext libxinerama libxrandr libxss
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Update Arch
+        run: |
+          pacman -Sy --noconfirm --needed archlinux-keyring
+          pacman -Su --noconfirm --needed git namcap $NEEDS
+        env:
+          NEEDS: ${{ matrix.needs }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Only the libraries matter here: our own code is built anew each time.
+      - uses: actions/cache@2c8a9bd7457de244a408f35966fab2fb45fda9c8 # v6.0.0
+        with:
+          path: |
+            /home/builder/.cargo/registry
+            /home/builder/.stack
+            ${{ matrix.part }}/target
+            ${{ matrix.part }}/pkg/src/target
+          key: ${{ matrix.part }}-${{ hashFiles(format('{0}/Cargo.lock', matrix.part), 'xmonad/.config/xmonad/stack.yaml*', 'patches/*') }}
+      # makepkg refuses to run as root.
+      - name: Add a user for the build
+        run: |
+          useradd --no-create-home builder
+          echo 'builder ALL=(ALL) NOPASSWD: /usr/bin/pacman' | install -m440 /dev/stdin /etc/sudoers.d/builder
+          # Containers have no machine id, and utakata needs one to tell notes of different machines apart.
+          systemd-machine-id-setup
+          mkdir -p /home/builder
+          chown -R builder: /home/builder .
+      - name: Build and test
+        run: runuser -u builder -- env HOME=/home/builder .github/build "$PART"
+        env:
+          PART: ${{ matrix.part }}

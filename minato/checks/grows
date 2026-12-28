@@ -1,0 +1,25 @@
+# A window that says only later how small it can be, and is larger than its place from then on. xmonad
+# asks for no new size, since the place is the same.
+. "$MINATO_HERE/checks/common"; . "$MINATO_HERE/heard"
+HEARS=button
+"$try" start 1280x800
+middle() { read -r x y w h <<<"$(box "$1")"; echo "$((x + w / 2)) $((y + h / 2))"; }
+click() { o pointer "$@"; sleep 0.3; o press left; o release left; }
+tell a '#89b4fa' grow; until_ windows 1; tell b '#a6e3a1' grow; until_ windows 2; rest
+read -r xa _ <<<"$(box 1)"; read -r xb _ <<<"$(box 2)"
+if [ "$xa" -lt "$xb" ]; then left=1 right=2 colour=a6e3a1 name=b; else left=2 right=1 colour=89b4fa name=a; fi
+place=$(box $left); beside=$(box $right); read -r x y w h <<<"$beside"
+click $(middle $left); sleep 1.5; rest
+is "one that grows in its tile is cut off there" "$(box $left)" "$place"
+is "and the one beside it is as it was" "$(look; at $((x + 60)),$((y + h / 2))) $(box $right)" "$colour $beside"
+forget a b; o pointer $((x + 60)) $((y + h / 2)); sleep 0.3; o press right; o release right
+is "and has the clicks at its edge" "$(sleep 0.5; heard $name | grep -c 'button 0x111 1')" 1
+is "nothing in Minato failed" "$("$try" log | grep -c 'panicked at')" 0
+"$try" stop
+
+# A dialog floats over the tiles: it is seen whole.
+"$try" start 1280x800
+tell a '#89b4fa'; until_ windows 1; tell b '#a6e3a1' grow; until_ windows 2; rest
+o key logo+shift+t; rest; click $(middle 2); big() { [ "$(box 2 | cut -d' ' -f3,4)" = "900 700" ]; }; until_ big
+is "one that floats and grows is seen whole" "$(box 2 | cut -d' ' -f3,4)" "900 700"
+clean

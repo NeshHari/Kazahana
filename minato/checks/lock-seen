@@ -1,0 +1,29 @@
+# What is typed at the lock goes to a lock surface that can be seen, or nowhere. Two screens.
+. "$MINATO_HERE/checks/common"
+mkfifo "$TRY_DIR/words" 2>/dev/null || true; exec 7<>"$TRY_DIR/words"; : >"$TRY_DIR/locker.log"
+# the last key it heard, if any came since the one before
+heard() { tail -n +"$((from + 1))" "$TRY_DIR/locker.log" | grep '^key' | tail -1; }
+hears() { local n from; from=$(wc -l <"$TRY_DIR/locker.log"); for n in $(seq 30); do o key a; sleep 0.1; [ -z "$(heard)" ] || break; done; heard; }
+shows() { [ "$(look "$2"; at 100,100)" = "$1" ]; }
+trap 'pkill -KILL -f "$MINATO_HERE/checks/locker.py fab387" || true; "$try" stop' EXIT
+
+"$try" start 640x480,512x384
+"$try" window one '#89b4fa'; until_ seen_at 320,240 89b4fa; o pointer 300 200
+run setsid python3 "$MINATO_HERE/checks/locker.py" fab387 blank >>"$TRY_DIR/locker.log" 2>&1 <"$TRY_DIR/words" &
+minato_locked() { "$try" log | grep -q '^minato: locked'; }; until_ minato_locked; sleep 0.3
+is "one that draws nothing leaves the screens black" "$(look HEADLESS-1; at 100,100) $(look HEADLESS-2; at 100,100)" "000000 000000"
+o key a; o key b; sleep 0.5
+is "and hears no key" "$(grep -c '^key' "$TRY_DIR/locker.log")" 0
+echo draw >&7; until_ shows fab387 HEADLESS-1; until_ shows fab387 HEADLESS-2
+is "once it is seen it does" "$(hears)" "key 30 on 1"
+
+o unplug HEADLESS-1; sleep 1
+is "its screen is pulled out: the other lock surface has the keys" "$(hears)" "key 30 on 2"
+o plug 800x600; until_ shows 000000 HEADLESS-3; o pointer 700 200; sleep 0.5
+is "a new screen without a lock surface is black, and takes none away" "$(look HEADLESS-3; at 100,100) $(hears)" "000000 key 30 on 2"
+echo draw >&7; until_ shows fab387 HEADLESS-3
+is "and shows it once it is drawn" "$(look HEADLESS-3; at 100,100)" fab387
+o pointer 300 200; sleep 0.3; run wlopm --off HEADLESS-2; sleep 0.5
+is "its screen is turned off: a lit one has the keys" "$(hears)" "key 30 on 3"
+run wlopm --on HEADLESS-2; sleep 0.5
+is "nothing in Minato failed" "$("$try" log | grep -c 'panicked at')" 0

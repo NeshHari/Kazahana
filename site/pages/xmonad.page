@@ -1,0 +1,28 @@
+title: xmonad on Wayland
+seek: xmonad on Wayland: how it runs without an X server
+short: On Wayland
+group: XMonad Starter Kit
+order: 170
+says: How xmonad runs without an X server, what happens when something fails, and what other programs can ask of it.
+find: xmonad river protocol port patches fork restart recompile compile error crash send message
+---
+! xmonad decides where the windows go, and Minato draws them. In between are the protocols of the compositor River, which Minato implements: they let a separate program manage the windows.
+
+Your config does not notice. `X`, `ManageHook`, `LayoutClass`, `sendMessage` and `windows` are the same, and so is the module you import them from. What Wayland itself does not have, e.g. window classes or a root window, is listed for each [module](modules).
+
+## Error Handling
+::find restart reload recompile troubleshooting
+
+- **Compile errors:** {M-q} builds the config and does a test run first. If it does not compile, or a key is bound twice, a notification shows the file and line, and the old binary keeps running.
+- **Exceptions at runtime:** the action is rolled back and logged to `~/.local/state/xw/xmonad.log`. The other parts are not affected.
+- **Crashes:** xmonad restores workspaces, layouts with their sizes, floating windows, tabs and minimised windows, as the state is saved after every change. This took about 30 ms in a VM, measured before the move to Minato.
+
+## External Commands
+
+`xmonad --send` sends a message to the running instance. The [named commands](commands#xmonad) cover most cases. These are the rest:
+
+::table docs/XMONAD.md | What programs can ask of it
+
+## Origin of the Port
+
+xmonad, xmonad-contrib and xmonad-extras come from [their own repositories](https://github.com/xmonad), and the patches in the folder `patches` carry them to Wayland. The port began in the forks by [code-affinity](https://github.com/code-affinity/xmonad) and [mgsloan](https://github.com/mgsloan/xmonad-contrib).

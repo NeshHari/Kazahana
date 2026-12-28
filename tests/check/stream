@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Moving between widgets: Tab and Shift+Tab reach them all and wrap round at the
+# ends. In slow motion: a step reversed halfway, several in a hurry, a far one by
+# name, and one dragged in with the pointer. Nothing may jump, and the middle is
+# never blank.
+#
+#   tests/check/stream     about a minute
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}/stream
+PATH="$here/.tools/bin:$PATH"
+rm -rf "$out"; mkdir -p "$out"
+trap '"$desk" stop' EXIT
+DESK_ENV="ISLAND_TRACE=1" "$desk" start 1600x1000 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+ask() { timeout 10 "$desk" run qs ipc -c island call island "$@"; }
+key() { "$desk" key "$@"; }
+now() { ask stream | python3 -c 'import json,sys; print(json.load(sys.stdin).get("name",""))'; }
+rest() { for _ in $(seq 300); do [ "$(ask moving)" = 0 ] && return; sleep 0.05; done; echo "FAILED: it does not come to rest"; exit 1; }
+until_() { for _ in $(seq 60); do [ "$(now)" = "$1" ] && return; sleep 0.03; done; echo "FAILED: $1 did not come (there is '$(now)')"; exit 1; }
+"$desk" say living
+# beside NAME N: the widget N places after NAME in the list, or before it if N is negative.
+mapfile -t names < <("$here/contracts" --names widgets)
+beside() { local i; for i in "${!names[@]}"; do [ "${names[i]}" != "$1" ] || echo "${names[(i + $2 + ${#names[@]}) % ${#names[@]}]}"; done; }
+
+"$desk" say today; until_ today; "$desk" keyed
+for n in "${names[@]:1}" today; do key -k Tab; until_ "$n"; done
+for n in "$(beside today -1)" "$(beside today -2)" "$(beside today -3)"; do key -M shift -k Tab -m shift; until_ "$n"; done
+echo "ok: Tab goes through all ${#names[@]} and wraps round, Shift Tab goes back"
+key -k Escape; rest; [ -z "$(ask panel)" ] || { echo "FAILED: Escape leaves it open"; exit 1; }
+"$desk" say day; until_ clock; "$desk" keyed; key -k Escape; rest
+
+speed=0.12; ask speed $speed
+scene() { rest; sleep 0.1; echo "$1 $(date +%s%3N)" >>"$out/scenes"; }
+"$desk" say today; rest; sleep 0.4
+scene step; key -k Tab; sleep 1; rest
+scene turn; key -k Tab; sleep 1.2; key -M shift -k Tab -m shift; sleep 1; until_ "$(beside today 1)"
+scene hurry; for _ in 1 2 3 4 5 6; do key -k Tab; sleep 0.3; done; sleep 0.5; until_ "$(beside today 7)"
+scene far; ask open today; sleep 1; until_ today
+rest; sleep 0.5
+# Dragged far enough it goes on to the next widget, otherwise it comes back.
+# The scene after the drag begins when vinput reports the release. On a busy machine that comes late, and
+# movement by the pointer before it would count as a jump.
+lifts() {
+  for _ in $(seq 200); do
+    ! grep -q "^$1 " "$dir/vinput.log" || { sed -n "s/^\($1 [0-9]*\).*/\1/p" "$dir/vinput.log" >>"$out/scenes"; return; }
+    sleep 0.05
+  done
+  echo "FAILED: the pointer was never released for '$1'"; exit 1
+}
+drag() { { printf 'm 800 300 1600 1000\ns 60\nb 272 1\ns 40\n'; for i in $(seq 1 24); do printf 'm %s 300 1600 1000\ns 25\n' $((800 - i * $1)); done; printf 's 250\nt %s\nb 272 0\n' "$2"; } >"$dir/kin"; lifts "$2"; sleep 0.3; }
+scene hand; drag 18 letgo; sleep 0.5; until_ "$(beside today 1)"
+scene hand; drag 4 comeback; sleep 0.6; until_ "$(beside today 1)"
+scene close; ask close; rest
+ask speed 1
+cp "$dir/island.log" "$out/island.log"
+python3 "$here/jolts.py" "$out/scenes" "$out/island.log" "$speed"
+if grep -Ei 'binding loop|TypeError|ReferenceError|spring was dropped' "$out/island.log"; then echo "FAILED: errors in island.log"; exit 1; fi

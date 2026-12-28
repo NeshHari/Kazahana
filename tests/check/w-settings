@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# The settings page: every setting changed by keys and by pointer, applied at once, in Utakata too, and kept over a restart.
+#
+#   LOOK=dark,light SIZE=1280x800 w-settings     only takes pictures of the page and its lists, in these themes
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"; . "$here/pointer.sh"
+rm -rf "$out"; mkdir -p "$out/bin"
+more=${UTAKATA_TOOLS:-$HOME/utakata-tools}
+[ -d "$more" ] || more=$(readlink -f "$here/.tools")
+for p in "$more"/lib/pkgconfig "$more"/share/pkgconfig; do [ ! -d "$p" ] || export PKG_CONFIG_PATH=$p:${PKG_CONFIG_PATH:-}; done
+(cd "$repo/utakata" && PATH="$PATH:$more/bin" cargo build -q --release -p utakata) || { echo "FAILED: utakata is not built"; exit 1; }
+bin=$(mktemp -d); ln -s "${CARGO_TARGET_DIR:-$repo/utakata/target}/release/utakata" "$bin/utakata"
+printf '{"living":false}' >"$bin/seed.json"
+export DESK_PATH=$bin DESK_STATE=$bin/seed.json DESK_ENV="LC_ALL=de_CH.UTF-8"
+size=${SIZE:-1600x1000}; screen="${size/x/ }"; begin "$size"; trap '"$desk" stop; rm -rf "$bin"' EXIT
+home=$dir/home state=$dir/home/.local/state toml=$dir/home/.config/utakata/utakata.toml
+mkdir -p "$state/watari"; echo '{"base":"EUR","date":"2026-12-22","asked":'"$(date +%s)"'000,"rates":{"EUR":1,"USD":1.25,"GBP":0.8,"JPY":160,"CHF":0.95}}' >"$state/watari/rates.json"
+
+ipc() { timeout 10 "$desk" run qs ipc -c island call "$@"; }
+_is() { ipc settings state | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$1" 2>/dev/null; }
+is() { wait_ _is "$1" || fail "this does not hold: $1. It is $(ipc settings state)"; }
+kept() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit(0 if eval(sys.argv[2]) else 1)' "$state/island.json" "$1" 2>/dev/null; }
+keeps() { wait_ kept "$1" || fail "this is not saved: $1. The file has $(cat "$state/island.json")"; }
+# there WHAT [NTH]: where a text or a name is on the page.
+_there() { local p; read -ra p <<<"$(ipc click spot "$1" "${2:-0}")"; [ ${#p[@]} = 4 ] && echo "${p[0]} ${p[1]}"; }
+there() { rest; place _there "$@"; }
+press() { click $(there "$@"); }
+to() { for _ in $(seq 16); do _is "s['at']=='$1'" && return; key -k Down; sleep 0.1; done; fail "Down does not get to $1"; }
+page() { ask open settings; opened settings; rest; }
+away() { key -k Escape; opened ""; }
+in_utakata() { [ "$("$desk" run env XDG_STATE_HOME="$state" utakata settings get currency)" = "$1" ]; }
+money() { watari_ utakata settings set currency "$1" >/dev/null; }
+watari_() { "$desk" run env XDG_STATE_HOME="$state" "$@"; }
+
+if [ -n "${LOOK:-}" ]; then
+  for t in ${LOOK//,/ }; do
+    theme "$t"; page; shot page; to accent; shot accent
+    for l in font code currency; do to $l; key -k Return; is "s['list']=='$l'"; sleep 0.3; shot $l; [ $l != currency ] || { key "doll"; sleep 0.3; shot typed; key "zz"; sleep 0.3; shot none; key -k Escape; }; key -k Escape; is "s['list']==''"; done
+    to more; key -k Right; shot more; away
+  done
+  clean; exit
+fi
+
+# A copy of the island, with a font set and a code font that are not installed.
+rm "$home/.config/quickshell"; cp -rL "$repo/quickshell/.config/quickshell" "$home/.config/quickshell"
+python3 - "$home/.config/quickshell/island/themes" <<'PY'
+import json, sys
+p = f"{sys.argv[1]}/dark.json"; t = json.load(open(p))
+t["fontSets"].append({**t["fontSets"][0], "name": "gone", "label": "Gone", "display": "No Such Face"}); json.dump(t, open(p, "w"))
+p = f"{sys.argv[1]}/faces.json"; f = json.load(open(p)); of = {"licence": "SIL OFL 1.1", "from": "https://example.org/face"}
+f["faces"]["No Such Face"] = of; f["code"].append({"name": "gone", "label": "Gone", "family": "No Such Face", **of}); json.dump(f, open(p, "w"))
+PY
+again() { rest; sleep 0.6; ask again || true; sleep 1; for _ in $(seq 60); do ask panel >/dev/null 2>&1 && break; sleep 0.25; done; risen; sleep 1.5; }
+again
+
+# --- The currency: one setting for two programs.
+key -M logo -M alt -k comma -m alt -m logo; opened settings; rest; shot page
+is "s['money']=='CHF'"; grep -qx 'currency = "CHF"' "$toml" || fail "a new file does not have the currency of the system's region"
+to currency; key -k Return; is "s['list']=='currency' and s['many']>25 and s['chosen']=='CHF'"; key pound; is "s['many']>=1 and s['chosen']=='GBP'"; shot typed
+key -k Return; is "s['list']=='' and s['money']=='GBP'"; in_utakata GBP || fail "Utakata does not use it"
+grep -qx 'currency = "GBP"' "$toml" || fail "it is not in utakata's file"
+key -k Return; is "s['list']=='currency'"; key yen; is "s['chosen']=='JPY'"; key -k Escape; is "s['typed']=='' and s['many']>25"; key -k Escape; is "s['list']=='' and s['money']=='GBP'"
+ok "it starts as the region's own currency, is found by a word and chosen by keys, also in Utakata, and Escape changes nothing"
+away
+ask open convert; shown convert; "$desk" keyed convert; key "100 usd"; says "s['unit']=='GBP' and s['shown']=='64.00'"
+money JPY; says "s['unit']=='JPY'"
+ok "an open converter follows, also when the currency is set in Utakata"
+key -k Escape; key -k Escape; opened ""
+# An open note in Utakata: its sum is shown in the new currency, so a picture of it changes.
+money EUR; key -M logo -M ctrl -k n -m ctrl -m logo; sleep 2; key "1000 EUR + 250 USD ="; key -k Return; sleep 1.5
+# The note's text alone: below the bar, and above the hints at its foot, which go by themselves.
+note() { "$desk" shot "$out/$1.png"; magick "$out/$1.png" -gravity north -crop 60%x26%+0+70 +repage "$out/$1.png"; }
+unlike() { note now; [ "$(magick compare -metric AE -fuzz 4% "$out/$1.png" "$out/now.png" null: 2>&1 | awk '{print int($1)}')" -gt 60 ]; }
+alike() { ! unlike "$1"; }
+grep -rq "250 USD" "$home/.local/share/utakata/notes" || fail "Utakata's window has no note"
+note euro; page; press "Euro, EUR"; is "s['list']=='currency'"; press GBP; is "s['money']=='GBP'"; away; go 5 900; sleep 0.5
+wait_ unlike euro || fail "the open note does not follow"
+money EUR; wait_ alike euro || fail "the open note does not follow back to EUR"
+key -k Escape; sleep 0.6
+ok "chosen by the pointer, and an open note follows"
+
+# --- Sounds.
+page; to sounds; key -k Right; is "s['is']=='drop'"; keeps "s['sounds']=='drop'"
+press "sounds off"; is "s['at']=='sounds' and s['is']=='off'"; press "sounds drop"; is "s['is']=='drop'"
+sounds() { ipc sounds state | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$1"; }
+wait_ sounds "s['set']=='drop' and s['volume']==0.6" || fail "the sounds are not drop at 60 %: $(ipc sounds state)"
+to loud; key -k Left; is "s['loud']==0.55"; keeps "s['soundsVolume']==0.55"
+read -r x y <<<"$(there "how loud")"; click $((x + 60)) "$y"; is "s['loud']>0.65"; go "$x" "$y"; wheel -2; is "s['loud']!=0.55"; keeps "s['soundsVolume']==$(ipc settings state | python3 -c 'import json,sys; print(json.load(sys.stdin)["loud"])')"
+ok "sounds and their volume, by keys, click and wheel"
+
+# --- The fluid.
+fluid() { [ "$(watari_ watari typing)" = "$1" ]; }
+mkdir -p "$home/.config/ghostty"; cp -rL "$repo/ghostty/.config/ghostty/shaders" "$home/.config/ghostty/"
+to fluid; key -k Right; is "s['is']=='quiet'"; wait_ fluid "on, quiet" || fail "the fluid while typing is not as chosen; Watari has: $(watari_ watari typing)"
+press "fluid strong"; is "s['is']=='strong'"; wait_ fluid "on, strong" || fail "the fluid while typing is not as chosen; Watari has: $(watari_ watari typing)"
+ok "the fluid by keys and by pointer, and Watari has it"
+
+# --- The Hyper key.
+hyper() { grep -qx "$1" "$home/.config/minato/hyper" 2>/dev/null; }
+to hyper; is "s['is']=='caps'"; key -k Right; is "s['is']=='escape'"; wait_ hyper "keyboard hyper escape" || fail "Minato does not have it: $(cat "$home/.config/minato/hyper")"
+press "hyper off"; is "s['is']=='off'"; wait_ hyper "keyboard hyper off" || fail "Minato does not have it: $(cat "$home/.config/minato/hyper")"; shot hyper-off
+press "hyper caps"; is "s['is']=='caps'"; wait_ hyper "keyboard hyper caps" || fail "Minato does not have it: $(cat "$home/.config/minato/hyper")"; shot hyper
+ok "what Caps Lock does, by keys and by pointer, and the desktop has it"
+
+# --- Fonts. The first set is the theme's own; a font that is not installed cannot be chosen.
+fonts() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit(0 if eval(sys.argv[2]) else 1)' "$state/xw/fonts.json" "$1" 2>/dev/null; }
+watari_ watari fonts json >"$out/fonts.json"
+# pick sets|codes here|gone: the first one that is installed and not in use, or the first that is not installed, as "NAME LABEL".
+pick() { python3 -c 'import json,sys; f=json.load(open(sys.argv[1])); w=(f["worn"],f["code"]); print(next((e["name"]+" "+e["label"] for e in f[sys.argv[2]] if bool(e["missing"])==(sys.argv[3]=="gone") and e["name"] not in w and e.get("family") not in w), ""))' "$out/fonts.json" "$1" "$2"; }
+for l in font code; do
+  of=sets; [ $l = font ] || of=codes
+  here_=$(pick $of here) gone=$(pick $of gone)
+  to $l; key -k Return; is "s['list']=='$l' and s['chosen']==s['now']"; shot $l
+  [ -n "$gone" ] && press "${gone#* }"; sleep 0.4; is "s['list']=='$l'"; shot "$l-gone"; fonts "'${gone%% *}' in s.values()" && fail "a font that is not installed was applied"
+  if [ -n "$here_" ]; then
+    press "${here_#* }"; is "s['list']==''"; wait_ fonts "s" || fail "nothing is chosen in fonts.json"
+    [ $l = font ] && is "s['font']=='${here_%% *}'" || is "s['trouble']==''"
+    key -k Return; is "s['list']=='$l' and s['now']=='${here_%% *}'"; for _ in 1 2 3 4; do _is "s['chosen']=='$([ $l = font ] && echo mochi || echo jetbrains)'" && break; key -k Up; done
+    key -k Return; is "s['list']=='' and s['trouble']==''"; [ $l = code ] || is "s['font']=='mochi'"
+  else key -k Escape; is "s['list']==''"; fi
+  echo "   $l: chosen '$here_', refused '$gone'"
+done
+ok "fonts by pointer and by keys, but none that is not installed"
+
+# --- Appearance.
+to motion; key -k Right; keeps "s['calm']"; press "motion off"; keeps "not s['calm']"
+to accent; key -k Right; is "s['is']=='wallpaper'"; press "accent peach"; keeps "s['accent']=='peach'"; [ "$(ask accent | cut -d' ' -f1)" = peach ] || fail "the accent is $(ask accent)"
+to pointer; key -k Right; is "s['is']=='drop'"; keeps "s['pointer']=='drop'"; press "pointer arrow"; keeps "s['pointer']=='arrow'"; [ "$(sed -n 2p "$state/xw/pointer")" = arrow ] || { sleep 1; [ "$(sed -n 2p "$state/xw/pointer")" = arrow ]; } || fail "the pointer is $(cat "$state/xw/pointer")"
+to theme; key -k Right; is "s['is']=='ukiyo'"; worn() { [ "$(head -1 "$state/xw/theme" 2>/dev/null)" = "$1" ]; }
+wait_ worn ukiyo || fail "the theme is $(cat "$state/xw/theme")"; sleep 1; is "s['font']=='pop'"; themed=ukiyo; shot page
+press "shade light"; wait_ worn ukiyo-light || fail "the theme is $(cat "$state/xw/theme")"; key t; wait_ worn ukiyo || fail "T does not change to the dark half"
+key t; wait_ worn ukiyo-light || fail "T does not change back"; press "theme dark"; wait_ worn light || fail "the theme is $(cat "$state/xw/theme")"; sleep 1; themed=light; shot page
+press "shade dark"; wait_ worn dark || fail "the theme is not dark again"; sleep 1
+ok "less motion, accent and theme, by keys and by pointer"
+
+# --- The size of everything. It is only tried, until somebody says yes. This screen has room for 100% and 125%, and more.
+scale() { "$desk" run wlr-randr --json | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["scale"])'; }
+_large() { [ "$(scale)" = "$1" ]; }
+large() { wait_ _large "$1" || fail "everything should be drawn at $1, and is at $(scale)"; }
+chose() { grep -qx "HEADLESS-1 = $1" "$home/.config/watari/screens" 2>/dev/null; }
+# While the time runs its water moves, so `rest` would not end: here only the button has to stand still.
+stands() { local was; was=$(_there "$1"); sleep 0.4; spot=$(_there "$1"); [ -n "$spot" ] && [ "$was" = "$spot" ]; }
+to size; is "s['is']=='1'"; key -k Right; opened keep; large 1.25; "$desk" keyed keep; key -k Escape; opened size; large 1.0
+is "s['is']=='1'"; key -k Right -k Escape; opened keep; large 1.25; "$desk" keyed keep; key -k Escape; opened size; large 1.0 # closed before the wait was over
+key -k Escape; opened ""; ask open launcher; opened launcher; "$desk" keyed launcher; key "zoom"; sleep 0.5; key -k Return; opened size; is "s['at']=='size'"
+press "size 1.25"; opened keep; large 1.25; chose 1.25 && fail "a size is written down before it is kept"
+sleep 12; opened size; large 1.0; is "s['is']=='1'"
+press "size 1.25"; opened keep; wait_ stands "size keep" || fail "the question does not come to rest"; screen="1280 800" click $spot; opened size; large 1.25; chose 1.25 || fail "the size that was kept is not written down"
+key r; opened keep; "$desk" keyed keep; key -k Return; opened size; large 1.0; chose 1.25 && fail "the recommended size is not the way back"
+ok "another size is tried, goes back by Escape and by itself, and stays with a yes, by keys and by pointer"
+away; page
+
+# --- The pages it opens.
+to more; key -k Return; opened private; key -k Escape; opened settings; rest; press "more keys"; opened keys; key -k Escape; opened ""
+page; press "more wallpapers"; opened wallpapers; key -k Escape; opened ""
+# Escape at the moment they open, before anything is drawn.
+for _ in 1 2 3; do page; "$desk" run sh -c 'qs ipc -c island call island open wallpapers; wtype -k Escape'; opened ""; done
+ok "it opens the page of what the clipboard never keeps and gets back from it, opens the keys and the wallpapers, and Escape works from the first moment"
+
+# --- After a restart.
+again
+money GBP; page
+is "s['money']=='GBP' and s['loud']!=0.6"; to accent; is "s['is']=='peach'"; to fluid; is "s['is']=='strong'"; to sounds; is "s['is']=='drop'"
+away; ask open convert; shown convert; key "100 usd"; says "s['unit']=='GBP'"
+money none; says "s['unit']=='EUR'"
+ok "everything is kept over a restart"
+clean

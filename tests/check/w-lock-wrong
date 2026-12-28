@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# A wrong password: what the lock says, the warning before a wait, how long the wait is, and typing straight on.
+ONLY=wrong exec "$(dirname "$0")/w-lock"

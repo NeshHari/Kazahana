@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=Utakata
+GenericName=Scratchpad
+Comment=A scratchpad for notes and sums
+Exec=utakata show
+Icon=utakata
+Terminal=false
+Categories=Utility;TextEditor;
+Keywords=notes;note;scratchpad;calculator;sums;markdown;todo;timer;
+StartupWMClass=utakata
+StartupNotify=false
+Actions=new;selected;
+
+[Desktop Action new]
+Name=New note
+Exec=utakata new
+
+[Desktop Action selected]
+Name=New note from the selection
+Exec=utakata new --selected

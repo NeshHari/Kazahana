@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# The desktop of the film, live, in a machine that is somebody's: "stage on" keeps what is there and puts made-up things in its
+# place, "stage off" puts everything back. ~/film has what is needed meanwhile, also what was kept.
+#   stage on|again [1920x1080 [SCALE [SCREEN]]]     stage off     stage ready [SECOND [long]]     stage song [SECOND [long]]
+#   stage keycaster FILE      builds Seekey from its source (v0.3.3.tar.gz) into ~/film/seekey
+# "on" and "again" end with a restart of the machine, so that every take begins alike; after it, "stage ready".
+set -eu
+me=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$me/../../../.." && pwd) f=$HOME/film; mkdir -p "$f"; cd "$HOME"
+kept=(.local/state/island.json .local/state/weather.json .local/state/utakata .local/state/xw .local/state/watari .local/state/yazi .local/share/utakata .local/share/xw .local/share/fish .local/share/zoxide
+  .cache/cliphist .cache/wallpaper .config/watari Pictures Videos)
+own=(.config/ghostty/own .config/fish/own.fish .fdignore .config/niri/own.kdl .config/hypr/own.lua .local/bin/nvim .local/bin/yazi .local/share/applications/org.gnome.Nautilus.desktop)
+seekey=72862b3ec2530f6c416587c0534d1a059fd4784b2cfa0c64c4a3fe18220ec3d1  # the sum of Seekey 0.3.3's source, which was read before
+# The film's made-up folder has the name that people are told to clone to, and is taken away here.
+case ${1:-} in on|again|off) [ ! -e "$HOME/kazahana/setup.sh" ] || { echo "$HOME/kazahana is the repository itself, which this would delete: move it first, to ~/xmonad-wayland"; exit 1; } ;; esac
+case ${1:-} in
+on)
+  [ ! -e "$f/kept.tar" ] || { echo "it is on already: stage off first"; exit 1; }
+  # What a fresh machine lacks: without the first Neovim is full of errors, without the second no key is shown.
+  for p in lualine.nvim catppuccin; do [ -d ".local/share/nvim/lazy/$p" ] || { echo "Neovim's plugin $p is missing: nvim --headless '+Lazy! restore' +qa"; exit 1; }; done
+  id -nG "$(id -un)" | grep -qw input || { echo "the keycaster reads the keyboard itself, and $(id -un) may not: sudo usermod -aG input $(id -un)"; exit 1; }
+  for o in "${own[@]}"; do [ ! -e "$o" ] || { echo "$o is there already"; exit 1; }; done
+  cp /etc/environment "$f/environment"
+  readlink /etc/localtime | sed "s,.*zoneinfo/,," >"$f/zone"
+  there=(); for k in "${kept[@]}"; do [ ! -e "$k" ] || there+=("$k"); done; tar cf "$f/kept.tar" "${there[@]}"
+  "$me/stage" again "${@:2}" ;;
+again)  # as at the beginning, after a take
+  [ -e "$f/kept.tar" ] || { echo "stage on first"; exit 1; }
+  pkill -x ghostty || true; pkill -x niri || true; pkill -x Hyprland || true; pkill -f "door-[d]emo.qml" || true; sleep 1
+  # One that runs would take the made-up notes for changes to its own, and the plan of the trip would lose its slot.
+  # The desktop starts another at once: that one knows of no notes.
+  pkill -9 -x utakata || true; rm -rf .local/share/utakata
+  rm -rf "$HOME/kazahana"
+  rm -rf .local/state/utakata .local/share/fish/film_history .local/state/nvim/swap/*kazahana* Pictures/* Videos/*
+  # The dinner is at half past eight, and the message in the film says so: a zone in which it is the middle of the day, Japan's if it can be.
+  # The weather is that of a place in the same zone (state.py). Lisbon before Berlin: its sun is still up at the end of those hours, also in December.
+  for zone in Asia/Tokyo Asia/Dubai Europe/Lisbon Europe/Berlin America/New_York America/Los_Angeles Pacific/Auckland; do hour=$(TZ=$zone date +%-H); [ "$hour" -lt 9 ] || [ "$hour" -gt 16 ] || break; done
+  zone=${FILM_ZONE:-$zone}  # or the one that is said, where the sky is clear now
+  ZONE=$zone LC_ALL=C.UTF-8 bash "$me/../made-up.sh" "$repo" "$HOME"
+  rm -f .local/share/utakata/notes/Welcome*  # which a scratchpad writes that finds the folder empty
+  printf 'working-directory = %s/kazahana\nfont-size = %s\nbackground-opacity = 0.7\n' "$HOME" "$(awk -v s="${3:-1.25}" 'BEGIN {print s >= 1.5 ? 13 : 12}')" >.config/ghostty/own
+  # No line of anybody's comes up as a suggestion, and every shell begins in the same folder: never in the home itself, where everything
+  # else of its owner lies, and never in another window's, where one may come back after a change of desktop (the prompt would show it).
+  printf 'status is-interactive; and cd ~/kazahana\nfunction fish_greeting; end\nset -g fish_history film\nset -gx ATUIN_DB_PATH /tmp/film-atuin.db\nfunction nvim; ~/film/nvim $argv; end\n' >.config/fish/own.fish
+  # On niri the play opens terminals one key after the other, each with something in it already: the next one takes the first of the commands
+  # that lie in film-next, as if it had been typed, and is called by it.
+  cat >>.config/fish/own.fish <<'IN'
+if status is-interactive
+    for next in $XDG_RUNTIME_DIR/film-next/*
+        set -l mine $XDG_RUNTIME_DIR/film-now.$fish_pid
+        command mv $next $mine 2>/dev/null; or continue
+        printf '\e]2;%s\a' (cat $mine)
+        source $mine
+        command rm -f $mine
+        break
+    end
+end
+IN
+  # Neovim with its line and its colours, and without what else is set up in this home and may be missing or ask the network.
+  cat >"$f/nvim" <<'IN'
+#!/bin/sh
+l=$HOME/.local/share/nvim/lazy a=$HOME/.config/nvim/after/plugin
+# No swap file: after a take that was cut short it would ask, and say who works here on which machine.
+exec /usr/bin/nvim --clean -n --cmd "set rtp^=$l/lualine.nvim,$l/catppuccin" -c "source $a/lualine.lua" -c "source $a/catppuccin.lua" -c "source $a/resize.lua" -c "set number nowrap cursorline termguicolors noshowmode laststatus=3 shortmess+=I" "$@"
+IN
+  chmod +x "$f/nvim"
+  # The editor and the files that the desktop's own keys open, each in a window of its own: such a window comes along whole when
+  # the desktop is changed, a bare shell doesn't. They open what belongs to the film and nothing else.
+  mkdir -p .local/bin .local/share/applications
+  printf '#!/bin/sh\ncd "$HOME/kazahana"\n[ $# -gt 0 ] || set -- +8 "$HOME/kazahana/water.mjs"\nexec "$HOME/film/nvim" "$@"\n' >.local/bin/nvim
+  printf '#!/bin/sh\ncd "$HOME/kazahana"\nexec /usr/bin/yazi "$HOME/kazahana/pictures" 2>>"$HOME/film/yazi.log"\n' >.local/bin/yazi
+  chmod +x .local/bin/nvim .local/bin/yazi
+  printf '[Desktop Entry]\nType=Application\nName=Files\nComment=The pictures\nIcon=org.gnome.Nautilus\nExec=nautilus --new-window %s/kazahana/pictures\n' "$HOME" >.local/share/applications/org.gnome.Nautilus.desktop
+  # The search finds what belongs to the film, and nothing else that lies in this home.
+  printf '/*\n!/kazahana/\n!/Pictures/\n!/Videos/\n' >.fdignore
+  # Each of the three desktops begins with this size and scale, also when the film goes from one to the other.
+  # 2560x1440 at 1.6667 has the layout of 1920x1080 at 1.25; the short film is at 2, the 1280x720 that 1.5 is on a
+  # screen of 1920x1080, so that a phone can show it.
+  size=${2:-1920x1080} scale=${3:-1.25} screen=${4:-Virtual-1}; echo "$size $scale" >"$f/size"
+  mkdir -p .config/watari; printf '%s = %s\n' "$screen" "$scale" >.config/watari/screens
+  # The recorder reads the screen from the card and does not wait until a frame is drawn: so none is sent before that (MINATO_FINISH below).
+  printf 'output "%s" { mode "%s@60"; scale %s; }\ndebug { wait-for-frame-completion-before-queueing; }\n' "$screen" "$size" "$scale" >.config/niri/own.kdl
+  printf 'hl.monitor({ output = "%s", mode = "%s@60", position = "auto", scale = %s })\n' "$screen" "$size" "$scale" >.config/hypr/own.lua
+  # A size that the screen of a VMware machine doesn't offer is asked of its driver before anybody logs in.
+  printf '[Unit]\nBefore=greetd.service\n[Service]\nType=oneshot\nExecStart=/usr/bin/python3 %s/screen.py %s\n[Install]\nWantedBy=multi-user.target\n' "$me" "$size" | sudo tee /etc/systemd/system/film-screen.service >/dev/null
+  sudo systemctl daemon-reload; sudo systemctl enable -q film-screen.service
+  [ -e "$f/title.png" ] || ffmpeg -nostdin -v error -y -i "$repo/wallpapers/wallpapers/ukiyo/susuki.png" -vf "scale=2560:-1,crop=2560:1440" -frames:v 1 "$f/title.png"  # stands in for the title picture
+  { grep -vE '^(MINATO_|ISLAND_YUTORI)' "$f/environment"; echo MINATO_ORDERS=1; echo MINATO_YUTORI=0; echo MINATO_FINISH=1; echo ISLAND_YUTORI=0; echo "MINATO_SIZE=$size@$scale"; echo XCURSOR_SIZE=32; } | sudo tee /etc/environment >/dev/null  # with orders it says how many pictures were late; with Yutori at 0 nothing is drawn more plainly to save time; the pointer a little larger, to be seen on a phone
+  printf 'film keys = exec python3 %s/keys.py\n' "$me" >.config/watari/parts
+  TZ=$zone python3 "$me/../state.py" "$f/seed.json"
+  python3 -c 'import json, sys; a, b = (json.load(open(x)) for x in sys.argv[1:]); a.update(timers=[], alarms=[], reminded=[], side="top", calm=False, living=True, water=True, sounds="dew", soundsScale="D E G A", soundsVolume=1); a.update(b); json.dump(a, open(sys.argv[1], "w"))' .local/state/island.json "$f/seed.json"
+  watari clipboard forget everything >/dev/null 2>&1 || true
+  # One of one's own pictures: the desktop shows its name under its bubble.
+  mkdir -p Pictures/Wallpapers; cp "$f/title.png" Pictures/Wallpapers/Kazahana.png
+  # Where the large bubble is painted in it: the desktop makes the real one of it.
+  [ ! -e "$f/title.png.bubble" ] || cp "$f/title.png.bubble" Pictures/Wallpapers/Kazahana.png.bubble
+  watari theme dark >/dev/null; watari wallpaper "$HOME/Pictures/Wallpapers/Kazahana.png"; watari rates >/dev/null 2>&1 || true
+  sudo timedatectl set-timezone "$zone"; kill -9 "$(cat "$XDG_RUNTIME_DIR/island/pid")" || true; echo "ok: the stage is set, the machine starts again"; sudo systemctl reboot ;;
+ready)
+  # over ssh or on the console nobody has said which desktop: the island's own
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"; export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$XDG_RUNTIME_DIR/bus}"
+  [ -n "${WAYLAND_DISPLAY:-}" ] || { WAYLAND_DISPLAY=$(tr '\0' '\n' <"/proc/$(cat "$XDG_RUNTIME_DIR/island/pid")/environ" | sed -n 's/^WAYLAND_DISPLAY=//p'); export WAYLAND_DISPLAY; }
+  read -r size scale <"$f/size"; wlr-randr | grep -q "$size.*current" || { echo "FAILED: the screen is not $size"; wlr-randr | grep current; exit 1; }
+  # keyd presses Ctrl by itself after Super, so that Super alone does nothing. The keycaster would show a key that nobody pressed.
+  if systemctl is-active -q keyd; then sudo systemctl stop keyd; fi
+  watari pointer arrow  # a trial may have left another one
+  "$me/stage" song "${2:-15}" "${3:-}"; echo "ok: ready, $size at $scale, ${3:-the song as it is}" ;;
+off)
+  [ -e "$f/kept.tar" ] || { echo "it is not on"; exit 1; }
+  pkill -f "live/[s]ong.py" || true; pkill -x ghostty || true; pkill -x niri || true; pkill -x Hyprland || true
+  [ ! -e "$f/environment" ] || sudo install -m644 "$f/environment" /etc/environment
+  # A scratchpad that runs would write the film's notes among the owner's, and one that is ended starts anew at once: it is held until all is back.
+  pkill -STOP -x utakata || true
+  rm -rf .local/state/seekey "$HOME/kazahana" "${own[@]}" "${kept[@]}"; tar xf "$f/kept.tar"; mv "$f/kept.tar" "$f/kept-before.tar"
+  pkill -KILL -x utakata || true
+  sudo systemctl disable -q film-screen.service; sudo rm -f /etc/systemd/system/film-screen.service; sudo systemctl daemon-reload
+  sudo timedatectl set-timezone "$(cat "$f/zone")"; echo "ok: everything is as it was; the machine starts again"; sudo systemctl reboot ;;
+keycaster)
+  echo "$seekey  $2" | sha256sum -c --quiet || { echo "FAILED: that is not the source that was read"; exit 1; }
+  mkdir -p "$f/seekey"; tar xzf "$2" -C "$f/seekey"
+  for p in "$me"/seekey-*.patch; do patch -d "$f/seekey/Seekey-0.3.3" -p1 <"$p"; done
+  make -C "$f/seekey/Seekey-0.3.3" -j4 seekey >"$f/seekey/make.log" 2>&1 || { tail -5 "$f/seekey/make.log"; exit 1; } ;;
+song)
+  # "long" is the grand tour's: song-long.wav, made of the same bars, lies beside the other
+  pkill -f "live/[s]ong.py" || true; wav=song.wav; mix=(); [ "${3:-}" != long ] || { wav=song-long.wav; mix=("$me/../plays/epic.mix"); [ -e "$f/$wav" ] || { echo "FAILED: no $wav"; exit 1; }; }
+  [ -e "$f/song.wav" ] || { rustc -O -A warnings "$me/../song.rs" -o "$f/song" && "$f/song" "$f/song.wav"; }
+  # No cover: it has the wallpaper there, whichever that is.
+  setsid sh -c '"$@"; echo "ended with $? at $(date +%T)"' - python3 -W ignore "$me/song.py" "$f/$wav" "" "${2:-15.0}" "${mix[@]}" >"$f/song.log" 2>&1 </dev/null &
+  for _ in $(seq 100); do busctl --user status org.mpris.MediaPlayer2.music >/dev/null 2>&1 && exit; sleep 0.1; done; echo "FAILED: no player"; tail -5 "$f/song.log"; exit 1 ;;
+*) sed -n '4,6p' "$me/stage"; exit 1 ;;
+esac

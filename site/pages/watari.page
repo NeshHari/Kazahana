@@ -1,0 +1,62 @@
+title: Watari
+seek: Switch between Hyprland, niri and xmonad without logging out
+sign: 渡り
+said: wa · ta · ri
+group: The parts
+order: 215
+says: Swaps the desktop under your windows. Go from xmonad to niri or Hyprland without logging out: whatever runs in a terminal keeps running, and other programs are opened again in their places.
+what: hot-swaps desktops: xmonad, niri or Hyprland, without logging out, and what runs in a terminal keeps running
+word: A crossing, by boat or by bridge. Also used for migrating birds.
+why: It takes you from xmonad over to niri or Hyprland, and back.
+gives: minato its launch, and the initial colours; onogoro weather, calendars and system statistics; yutori readings of memory, CPU and battery; uneri the audio spectrum, sixty times a second
+try: Switch to another desktop and watch the two windows. The terminal's process keeps running.
+find: session switch desktops niri hyprland doctor theme keep terminals running timeline
+---
+::: stage crossing
+Both windows are closed and reopened on the other side, in the same directory and on the same workspace. The terminal's process kept running in the meantime. The browser was restarted.
+:::
+
+! {M-C-1}, {M-C-2} and {M-C-3} switch to xmonad, niri and Hyprland. An editor with unsaved text in a terminal is still open on the other side.
+
+## What Carries Over
+
+A Wayland client is connected to one compositor and cannot be handed to another. So Watari asks every window to close, starts the other desktop and relaunches the same programs.
+
+- **Terminals keep running:** a shell and its jobs, an editor with unsaved text, a build, an ssh session. The new window shows the same output as the old one.
+- **Everything else is restarted.** It only restores its tabs and files if it saves them itself.
+- **If a program refuses to close** (e.g. unsaved changes), the switch is cancelled, and whatever did close is reopened.
+- **If the new desktop fails to start,** the old one comes back with its windows.
+
+The TTY is not visible in between. Watari shows a screenshot until the next desktop has rendered its first frame.
+
+## Live Preview
+
+{M-`} runs niri nested, in a window on top of the current desktop. On niri it runs xmonad. {=Super+Shift+Esc} hides it, and everything inside keeps running. While it has focus it receives all other keys.
+
+## Commands
+
+::watari Desktops
+
+`watari help` lists everything, and `watari help to` explains a single command. Refer to the [full list](commands).
+
+## Troubleshooting
+
+`watari doctor` checks the machine and prints what is missing, with the command to fix it. Among other things it detects a full disk, broken sound, a desktop that is installed but does not start, and an island that hangs.
+
+If a desktop crashes four times in a row, Watari falls back to another one that is installed and tells you so.
+
+## Persistent Terminals
+
+`~/scripts/keep.sh fish` starts every shell here, and a small process holds on to it. The shell only outlives its window when you switch desktops. If you close the window, the shell ends as usual.
+
+To keep a program running that you start in a terminal of its own:
+
+```sh
+ghostty -e watari keep htop
+```
+
+*Note: splits come back as tabs, and about the last 4 MB of scrollback are kept per terminal.*
+
+## Known Limits
+
+Switching has been tested on the display of a virtual machine and, 21 times in a row, on a real RTX 5060. Multiple monitors, HDR and VRR displays have not been tested.

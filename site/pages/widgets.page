@@ -1,0 +1,105 @@
+title: Panels and widgets
+seek: The island's Quickshell widgets, from launcher to calendar
+short: Widgets
+group: Every day
+order: 305
+says: Every widget in the island, with its keys. Tab moves from one to the next.
+find: today calendar todo focus weather music system sound connections clock converter wifi bluetooth volume alarm timer habits shelf settings
+---
+::: panels
+Today | today | Today: a drawn sky, the next event, to-dos, weather, a timer, the song and notices | {M-/}
+Calendar | calendar | A month and one day of it | {M-S-a}
+To-dos | tasks | To-dos and quick notes | {M-S-d}
+Clock | clock | A clock face with three timers running | {M-S-u}
+Focus | session | A focus session and habits | Sessions with breaks, and up to six habits.
+Weather | weather | Weather by the hour and the day | {M-u}
+Music | music | The song that plays, with its cover | {M-S-m}
+System | system | Processor, network, memory and programs | {M-S-i}
+Notices | notices | Notices by program, and those already dealt with | {M-S-n}
+:::
+
+{=Tab} and {=Shift+Tab} cycle through the widgets, as does a two-finger swipe. Escape leaves a text field first, then closes the island. Each widget lists its own keys at the bottom.
+
+## Today
+
+{M-/}. The current and the next event, to-dos, weather, timers and music on one page, with the sun or moon at its current position. Space toggles the selected card (e.g. ticks a to-do or pauses a timer), A adds a to-do and F starts a focus session.
+
+## Calendar
+
+{M-S-a}. Arrow keys select a day, Shift and arrow keys a month, T jumps to today. N adds an event in natural language:
+
+```text
+Dinner with Ana tomorrow 19:30 for 2h at Luigi's
+```
+
+It reads local calendars synced by vdirsyncer, khal or Evolution. Events you add are stored in `~/.local/share/xw/agenda.ics`.
+
+## To-dos and Focus
+
+{M-S-d}. "Pay the rent by Friday !" sets a due date and reminds you. Each to-do you finish falls as a drop into the day's glass. The focus widget runs sessions with breaks, silences notifications while one is running, and tracks up to six habits. A session is [a tide](seseragi#time-is-water) that comes in, and the break is the ebb.
+
+## Clock
+
+{M-S-u}. Timers, alarms, a stopwatch and world clocks. N adds one in natural language, e.g. `12m tea`, `7:30 weekdays gym`, or a city. They keep running while the widget is closed. A timer is [a glass that runs out](seseragi#time-is-water), and what you add is poured in.
+
+*Note: an alarm does not wake the computer from suspend.*
+
+## Weather
+
+{M-u}. Enter a town the first time. ← → step through the hours, ↑ ↓ through the days. Your location is never looked up.
+
+## Converter
+
+{M-C-v}. Evaluates `80 + 15%`, `5 km in miles`, `30 usd in eur` and `15:00 in tokyo`. Enter copies the result and keeps it in the history. For anything longer than one line, use [Utakata](utakata).
+
+## Control Centre
+::find night light blue light do not disturb dnd
+
+{M-i}. Wi-Fi, Bluetooth, do not disturb, microphone, brightness, volume, themes, accents, wallpaper and power.
+
+- **Keep awake** ({M-C-z}) disables the idle timers until you turn it off or log out.
+- **Night light** can be on, off, or active from sunset to sunrise.
+
+## Connections
+
+{M-C-c}. Wi-Fi, Bluetooth and VPN. Enter connects or disconnects, Delete twice forgets, O toggles the adapter, N scans for Bluetooth devices, C copies the address.
+
+## System
+
+{M-S-i}. CPU, network, memory, battery, disks and the busiest processes, read directly from the kernel. The cores are [as choppy as they are busy](seseragi#what-fills-up). ↑ ↓ select a process, Enter twice ends it.
+
+## Music and Sound
+
+::find cover colours fade click pop pause seek next previous song
+
+{M-S-m} controls the player: Space plays or pauses, ← → seek, N and P are the next and the previous song. Its colours are [those of the cover](uneri#colours-from-the-cover). Under the song is [a liquid that moves with it](seseragi#the-song-in-the-bar), and [Uneri](uneri) is the visualiser for a whole window.
+
+**Play, pause, seek and skip are soft.** Cutting off a wave in the middle is heard as a click. So the song goes quiet first, in 180 ms for a pause and 90 ms for a seek, then the player gets the command, and the song comes up again.
+
+**The player's volume is not touched for that.** PipeWire has a second volume for each stream, which no mixer shows, and only that one moves. If you change the volume or mute meanwhile, yours counts. If the island crashes halfway, `watari fade` brings the song back up by itself.
+
+{M-S-s} is the mixer: ↑ ↓ select an output, a program or a microphone, ← → set its volume, M mutes it, and Enter moves a program to another output.
+
+## Shelf
+
+Recent screenshots, recordings and downloads. Search for "shelf" in the launcher, or drag a file onto the bar. Space previews, C copies, P pins, E annotates, and D twice moves the file to the bin.
+
+## Creating a Widget
+
+In the cloned folder:
+
+```sh
+tests/dev/new widget tides --own --title Tides \
+    --symbol waves --about "High and low water"
+qs ipc -c island call island again
+```
+
+This creates it in `~/.config/island/own/tides/`, where updates do not touch it, and adds it to the island and the launcher. [Adding a widget](inside#add-a-widget)
+
+*Note: widgets run with your full user permissions, so review third-party ones before installing them.*
+
+To reorder or hide widgets, create `~/.config/island/own/stream.json`:
+
+```text
+{ "order": ["today", "music"], "hide": ["convert"] }
+```

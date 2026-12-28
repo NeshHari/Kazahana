@@ -1,0 +1,47 @@
+# Swipes with three fingers on a touchpad. There is none here: orders say what it would report.
+. "$MINATO_HERE/checks/common"
+export MINATO_TRACE=1; "$try" start 1600x1000
+on() { python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(int(d["screens"][0]["ws"]) + 1)' "$TRY_DIR/run/xmonad/_DESK"; }
+there() { until_ sh -c "grep -q '\"title\": *\"$1\"' '$TRY_DIR/run/xmonad/_DESK'"; }
+# fingers TIMES Y [X]: that many reports, 8 ms apart as from a touchpad
+fingers() { local n; for n in $(seq "$1"); do o swipe "${3:-0}" "$2"; sleep 0.008; done; }
+is_on() { [ "$(on)" = "$1" ]; }
+"$try" window one '#89b4fa'; there one; o key logo+2; rest; "$try" window two '#a6e3a1'; there two
+o key logo+3; rest; "$try" window three '#f9e2af'; there three; o key logo+1; until_ is_on 1; rest
+is "it begins on the first" "$(on)" 1
+
+# the first report only sets the direction
+o swipe down; fingers 11 -21; rest; look
+is "half way both are there, one gone up by half and the other come up by half" "$(at 200,300) $(at 200,440) $(at 200,900)" "89b4fa 89b4fa a6e3a1"
+ask stats >/dev/null; sleep 1
+is "fingers that lie still cost nothing" "$(ask stats | grep -o '^stats: frames [0-9]*')" "stats: frames 0"
+fingers 5 21; sleep 0.1; o swipe up; rest; look
+is "let go before that, it goes back" "$(on) $(at 200,900)" "1 89b4fa"
+
+o flick 0 -21 7; rest; look
+is "a flick is enough" "$(on) $(at 200,900)" "2 a6e3a1"
+
+o swipe down; fingers 11 21; fingers 28 -21; rest; o swipe up; rest; look
+is "round and past the beginning, to the other side" "$(on) $(at 200,900)" "3 f9e2af"
+
+o swipe down; fingers 41 21; o swipe up; rest; look
+is "two in one go" "$(on) $(at 200,900)" "1 89b4fa"
+
+o swipe down; fingers 41 21; rest; look; pulled=$(at 200,110)
+is "before the first there is nothing: it gives way a little" "$(at 200,40) $(at 200,980) $pulled" "000000 89b4fa 000000"
+o swipe up; rest; look; is "and comes back" "$(on) $(at 200,110)" "1 89b4fa"
+
+o swipe down; fingers 20 2 21; o swipe up; rest; look; is "sideways is no swipe" "$(on) $(at 200,900)" "1 89b4fa"
+# Less motion: the workspace still follows the fingers, and is in place at once when they let go.
+# A movement writes a line for each of its frames.
+moves() { grep -c '^fx ' "$TRY_DIR/minato.log" || true; }
+jumps() { local n; n=$(moves); o "$@"; rest; look; n=$(($(moves) - n)); [ $n = 0 ] && echo "at once" || echo "in $n frames"; }
+run xmonad --send _XW_CALM on; rest
+is "with less motion a key brings the next one at once" "$(jumps key logo+2) $(on) $(at 200,900)" "at once 2 a6e3a1"
+o key logo+1; rest
+o swipe down; fingers 11 -21; rest; look
+is "the fingers still take both along" "$(at 200,300) $(at 200,440) $(at 200,900)" "89b4fa 89b4fa a6e3a1"
+fingers 5 21; rest; is "and let go before half way it is back at once" "$(jumps swipe up) $(on) $(at 200,900) $(at 200,110)" "at once 1 89b4fa 89b4fa"
+o flick 0 -21 7; rest; look; is "a flick is enough here, too" "$(on) $(at 200,900)" "2 a6e3a1"
+run xmonad --send _XW_CALM off; rest
+clean

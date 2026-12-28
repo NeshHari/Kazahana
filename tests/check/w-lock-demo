@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# The demo of the lock (door-demo.qml), every step in pictures: it locks nothing, keeps no key, and Escape ends it.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd) repo=$(cd "$(dirname "$0")/../.." && pwd)
+desk=$here/desk dir=${DESK_DIR:-/tmp/xmonad-wayland-desk} out=${CHECK_OUT:-$(mktemp -d)}/demo
+PATH="$here/.tools/bin:$PATH"; rm -rf "$out"; mkdir -p "$out/behind"
+trap '"$desk" stop' EXIT
+trap 'echo "FAILED: line $LINENO: $BASH_COMMAND"' ERR
+fail() { echo "FAILED: $*"; "$desk" shot "$out/failed.png" || true; tail -15 "$out/log" || true; exit 1; }
+"$desk" start 1600x1000 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+cat >"$out/behind/shell.qml" <<QML
+import Quickshell
+import Quickshell.Io
+import QtQuick
+ShellRoot {
+	FileView { id: file; path: "$out/typed"; blockWrites: true; atomicWrites: false; printErrors: false }
+	FloatingWindow { title: "behind"; color: "#00ff00"; implicitWidth: 400; implicitHeight: 300
+		TextInput { focus: true; opacity: 0; onTextChanged: file.setText(text) } }
+}
+QML
+: >"$out/typed"; QT_QUICK_BACKEND=software "$desk" run setsid qs -p "$out/behind/shell.qml" >"$out/behind.log" 2>&1 & behind=$!
+sleep 2.5
+demo=$dir/home/.config/quickshell/island/door-demo.qml
+play() { "$desk" run env DOOR_DEMO="$1" QT_QUICK_CONTROLS_STYLE=Basic __EGL_VENDOR_LIBRARY_DIRS="$here/.tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$here/.tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe qs -p "$demo" --no-color; }
+tell() { "$desk" run qs ipc -p "$demo" call door "$@"; }
+shot() { "$desk" run grim -t png -l 1 "$out/$1.png"; }
+# How many pixels show the window behind.
+dots() { magick "$out/$1.png" -alpha off -fuzz 8% -fill black +opaque '#00ff00' -fuzz 0 -fill white +opaque black -format '%[fx:mean*w*h]' info: | awk '{ printf "%d", $1 + 0.5 }'; }
+phase() { local i; for i in $(seq 80); do [ "$(tell phase 2>/dev/null || true)" = "$1" ] && return; sleep 0.1; done; fail "$2: it is not \"$1\" but \"$(tell phase 2>&1 || true)\""; }
+shot before; [ "$(dots before)" -gt 90000 ] || fail "the window behind is not there"
+
+play wait >"$out/log" 2>&1 & show=$!
+phase lock "started"; sleep 2; shot asleep; [ "$(dots asleep)" = 0 ] || fail "the desktop shows through"
+# A letter runs a step of the demo, here "wake", and no window gets it.
+"$desk" key w; sleep 1.8; shot awake
+for w in type wrong type wrong caps type wrong wait; do tell play "$w"; sleep 2.4; shot "$w-$((n = ${n:-0} + 1))"; done
+[ ! -s "$out/typed" ] || fail "the window behind got $(cat "$out/typed")"
+tell play "caps type right"; phase out "right"; phase off "right"; sleep 0.8; shot after; [ "$(dots after)" -gt 90000 ] || fail "the desktop did not come back"
+# While the demo does not look locked, the desktop gets the keys.
+"$desk" key hello; sleep 0.5; [ "$(cat "$out/typed")" = hello ] || fail "after the demo the window behind got '$(cat "$out/typed")'"
+tell play lock; phase lock "again"; sleep 1.5; "$desk" key -k Escape; for _ in $(seq 40); do kill -0 $show 2>/dev/null || break; sleep 0.1; done; ! kill -0 $show 2>/dev/null || fail "Escape does not end it"
+# The demo has no way to lock or unlock anything, and never asks for a password.
+[ ! -s "$dir/run/island/locked" ] || fail "the desktop says it is locked"
+for f in DoorShow door-demo; do ! grep -Eq 'WlSessionLock|PamContext|Services[.]Pam|DoorLine|lock[.]sh' "$repo/quickshell/.config/quickshell/island/$f.qml" || fail "$f.qml has to do with the real lock"; done
+! grep -E 'binding loop|TypeError|ReferenceError|is not a type|Cannot assign|Unable to assign|seseragi:' "$out/log" || fail "errors in the demo's log"
+echo "ok: every step of the demo, no key kept or passed on, the desktop as before, and Escape ends it"
+s=$SECONDS; play "lock wake type right" >"$out/log" 2>&1 & show=$!; for _ in $(seq 250); do kill -0 $show 2>/dev/null || break; sleep 0.1; done; ! kill -0 $show 2>/dev/null || fail "a demo started with its steps does not end by itself"
+! grep -E 'binding loop|TypeError|ReferenceError|is not a type|Cannot assign|Unable to assign|seseragi:' "$out/log" || fail "errors in the demo's log"
+echo "ok: a demo started with its steps ends by itself, after $((SECONDS - s)) s"
+kill $behind 2>/dev/null || true

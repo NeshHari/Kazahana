@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# Pictures of every panel and state, to look at: nothing is measured here.
+# It fills a test desktop with believable content (windows, notices, a song,
+# files, a clipboard history, tasks, the weather in Kyoto) and opens each panel.
+#
+#   tests/check/looks [WIDTHxHEIGHT[@SCALE]] [THEME...]     1920x1080, every theme
+#   ONLY="control lock" tests/check/looks ...               only those pictures
+#   ACCENTS=red,teal tests/check/looks ...                these too in each accent: control, calendar, music, notifications
+#
+# They land in $CHECK_OUT as SIZE-THEME-NAME.png. The weather needs internet.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+desk=$here/desk tools=$here/.tools
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+PATH="$tools/bin:$PATH"
+mkdir -p "$out"
+mode=${1:-1920x1080}; [ $# = 0 ] || shift
+size=${mode%@*} scale=1; [ "$size" = "$mode" ] || scale=${mode#*@}
+themes=("$@"); [ $# -gt 0 ] || themes=($("$here/contracts" --names themes))
+pids=()
+trap 'kill "${pids[@]}" 2>/dev/null || true; "$desk" stop' EXIT
+
+gl="__EGL_VENDOR_LIBRARY_DIRS=$tools/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$tools/lib LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe"
+# Stubs, so that nothing here can shut down or lock the machine it runs on.
+mkdir -p "$out/stub"; for c in systemctl loginctl systemd-inhibit; do printf '#!/bin/sh\nexit 0\n' >"$out/stub/$c"; done; chmod +x "$out"/stub/*
+DESK_PATH=$out/stub DESK_ENV="XDG_DATA_DIRS=$tools/share${LOOKS_DATA:+:$LOOKS_DATA} ISLAND_LIVING_HOUR=12 USER=${LOOKS_USER:-mika}" \
+  "$desk" start "$size" >"$out/looks.log" 2>&1 || { tail -20 "$out/looks.log"; exit 1; }
+h=$dir/home state=$dir/home/.local/state
+[ "$scale" = 1 ] || { "$desk" run wlr-randr --output HEADLESS-1 --scale "$scale"; sleep 2; }
+ask() { "$desk" run qs ipc -c island call island "$@"; }
+key() { "$desk" key "$@"; }
+super() { key -M logo -k "$1" -m logo; }
+# Switches workspace and makes sure of it: a key pressed while the theme changes can get lost, and
+# pictures meant for an empty workspace would then show windows.
+go() {
+  for _ in 1 2 3 4 5; do
+    super "$1"; for _ in $(seq 20); do [ "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["screens"][d["focus"]]["ws"] + 1)' "$dir/run/xmonad/_DESK" 2>/dev/null)" != "$1" ] || return 0; sleep 0.1; done
+  done
+  echo "FAILED: workspace $1 does not come"; exit 1
+}
+
+# --- The content ---------------------------------------------------------
+for p in ghostty fish starship fastfetch btop; do cp -rL "$repo/$p/.config/." "$h/.config/" 2>/dev/null || true; done
+rm -f "$h/.config/ghostty/theme"
+# btop without processes and network, which would show those of this machine.
+sed -i 's/^shown_boxes *=.*/shown_boxes = "cpu mem"/' "$h/.config/btop/btop.conf"
+grep -q '^shown_boxes = "cpu mem"' "$h/.config/btop/btop.conf" || echo 'shown_boxes = "cpu mem"' >>"$h/.config/btop/btop.conf"
+mkdir -p "$h"/{Documents,Pictures,Projects/seseragi,Downloads} "$h/.local/share/applications"
+echo "Notes from the reading group: chapters four to six, and what to bring." >"$h/Documents/Reading notes.md"
+echo x >"$h/Documents/Rent agreement 2026 (signed, final, with the appendix about the garden).pdf"
+echo x >"$h/Downloads/report-2026.pdf"
+printf 'export const spring = (response, damping) => ({ response, damping });\n' >"$h/Projects/seseragi/spring.mjs"
+cp "$repo/wallpapers/wallpapers/ukiyo/yoake.png" "$h/Pictures/Morning at the lake.png"
+app() { printf '[Desktop Entry]\nType=Application\nName=%s\nComment=%s\nIcon=%s\nExec=true\n' "$2" "$3" "$1" >"$h/.local/share/applications/$1.desktop"; }
+app firefox Firefox "Browse the web"; app thunar Files "Look through folders"; app signal Signal "Private messages"
+app obsidian Obsidian "Notes that link to each other"; app spotify Spotify "Music and podcasts"; app gimp "GNU Image Manipulation Program" "Create images and edit photographs"
+python3 - "$state/island.json" <<'PY'
+import json, sys, time
+today = int((time.time() - time.timezone) // 86400)
+json.dump({"habits": [{"id": i + 1, "name": n, "hue": h, "days": [today - d for d in range(9) if (d * 5 + i) % 4]} for i, (n, h) in enumerate([
+    ("Read a page", "green"), ("Go outside", "sky"), ("Stretch", "peach"), ("Draw", "mauve"), ("Water the plants", "yellow"), ("Write to someone", "pink")])],
+  "timers": [{"id": i + 1, "name": n, "total": t, "left": l, "end": 0, "hue": h} for i, (n, t, l, h) in enumerate([
+    ("Tea", 240, 95, "peach"), ("Bread", 2700, 1900, "sky"), ("Laundry", 3600, 700, "green")])],
+  "tasks": [{"name": "Send the photos to Ana", "done": True}, {"name": "Book the train to Kanazawa", "done": False},
+  {"name": "Ask about the lease, the garden and who looks after the hedge in summer", "done": False}],
+  "watch": {"start": 0, "elapsed": 83400},
+  "weather": {"lat": 35.0211, "lon": 135.7538, "label": "Kyoto, Japan", "name": "Kyoto"}}, open(sys.argv[1], "w"))
+PY
+python3 "$here/calendars.py" "$h/.local/share"
+kill "$(cat "$dir/run/island/pid")"; sleep 4
+for t in "watari theme ukiyo" "https://quickshell.org/docs" "Meet at the north gate at half past six, and bring the umbrella that is by the door"; do
+  printf %s "$t" | "$desk" run cliphist store; done
+magick "$repo/wallpapers/wallpapers/dark/nagisa.png" -resize 900x "$out/clip.png"; "$desk" run cliphist store <"$out/clip.png"
+
+if [ -x "$tools/bin/desk-python" ]; then # it has dbus and gi, for the made-up player
+  magick "$repo/wallpapers/wallpapers/ukiyo-light/susuki.png" -resize 400x400^ -gravity center -extent 400x400 "$out/cover.png"
+  "$desk" run desk-python "$repo/tests/dev/live/player.py" "$out/cover.png" >"$out/player.log" 2>&1 & pids+=($!)
+fi
+send() {
+  "$desk" run busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications \
+    org.freedesktop.Notifications Notify susssasa{sv}i "$1" 0 "" "$2" "$3" 2 default Open 1 urgency y "${4:-1}" 0 >/dev/null; sleep 0.2
+}
+notices() {
+  send Firefox "Download finished" "report-2026.pdf is in Downloads"
+  send Signal Ana "Are we still on for dinner tonight?"
+  send Signal Ana "I can bring the dessert"
+  send Signal "The reading group, Thursdays" "Sam: I have only read as far as chapter five, so please nobody say what happens at the lighthouse"
+  send System "Battery low" "10% left. Plug in soon." 2
+}
+# User and host name are made up too: uid 4321 has no name here, so programs show $USER.
+printf '#!/bin/sh\nhostname kazahana\nexec unshare --user --map-user=4321 --map-group=4321 "$@"\n' >"$out/stub/made-up"; chmod +x "$out/stub/made-up"
+[ "$(unshare --user --map-root-user --uts "$out/stub/made-up" uname -n 2>&1)" = kazahana ] || { echo "FAILED: the pictures would show this machine's own name (unshare --user --uts does not work here)"; exit 1; }
+term() { "$desk" run env $gl XDG_STATE_HOME="$state" USER="${LOOKS_USER:-mika}" TERM=xterm-256color ghostty --gtk-single-instance=false --working-directory="$h" --title="$1" -e env -u LD_LIBRARY_PATH unshare --user --map-root-user --uts "$out/stub/made-up" "${@:2}" >/dev/null 2>&1 & pids+=($!); sleep 2.5; }
+
+# Copies of the lock and the login. There is no password here, so the copied lock
+# opens by itself after ten seconds.
+rm -rf "$out/doors"; cp -rL "$repo/quickshell/.config/quickshell/island" "$out/doors"; find "$out/doors" -name qmldir -exec grep -q "^prefer /" {} \; -delete
+sed -i 's|^\tDoorTalk {|\tTimer { interval: 10000; running: true; onTriggered: { root.right = true; root.unlock(); } }\n&|' "$out/doors/lock.qml"
+grep -q 'interval: 10000; running: true; onTriggered: { root.right' "$out/doors/lock.qml" || { echo "the copied lock was not given its timer"; exit 1; }
+
+# --- The pictures --------------------------------------------------------
+wanted() { [ -z "${ONLY:-}" ] || [[ " $ONLY " == *" $1 "* ]]; }
+rest() { for _ in $(seq 60); do [ "$(ask moving)" = 0 ] && break; sleep 0.1; done; sleep 0.25; }
+shot() { rest; "$desk" shot "$out/$mode-$theme-$1.png"; }
+panel() { # NAME PANEL [KEYS TO TYPE...]
+  wanted "$1" || return 0
+  "$desk" say "$2"; sleep 0.5; [ $# -lt 3 ] || { key "${@:3}"; sleep 0.8; }
+  shot "$1"; ask close; sleep 0.3
+}
+windows= only=${ONLY:-} accents=${ACCENTS:-} accents=${accents//,/ }
+for theme in "${themes[@]}"; do
+  mkdir -p "$state/xw"; echo "$theme" >"$state/xw/theme"; "$desk" say theme "$theme"
+  "$desk" run env XDG_STATE_HOME="$state" watari theme "$theme" >/dev/null 2>&1 || true
+  sleep 0.5; go 5; sleep 0.5
+  walls=$(sed -n 's/^walls = "\([^"]*\)".*/\1/p' "$repo/themes/$theme.toml"); walls=${walls:-$theme}
+  for w in "$repo/wallpapers/wallpapers/$walls"/*.png; do
+    n=$(basename "$w" .png); "$desk" run watari wallpaper "$h/wallpapers/$walls/$n.png" >/dev/null 2>&1; sleep 1.2
+    if wanted desktop; then shot "desktop-$n"; fi
+    if wanted control; then "$desk" say control; sleep 0.5; shot "control-$n"; ask close; fi
+    if wanted lock; then
+      "$desk" run env XDG_STATE_HOME="$state" USER="${LOOKS_USER:-mika}" $gl setsid qs -p "$out/doors/lock.qml" >"$out/lock.log" 2>&1 &
+      sleep 3; "$desk" shot "$out/$mode-$theme-lock-$n.png"
+      if [ "$n" = yoake ] || [ "$n" = garyu ]; then key wrong; sleep 1; "$desk" shot "$out/$mode-$theme-locktyped.png"; key -k Return; sleep 3; "$desk" shot "$out/$mode-$theme-lockwrong.png"; fi
+      for _ in $(seq 120); do pgrep -f -- "-p $out/doors/lock.qml" >/dev/null || break; sleep 0.1; done
+    fi
+  done
+  [ -n "$windows" ] || { windows=1; go 1; sleep 0.5; term fish fish; term btop btop; go 2; sleep 0.4; term "A title that is far too long for the strip and must be cut off somewhere sensible" sh -c 'fastfetch; sleep 9999'; }
+  go 1; sleep 1
+  if wanted windows; then shot windows; fi
+  if wanted notice; then send Signal Ana "Are we still on for dinner tonight?"; sleep 0.6; shot notice; "$desk" say dismiss; sleep 0.5; fi
+  notices; for _ in 1 2 3 4 5; do "$desk" say dismiss; sleep 0.15; done; notices; sleep 0.5
+  panel notifications notifications
+  panel launcher launcher; panel launcher-typed launcher fi; panel launcher-none launcher zzzqq; panel launcher-sum launcher "=12*7.5"
+  panel emoji emoji cat; panel clipboard clipboard
+  panel alttab windows; panel overview overview; panel files files; panel files-typed files re
+  if wanted preview; then "$desk" say files; sleep 0.6; key -M ctrl -k a -m ctrl "=morning"; sleep 0.8; key -M ctrl -k space -m ctrl; sleep 1; shot preview; ask close; sleep 0.4; fi
+  # Over windows full of text, which must not show through.
+  if wanted hyper; then
+    go 3; sleep 0.5; [ -n "${full:-}" ] || { full=1; term text sh -c "head -n 90 '$repo/keys/KEYS.md'; sleep 9999"; term more sh -c "head -n 90 '$repo/setup.sh'; sleep 9999"; }
+    "$desk" say hyper held; sleep 0.6; shot hyper; "$desk" say hyper let; sleep 0.4; go 1; sleep 0.5
+  fi
+  if wanted hyper-settings; then "$desk" say settings; sleep 0.6; for _ in 1 2 3 4 5 6 7 8; do key -k Down; sleep 0.1; done; shot hyper-settings; ask close; sleep 0.3; fi
+  panel keys-hyper keys hyper
+  panel wallpapers wallpapers; panel keys keys; panel desktops desktops
+  panel power power; panel power-armed power -k Right -k Right -k Right -k Return
+  panel monitor monitor; panel adjust adjust
+  # All widgets, including new ones, except those that need preparation.
+  for w in $("$here/contracts" --names widgets); do case $w in notifications|monitor|weather|control) ;; *) panel "$w" "$w" ;; esac; done
+  if wanted weather; then "$desk" say weather; sleep 5; shot weather; ask close; sleep 0.3; fi
+  if wanted notifications; then for _ in $(seq 12); do "$desk" say dismiss; sleep 0.1; done; "$desk" say notifications; sleep 0.5; key -M ctrl -k Delete -k Delete -m ctrl; sleep 1; shot notifications-empty; ask close; sleep 0.3; fi
+  if wanted focus; then
+    key -M logo -M ctrl -k f -m ctrl -m logo; sleep 1.5; shot focus
+    # Again with its dock, which appears when the pointer touches the bottom edge.
+    printf 'm %s %s %s %s\ns 900\n' $((${size%x*} / 2)) $((${size#*x} - 1)) "${size%x*}" "${size#*x}" >"$dir/kin"; sleep 1.2; shot focus-dock
+    printf 'm %s %s %s %s\n' $((${size%x*} / 2)) $((${size#*x} / 2)) "${size%x*}" "${size#*x}" >"$dir/kin"; sleep 1
+    key -M logo -M ctrl -k f -m ctrl -m logo; sleep 1
+  fi
+  if wanted rail; then "$desk" say side; sleep 1.5; shot rail; "$desk" say control; sleep 0.5; shot rail-control; ask close; sleep 0.3; "$desk" say side; sleep 1.2; fi
+  for accent in $accents; do
+    "$desk" say accent "$accent"; sleep 2
+    ONLY="$accent-control $accent-calendar $accent-music $accent-notifications"
+    for w in control calendar music notifications; do panel "$accent-$w" "$w"; done
+  done
+  [ -z "${ACCENTS:-}" ] || { "$desk" say accent theme; ONLY=$only; }
+done
+if wanted login; then
+  go 4; sleep 0.5; echo '{"user":"mika","desktop":"niri"}' >"$out/last.json"
+  "$desk" run env XDG_STATE_HOME="$out/nobody" ISLAND_GREETER="$out" $gl setsid qs -p "$out/doors/greeter.qml" >"$out/login.log" 2>&1 & pids+=($!)
+  sleep 3; super f; sleep 1.5; "$desk" shot "$out/$mode-login.png"
+fi
+grep -Ei 'binding loop|TypeError|ReferenceError|failed to load' "$dir/island.log" || true
+ls "$out" | grep -c "^$mode-"

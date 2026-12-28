@@ -1,0 +1,193 @@
+# Every part of Kazahana that somebody can do without, and the few that cannot go. The only list there is:
+# Watari has it built in ("watari without"), the island's settings show what Watari says, and setup.sh reads it here.
+#
+#   name      in ~/.config/watari/without and in every command: small letters and "-".
+#             A widget of the stream has the name it has in Stream.qml, with "widget-" before it
+#   title     how it is called on the screen; a widget's title and "about" are those in Stream.qml
+#   about     one plain line: what it is
+#   kind      "desktop", "widget" or "program"
+#   needs     other parts it does not work without
+#   packages  the packages of Arch, from the list in setup/packages.sh, that nothing but this part needs
+#   steps     the steps of setup.sh that are for this part alone, in their order
+#   must      true: it cannot be left out, and "why" says so in a few words
+#   keeps     what of the user's own stays when it goes, and where. Nobody deletes that
+#   later     true: it belongs to the whole machine, so only setup.sh, which asks for the password, takes it away
+#             ("without NAME") and puts it back (its steps). Until then nothing changes
+#
+# One desktop always stays, whichever it is, so none of them is a "must".
+# A key and its value are on one line, and values are "text" without a \ or " in it, true, or ["a", "list"]: watari/src/without.rs reads no more
+# than that. "tests/check/contracts parts" compares this list with what is really there.
+
+[[part]]
+name = "xmonad"
+title = "xmonad"
+about = "Tiles, on our own compositor Minato"
+kind = "desktop"
+keeps = "Your settings: ~/.config/xmonad and ~/.config/keys/own.toml"
+packages = ["libxext", "libxinerama", "libxrandr", "libxss", "xdg-desktop-portal-wlr"]
+steps = ["minato", "xmonad"]
+
+[[part]]
+name = "niri"
+title = "niri"
+about = "An endless strip of windows"
+kind = "desktop"
+keeps = "Your settings: ~/.config/niri/own.kdl"
+packages = ["niri"]
+
+[[part]]
+name = "hyprland"
+title = "Hyprland"
+about = "Tiles with a lot of show"
+kind = "desktop"
+keeps = "Your settings: ~/.config/hypr/own.lua"
+packages = ["hyprland", "xdg-desktop-portal-hyprland"]
+
+[[part]]
+name = "widget-today"
+title = "Today"
+about = "The day at a glance"
+kind = "widget"
+
+[[part]]
+name = "widget-calendar"
+title = "Calendar"
+about = "The month, and what is on"
+kind = "widget"
+
+[[part]]
+name = "widget-tasks"
+title = "To-dos"
+about = "To-dos and quick notes"
+kind = "widget"
+keeps = "Your to-dos: ~/.local/state/island.json"
+
+[[part]]
+name = "widget-clock"
+title = "Clock"
+about = "Timers, alarms, stopwatch and world clock"
+kind = "widget"
+keeps = "Your timers and alarms: ~/.local/state/island.json"
+
+[[part]]
+name = "widget-session"
+title = "Focus"
+about = "Focus sessions and habits"
+kind = "widget"
+
+[[part]]
+name = "widget-music"
+title = "Music"
+about = "What is playing"
+kind = "widget"
+
+[[part]]
+name = "widget-sound"
+title = "Sound"
+about = "Speakers, microphones and every program"
+kind = "widget"
+
+[[part]]
+name = "widget-weather"
+title = "Weather"
+about = "By the hour and by the day"
+kind = "widget"
+
+[[part]]
+name = "widget-convert"
+title = "Convert"
+about = "Sums, units and currencies"
+kind = "widget"
+
+[[part]]
+name = "widget-shelf"
+title = "Shelf"
+about = "Screenshots, recordings and downloads"
+kind = "widget"
+must = true
+why = "Recordings start here"
+
+[[part]]
+name = "widget-notifications"
+title = "Notices"
+about = "Every notice, by program"
+kind = "widget"
+
+[[part]]
+name = "widget-links"
+title = "Connections"
+about = "Wi-Fi, Bluetooth and VPN"
+kind = "widget"
+
+[[part]]
+name = "widget-monitor"
+title = "System"
+about = "Processor, memory, network and battery"
+kind = "widget"
+
+[[part]]
+name = "widget-control"
+title = "Control centre"
+about = "Switches, sliders, theme and accent"
+kind = "widget"
+must = true
+why = "The bar leads here"
+
+[[part]]
+name = "utakata"
+title = "Utakata"
+about = "The scratchpad for notes and sums"
+kind = "program"
+keeps = "Your notes: ~/.local/share/utakata"
+packages = ["slurp"]
+steps = ["utakata"]
+
+[[part]]
+name = "clipboard-history"
+title = "Clipboard history"
+about = "What you copied, to paste it again"
+kind = "program"
+keeps = "What you copied before: ~/.cache/cliphist"
+packages = ["cliphist"]
+
+[[part]]
+name = "living-wallpapers"
+title = "Living wallpapers"
+about = "Our wallpapers stir when you do something"
+kind = "program"
+
+[[part]]
+name = "login-screen"
+title = "Login screen"
+about = "Your name on the wallpaper, instead of a text login"
+kind = "program"
+packages = ["greetd", "cage"]
+steps = ["login"]
+later = true
+
+[[part]]
+name = "hyper-keys"
+title = "Two-in-one keys"
+about = "Caps Lock is Esc, held it is Ctrl; Tab held is Super"
+kind = "program"
+packages = ["keyd"]
+steps = ["keys"]
+later = true
+
+[[part]]
+name = "island"
+title = "The island"
+about = "Bar, launcher, notices, lock and these settings"
+kind = "program"
+steps = ["quickshell", "dotfiles", "fonts"]
+must = true
+why = "Everything is shown in it"
+
+[[part]]
+name = "watari"
+title = "Watari"
+about = "Starts the desktops and moves between them"
+kind = "program"
+steps = ["watari"]
+must = true
+why = "Every desktop starts with it"

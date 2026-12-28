@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Volume, brightness, battery, progress and the processor as liquids: each comes to rest where its value is, nothing is drawn then, and under Less motion nothing flows.
+#
+#   w-kasa [table bar]     the bars by themselves; the ones that come up with a key, with a real sound server
+#   PICTURES=1 THEMES=dark,light w-kasa      also series of each movement; without THEMES in one of every pair
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+[ $# -gt 0 ] || set -- table bar
+pw=$dir-sound
+# One that a failed run left behind would keep the new one from answering.
+"$here/sound-server" stop "$pw"; rm -rf "$pw"; mkdir -p "$pw"
+[[ " $* " != *" bar "* ]] || "$here/sound-server" start "$pw" one || fail "pipewire, wireplumber and pw-play are needed (tests/check/tools.nix)"
+export DESK_ENV="PIPEWIRE_RUNTIME_DIR=$pw"
+begin "${SIZE:-1280x800}"
+trap '"$desk" stop; "$here/sound-server" stop "$pw"' EXIT
+themes=${THEMES:-dark,ukiyo-light,rose-pine,gruvbox-light}; themes=${themes//,/ }
+
+cp -rL "$repo/quickshell/.config/quickshell/island" "$out/island"; cp "$here/w-kasa.qml" "$out/island/kasa-table.qml"
+gl=(env __EGL_VENDOR_LIBRARY_DIRS="$here/.tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$here/.tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe)
+call() { timeout 10 "$desk" run qs ipc -p "$out/island/kasa-table.qml" call kasa "$@"; }
+lies() { for _ in $(seq 200); do [ "$(call moving)" = 0 ] && { sleep 0.2; return; }; sleep 0.05; done; fail "it does not come to rest: $1"; }
+still() { local a b; a=$(call drawn); sleep 1.5; b=$(call drawn); [ "$a" = "$b" ] || fail "at rest it is still drawn: $1 ($a, then $b)"; }
+ends() { call ends | python3 -c 'import json,sys; s=json.load(sys.stdin); v=float(sys.argv[1]); sys.exit(any(abs(x-v)>0.004 for x in s))' "$1" || fail "at $1 they end at $(call ends)"; }
+# series NAME COUNT: that many pictures, one after the other, of the table alone.
+series() { local i; for i in $(seq -w "$2"); do "$desk" shot "$out/$1-$i.png"; done; }
+
+table() {
+  "$desk" run "${gl[@]}" qs -p "$out/island/kasa-table.qml" --no-color >"$out/log" 2>&1 &
+  for _ in $(seq 200); do call moving >/dev/null 2>&1 && break; sleep 0.1; done
+  sleep 1; lies "the start"; still "the start"
+  for v in 0.9 0.25 0.7 1 0.3; do call set $v; lies "$v"; ends $v; done
+  still "after five ways"; ok "each comes to rest where its value is, and nothing is drawn then"
+  call set 0.95; sleep 0.12; call set 0.4; lies "turned round"; ends 0.4; ok "turned round halfway it still ends at its value"
+  local a b; a=$(call drawn); call set 0.6; lies "one way"; b=$(call drawn); echo "one change of the volume: $((b - a)) pictures"
+  call calm true; call set 0.8; [ "$(call moving)" = 0 ] || fail "it moves under Less motion"; sleep 0.2; ends 0.8; call calm false
+  ok "under Less motion it is there at once"
+  if [ -n "${PICTURES:-}" ]; then for t in $themes; do
+    theme $t; call set 0.4; call work 0.2; lies "$t"; "$desk" shot "$out/rest-$t.png"
+    call speed 0.1; call set 0.6; series "up-$t" "${COUNT:-16}"; call work 1; series "work-$t" 6; call drop; series "drop-$t" 8; call speed 1; lies "$t"
+    call dull true; lies "$t"; sleep 0.4; "$desk" shot "$out/dull-$t.png"; call dull false
+  done; fi
+  call bye || true
+  if grep -Ei 'binding loop|TypeError|ReferenceError|is not a type|Cannot assign|Unable|was dropped' "$out/log"; then fail "errors in its log"; fi
+}
+
+loud() { env PIPEWIRE_RUNTIME_DIR="$pw" XDG_RUNTIME_DIR="$pw" wpctl "$@"; }
+bar() {
+  loud set-volume @DEFAULT_AUDIO_SINK@ 0.40; sleep 1.6; rest
+  for t in $themes; do
+    theme $t; sleep 1.6
+    # A notice about the theme would hang where the volume comes.
+    for _ in $(seq 12); do [ -n "$(timeout 10 "$desk" run qs ipc -c island call activities state | python3 -c 'import json,sys; print(json.load(sys.stdin)["hangs"] or "")')" ] || break; "$desk" say dismiss; sleep 0.25; done; rest
+    loud set-volume @DEFAULT_AUDIO_SINK@ 0.60; sleep 0.9; "$desk" shot "$out/key-$t.png"; rest
+    loud set-volume @DEFAULT_AUDIO_SINK@ 0.40; sleep 1.8
+    ask open control; rest; "$desk" shot "$out/control-$t.png"; ask close; rest
+    ask open sound; rest; sleep 0.3; "$desk" shot "$out/sound-$t.png"; ask close; rest
+  done
+  ok "the volume comes up with a key, and goes again"
+}
+for p in "$@"; do $p; done
+clean

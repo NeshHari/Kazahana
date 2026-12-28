@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+# Weather, convert, notices and the shelf by the pointer alone: clicks, the wheel, drags, and undo.
+#
+# Real pointer events go through the compositor; tests/check/sky/curl stands in for the network.
+#   PART="weather convert notices shelf"     only the parts named
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"; . "$here/pointer.sh"
+part() { [ -z "${PART:-}" ] || [[ " $PART " == *" $1 "* ]]; }
+stand=$(mktemp -d); printf '#!/bin/sh\necho "$@" >>"%s/opened"\n' "$stand" >"$stand/xdg-open"; chmod +x "$stand/xdg-open"; : >"$stand/opened"
+export DESK_PATH=$stand:$here/sky DESK_ENV="LC_ALL=C.UTF-8"  # where degrees are Celsius to begin with
+begin 1600x1000
+
+if part weather; then
+ask open weather; shown weather; key Rome; click $(spot field); says "not s['places']"
+key -k Return; says "s['named'][0][:4]=='Rome'"; click $(spot row); says "s['place'][:4]=='Rome' and not s['sheet']"
+click $(spot place); says "s['sheet']"; key Paris; key -k Return; says "s['places']==2"; click $(spot row); says "s['place'][:5]=='Paris' and not s['sheet']"
+ok "a click chooses a place, and a click on its name lists the places"
+twice $(spot units); says "not s['warm']"; click $(spot units); says "s['warm']"; click $(spot units); says "not s['warm']"
+ok "a click switches between °C and °F"
+twice $(spot hour); says "s['picked']==s['here']+5"; click $(spot hour); says "s['picked']==-1"; click $(spot hour); says "s['picked']>=0"
+go 5 900; click $(spot now); says "s['picked']==-1 and s['day']==0"
+ok "a click or a double click chooses an hour, the next click lets go, and Now goes back"
+go $(spot hour); wheel 3; says "s['picked']==s['here']+3"; wheel -2; says "s['picked']==s['here']+1"; wheel -9; says "s['picked']==-1"
+go $(spot days); wheel 2; says "s['day']==2"; wheel -1; says "s['day']==1"; click $(spot days); says "s['day']==1"; wheel 20; says "s['day']>5"; wheel -20; says "s['day']==0"
+shown weather
+ok "the wheel goes through hours and days, and stops at their ends"
+click $(spot place); says "s['sheet'] and s['places']==2"; twice $(spot away); says "s['armed'] and s['places']==2"
+sleep 3.2; says "not s['armed']"; shot weather-places; click $(spot away); sleep 0.4; click $(spot away); says "s['places']==1"
+click $(spot place); says "not s['sheet']"
+ok "a cross asks once, a double click does not answer it, the second removes the place"
+shot weather
+key -k Escape
+fi
+
+if part convert; then
+ask open convert; shown convert; key "5 km in miles"; says "s['unit']=='miles' and s['caret']==13"
+click $(spot swap); says "s['line']=='5 miles in km'"; click $(spot swap); says "s['line']=='5 km in miles'"
+click $(spot to); says "s['choosing']=='to'"; shot convert-units; key -k Escape; says "s['choosing']=='' and s['line']=='5 km in miles'"
+click $(spot from); says "s['choosing']=='from'"; click $(spot other); says "s['choosing']=='' and s['line']!='5 km in miles'"
+ok "the two units are swapped, and each can be chosen from a list"
+click $(spot copy); says "s['copied'] and s['rows']==1"; wait_ copied "$(ask stream | python3 -c 'import json,sys; print(json.load(sys.stdin)["says"]["shown"].replace("\u2009",""))')" || fail "copied was '$(clip)'"
+ok "one click copies, and says so"
+read -r x y <<<"$(spot entry)"; twice $((x + 4)) "$y"; says "s['picked']!=''"; key "7"; says "s['line'][0]=='7'"
+key -M ctrl -k a -m ctrl; key "100 usd in eur"; says "s['unit']=='EUR'"
+drag $((x + 1)) "$y" $((x + 60)) "$y"; says "len(s['picked'])>2"; shown convert
+click $((x + 1)) "$y"; says "s['picked']=='' and s['caret']==0"
+ok "a click sets the caret, a double click selects a word, and a drag selects more without moving the stream"
+click $(spot copy); says "s['rows']==2"; click $(spot first); says "s['copied']"; go $(spot first); click $(spot again); says "s['chosen']==-1 and s['line']=='100 usd in eur'"
+click $(spot swap); says "s['line']=='100 EUR in USD'"; click $(spot first) right; says "s['line']=='100 usd in eur'"
+go $(spot first); twice $(spot away); says "s['armed'] and s['rows']==2"; sleep 0.4; click $(spot away); says "s['rows']==1"
+ok "an earlier sum is copied, put back in the field, and removed at the second press"
+shot convert
+theme light; shot convert; theme dark; key -k Escape; key -k Escape; sleep 0.3
+key -k Escape; sleep 0.8
+fi
+
+# slip ROW X Y: a point in a row of the list, in screen coordinates. at NAME: one of the widget's named places.
+_slip() { ask stream | python3 -c 'import json,sys; s=json.load(sys.stdin)["says"]; i,x,y=map(int,sys.argv[1:]); a=s["at"]; print(round(a[0]+x*a[2]), round(a[1]+(s["places"][i][0]-s["top"]+y)*a[2]))' "$@" 2>/dev/null; }
+slip() { rest; sleep 0.2; place _slip "$@"; }
+_spots() { ask stream | python3 -c 'import json,sys; print(*json.load(sys.stdin)["says"]["spots"][sys.argv[1]])' "$1" 2>/dev/null; }
+at() { place _spots "$1"; }
+note() { "$desk" run notify-send -a "$@"; }
+if part notices; then
+nots() { [ "$(ask notices)" = "$1" ]; }
+note Post "Letter none" "Some words of it"; wait_ nots Post:1 || fail "$(ask notices)"; sleep 0.6; "$desk" shot "$out/hangs.png"
+drag 800 60 860 62; sleep 0.4; nots Post:1 || fail "a small pull puts it away"; drag 800 60 1130 60; wait_ nots "" || fail "the hanging notice is not swiped away: $(ask notices)"
+ok "a hanging notice springs back from a short drag and is swiped away by a long one"
+for n in one two three; do note Post "Letter $n" "Some words of it"; done
+note Reader "A long one" "$(printf 'There is a good deal more to be read here than two lines of a list can hold. %.0s' 1 2 3 4 5)"; sleep 0.4
+ask open notifications; shown notifications; says "s['count']==4 and s['rows']==2"
+click $(slip 0 200 40); says "s['whole']"; click $(slip 0 200 40); says "not s['whole']"; sleep 0.4; twice $(slip 0 200 40); says "s['whole']"; sleep 0.4; go $(slip 0 200 40); shot notices-read; click $(slip 0 439 19); says "not s['whole']"
+go $(slip 0 200 40); click $(slip 0 467 19); says "s['count']==3 and s['undo']!=''"
+go $(at back); sleep 7; says "s['undo']!=''"; click $(at back); says "s['count']==4 and s['undo']==''"
+ok "a click opens the whole text, the cross puts it away; Undo stays while the pointer is on it"
+go $(slip 1 200 40); shot notices-stack; theme light; shot notices-stack; theme dark; click $(slip 1 423 19); says "s['count']==1"; click $(at back); says "s['count']==4"
+click $(slip 1 465 19); says "s['open']==['Post'] and s['rows']==4"; click $(slip 1 465 19); says "s['open']==[]"
+drag $(slip 1 100 40) $(slip 1 460 44); says "s['count']==3"; click $(at back); says "s['count']==4"
+ok "a whole stack is put away and taken back, opened and closed, and one notice swiped away"
+twice $(at all); says "s['armed'] and s['count']==4"; sleep 0.4; click $(at all); says "s['count']==0"; click $(at back); says "s['count']==4"
+click $(at hush); says "s['quiet']"; click $(at hush); says "not s['quiet']"
+ok "all are put away at the second press, and taken back"
+go $(slip 0 200 40); click $(slip 0 467 19); says "s['count']==3"; key -k Escape; sleep 0.8; ask open notifications; shown notifications; says "s['gone']==2"
+go $(at gone); shot notices-gone; click $(at gone); says "s['count']==4 and s['gone']==1 and s['chosen']=='A long one'"
+ok "a click brings back an earlier notice"
+key -k Escape; sleep 0.5
+fi
+
+if part shelf; then
+state() { "$desk" run qs ipc -c island call shelf state 2>/dev/null; }
+_is() { state | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$1" 2>/dev/null; }
+is() { wait_ _is "$1" || fail "this does not hold: $1: $(state)"; }
+_card() { state | python3 -c 'import json,sys; print(*[c["at"] for c in json.load(sys.stdin)["cards"] if c["i"]==int(sys.argv[1])][0])' "$1" 2>/dev/null; }
+card() { rest; sleep 0.1; place _card "$1"; }
+_on() { state | python3 -c 'import json,sys; print(*json.load(sys.stdin)["spots"][sys.argv[1]])' "$1" 2>/dev/null; }
+on() { rest; sleep 0.1; place _on "$1"; }
+"$here/shelf-files" "$dir/home" >"$out/files.log" 2>&1 || fail "the files for the shelf could not be made"
+is "len(s['items'])==11 and sum(i['picture'] for i in s['items'])>=7"
+ask open shelf; shown shelf; click $(card 1); is "s['row']==1 and not s['large']"
+with ctrl click $(card 3); is "s['many']==2 and s['row']==3"; rest; shot shelf-several; with ctrl click $(card 3); is "s['many']==1"
+with shift click $(card 1); is "s['many']==3"; key -k Escape; is "s['many']==1"
+ok "Ctrl and Shift choose several, Escape goes back to one"
+click $(card 0); is "s['row']==0"; sleep 0.4; click $(card 0); is "s['large']"; sleep 0.4; go $(on sheet); wheel 1; is "s['row']==1 and s['large']"; click $(on next); is "s['row']==2 and s['large']"; shot shelf-large
+click $(on small); is "not s['large']"; go $(card 2); wheel -2; is "s['row']==0"
+ok "one is shown large, the wheel and the arrow go to the next, and it is made small again"
+sleep 0.4; twice $(card 0); wait_ grep -q . "$stand/opened" || fail "a double click does not open it"; sleep 0.6
+ask open shelf; shown shelf; twice $(card 1); sleep 0.3; [ "$(wc -l <"$stand/opened")" = 2 ] || fail "not opened exactly twice, but: $(cat "$stand/opened")"
+ok "a double click opens a file, whether it was chosen or not"
+sleep 0.5; ask open shelf; shown shelf; click $(card 2); is "s['row']==2"; with ctrl click $(card 1); is "s['many']==2"
+twice $(on bin); is "s['armed'] and len(s['items'])==11"; sleep 0.4; click $(on bin); is "len(s['items'])==9 and s['bins']==1"; shot shelf-binned
+click $(on back); is "len(s['items'])==11 and s['bins']==0"
+ok "several go into the bin at the second press, and one press brings them back"
+click $(card 2); is "s['row']>0"; name=$(state | python3 -c 'import json,sys; print(json.load(sys.stdin)["chosen"])')
+click $(on pin); is "s['pinned']==['$name'] and s['items'][0]['name']=='$name' and s['chosen']=='$name'"; shot shelf-pinned; theme light; shot shelf-pinned; theme dark
+click $(on pin); is "s['pinned']==[] and s['chosen']=='$name'"
+ok "a pinned file comes first, and can be unpinned"
+counts() { is "s['kinds']==['All  $1', 'Screenshots  $2', 'Recordings  $3', 'Downloads  $4']"; }
+counts 11 4 1 6; echo more >"$dir/home/Downloads/One more.txt"; counts 12 4 1 7; rm "$dir/home/Downloads/One more.txt"; counts 11 4 1 6
+rm "$dir/home/Videos/"Recording*; counts 10 4 0 6; click $(on recordings); is "s['shown']==0"; shot shelf-none; click $(on first)
+sleep 1; shot shelf-question; key -k Escape; key 4; is "s['shown']==6"; key 1; is "s['shown']==10"
+ok "the number beside a kind stays right when files come and go, and an empty kind can be opened"
+key -k Escape; sleep 0.6; echo hello >"$dir/home/given.txt"
+"$desk" run desk-python "$here/hand-over.py" >"$out/hand-over.log" 2>&1 & over=$!; sleep 1
+QT_QUICK_BACKEND=software DRAG_FILE="$dir/home/given.txt" "$desk" run setsid qs -p "$here/drag-from.qml" >"$out/drag.log" 2>&1 & sleep 1.5
+s1=${screen:-1600 1000}; vin "m 800 800 $s1\ns 60\nb 272 1\ns 80\nm 806 806 $s1\ns 40\nm 820 820 $s1\ns 40\nm 840 830 $s1"; sleep 0.5
+ask open shelf; shown shelf; for i in $(seq 40); do vin "m $((800 + i % 9)) $((420 - i * 5)) $s1"; sleep 0.15; _is "s['given']" && break; done; is "s['given']"; "$desk" shot "$out/shelf-drop.png"; vin "b 272 0"
+is "any(i['name']=='given.txt' for i in s['items'])"; [ "$(cat "$dir/home/Downloads/given.txt")" = hello ] || fail "the dropped file was not copied"
+kill $over 2>/dev/null || true
+ok "a file dropped on it is copied to the downloads"
+key -k Escape
+fi
+rm -rf "$stand"
+clean

@@ -1,0 +1,46 @@
+# The cursor, menus that blur what is under them, and bars that fade.
+. "$MINATO_HERE/checks/common"
+export XCURSOR_PATH=$MINATO_HERE/.tools/share/icons XCURSOR_THEME=catppuccin-mocha-dark-cursors
+"$try" start 1920x1080
+cat >"$TRY_DIR/looks.qml" <<'Q'
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+ShellRoot {
+	FloatingWindow {
+		id: w
+		title: "stripes"; color: "#ffffff"
+		Row { Repeater { model: 200; Rectangle { required property int index; width: 10; height: 2000; color: index % 2 ? "#000000" : "#ffffff" } } }
+		MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: e => { if (e.x > 500) menu.visible = true; if (e.x < 100) bar.visible = false } }
+		PopupWindow {
+			id: menu
+			anchor.window: w; anchor.rect.x: 300; anchor.rect.y: 300
+			implicitWidth: 300; implicitHeight: 200; color: "transparent"
+			Rectangle { anchors.fill: parent; color: "#40a6e3a1"; radius: 12 }
+		}
+	}
+	PanelWindow {
+		id: bar
+		anchors { bottom: true }
+		implicitWidth: 400; implicitHeight: 40; color: "#f38ba8"; exclusionMode: ExclusionMode.Ignore
+		WlrLayershell.namespace: "fading"
+	}
+}
+Q
+"$try" run python3 "$MINATO_HERE/checks/ask.py" "$MINATO_HERE/protocols/minato-looks-v1.xml" &
+dark() { magick "$TRY_DIR/now.png" -crop "$1" +repage -format "%[fx:round(100*standard_deviation)]" info:; }
+"$try" window plain '#a6e3a1'; sleep 1.5; o pointer 900 500; sleep 0.3; look
+magick "$TRY_DIR/now.png" -crop 40x40+890+490 +repage "$TRY_DIR/pointer.png"
+is "the pointer is the theme's arrow, its tip at the place" "$(at 900,500) $(at 885,500) $(magick "$TRY_DIR/pointer.png" -unique-colors txt: | wc -l | awk '{ print ($1 > 8) ? "drawn" : $1 }')" "$(at 900,500) a6e3a1 drawn"
+o key logo+shift+c; sleep 1
+WAYLAND_DISPLAY=$("$try" log | sed -n 's/^minato: WAYLAND_DISPLAY=//p') XDG_RUNTIME_DIR=$TRY_DIR/run HOME=$TRY_DIR/home __EGL_VENDOR_LIBRARY_DIRS=$TOOLS/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$TOOLS/lib LIBGL_ALWAYS_SOFTWARE=1 setsid qs -p "$TRY_DIR/looks.qml" --no-color >"$TRY_DIR/looks.log" 2>&1 </dev/null &
+sleep 3; o pointer 800 700; sleep 0.3; o move 1 0; sleep 0.3; look; cp "$TRY_DIR/now.png" "$TRY_DIR/hand.png"
+is "over something to click it is a hand" "$(magick "$TRY_DIR/now.png" -crop 40x40+785+690 +repage "$TRY_DIR/hand-only.png"; compare -metric AE "$TRY_DIR/hand-only.png" "$TRY_DIR/pointer.png" null: 2>&1 | cut -d' ' -f1 | awk '{ print ($1 > 100) ? "another picture" : $1 }')" "another picture"
+soft() { look; [ "$(dark 200x100+390+410)" -lt 15 ]; }; before=$(dark 200x100+390+410); o press left; o release left; until_ soft; cp "$TRY_DIR/now.png" "$TRY_DIR/menu.png"
+is "stripes under a menu are blurred" "$([ "$before" -gt 40 ] && echo sharp) $([ "$(dark 200x100+390+410)" -lt 15 ] && echo soft)" "sharp soft"
+is "and beside it they are not" "$([ "$(dark 200x100+900+410)" -gt 40 ] && echo sharp)" sharp
+o pointer 200 700; o press left; o release left; sleep 0.6; look; is "closed, it is gone" "$([ "$(dark 200x100+390+410)" -gt 40 ] && echo sharp)" sharp
+is "the bar is there" "$(at 960,1060)" f38ba8
+o pointer 80 700; o press left; o release left; film
+is "and fades away" "$([ "$(film_at 960,1060 | wc -l)" -ge 3 ] && echo slowly) $(look; at 960,1060 | grep -c f38ba8)" "slowly 0"
+clean

@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# An open Qt program follows every theme and the accent, measured on the
+# screen. For the pointer see w-pointer.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+desk=$here/desk tools=$here/.tools
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+mkdir -p "$out"
+trap '"$desk" stop' EXIT
+. "$here/gtk.sh"
+DESK_ENV="QT_QPA_PLATFORMTHEME=qt6ct QT_PLUGIN_PATH=$tools/lib/qt-6/plugins" \
+  "$desk" start 1280x800 >"$out/follow.log" 2>&1 || { tail -20 "$out/follow.log"; exit 1; }
+conf=$dir/home/.config
+ln -s "$repo/gtk/.config/xw-gtk" "$conf/xw-gtk"
+fail() { echo "FAILED: $*"; "$desk" shot "$out/follow-failed.png"; exit 1; }
+on() {
+  "$desk" run env XDG_DATA_HOME="$dir/home/.local/share" XDG_STATE_HOME="$dir/home/.local/state" \
+    QT_QPA_PLATFORMTHEME=qt6ct QT_PLUGIN_PATH="$tools/lib/qt-6/plugins" "$@"
+}
+of() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d[sys.argv[2]][sys.argv[3]])' "$repo/quickshell/.config/quickshell/island/themes/$1.json" "$2" "$3"; }
+painted() { magick "$1" -alpha off -fill black +opaque "$2" -fill white -opaque "$2" -format '%[fx:round(mean*w*h)]' info:; }
+look=1180x650+50+68
+# Counts only inside the window: the strip and the wallpaper have the theme's colours too.
+inside() { magick "$out/follow.png" -crop "$look" +repage "$out/inside.png"; painted "$out/inside.png" "$1"; }
+shows() { # what, colour, at least this many pixels, and the colour it had before
+  local n=0 o=0
+  for _ in $(seq 24); do
+    "$desk" shot "$out/follow.png"; n=$(inside "$2"); [ -z "${4:-}" ] || o=$(inside "$4")
+    [ "$n" -ge "$3" ] && [ "$o" -lt 200 ] && return 0; sleep 0.25
+  done
+  fail "$1 is not painted in $2 ($n pixels are, and $o are still in ${4:-none})"
+}
+# An open window through every theme, and back to the first.
+round() { # name of the program, name of the pictures, at least this many pixels
+  local was=dark t
+  for t in ${THEMES:-$(on watari theme list | tr -d "*" | grep -vx " *dark")} dark; do
+    on watari theme "$t"; shows "the same $1 window under $t" "$(of $t roles ground)" "$3" "$(of $was roles ground)"
+    cp "$out/follow.png" "$out/$2-$t.png"; was=$t
+  done
+}
+qt() {
+  # Only the part of qt6ct above its preview, which keeps its own colours.
+  look=1180x190+50+68
+  on watari theme dark; on setsid qt6ct >"$out/qt.log" 2>&1 &
+  shows "Qt under dark" "$(of dark roles ground)" 12000
+  round Qt qt 12000
+  # The accent shows in the outline of the default button, which Qt draws a shade darker.
+  look=100x44+970+740
+  "$desk" run watari ui accent green; shows "Qt's accent, green" "#89bc84" 150; cp "$out/follow.png" "$out/qt-green.png"
+  "$desk" run watari ui accent theme; sleep 1
+  echo "ok: an open Qt program follows every theme and the accent"
+  "$desk" key -M logo -k c -m logo; sleep 0.8
+  # Settings the user wrote must stay.
+  local own="[Appearance]"$'\n'"style=Windows"; echo "$own" >"$conf/qt6ct/qt6ct.conf"
+  on watari theme light 2>"$out/own.log"; [ "$(cat "$conf/qt6ct/qt6ct.conf")" = "$own" ] || fail "the user's own settings were overwritten"
+  grep -q "is your own" "$out/own.log" || fail "nothing said that the user's own settings stay"
+  echo "ok: the user's own qt6ct settings stay"
+}
+qt

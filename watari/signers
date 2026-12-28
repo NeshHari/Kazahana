@@ -1,0 +1,8 @@
+# Whose versions `watari update` takes: the public half of the key that signs them, built into Watari. So the
+# version that is installed judges the next one, and an address alone cannot send anything.
+#
+# watari/release makes the key, writes its line here and signs a version with it. Several lines may stand here. To
+# change the key, a version that is still signed with the old one brings the line of the new one.
+#
+# A fork writes its own key here, and nobody else's.
+kazahana namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIPeHiQm/QCcWOxnwHyb0cpIQ59thtp+2WdqnHcVPHO/c

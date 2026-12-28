@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# "Less motion" and the windows: moving, opening and closing one, and changing the workspace, on each desktop.
+#
+#   tests/check/w-calm                  xmonad and niri
+#   CROSSING=guest tests/check/w-calm   Hyprland, in a virtual machine: an hour
+#
+# The springs are ten times slower here (two hundred times in the guest), so that pictures taken in a row
+# catch them. calm.py counts those with a window halfway: none with less motion, several without.
+# The setting is changed in island.json, as by hand. It has to take effect while everything runs, and last
+# through a crossing and a new login. tests/check/palette and w-settings check the key and the switch for it.
+here=$(cd "$(dirname "$0")" && pwd); export SIZE=${SIZE:-1280x800}; . "$here/crossing.sh"
+export WATARI_SLOW=${WATARI_SLOW:-3} MINATO_SPEED=0.1
+crossing_ready
+last=4 wide=1.5; [ "$crossing" != guest ] || last=110 wide=25
+mkdir -p "$h/.local/state" "$h/.config/watari"; echo '{"calm":false}' >"$h/.local/state/island.json"
+echo 'idle =' >"$h/.config/watari/parts" # it would lock in the middle
+if [ "$crossing" != guest ]; then # a copy, because calm.kdl is written there
+  rm "$h/.config/niri"; cp -rL "$repo/niri/.config/niri" "$h/.config/niri"; rm -f "$h/.config/niri/calm.kdl"
+fi
+printf 'animations {\n    slowdown 10.0\n}\n' >"$h/.config/niri/own.kdl"
+
+# Runs a command on the desktop, with the socket that niri's or Hyprland's own tool needs.
+on() {
+  case $now in
+    niri) inside sh -c 'NIRI_SOCKET=$(ls -t "$XDG_RUNTIME_DIR"/niri.*.sock | head -1) exec "$@"' x "$@" ;;
+    hyprland) inside sh -c 'HYPRLAND_INSTANCE_SIGNATURE=$(ls -t "$XDG_RUNTIME_DIR"/hypr | head -1) exec "$@"' x "$@" ;;
+    *) inside "$@" ;;
+  esac
+}
+does() { # what a key would do on that desktop
+  case $now-$1 in
+    xmonad-move) on xmonad --send XMONAD_COMMAND promote ;;
+    xmonad-away) on xmonad --send XMONAD_COMMAND workspace 2 ;;
+    xmonad-back) on xmonad --send XMONAD_COMMAND workspace 1 ;;
+    xmonad-close) on xmonad --send XMONAD_COMMAND close ;;
+    niri-move) on niri msg action move-column-to-first ;;
+    niri-away) on niri msg action focus-workspace two ;;
+    niri-back) on niri msg action focus-workspace one ;;
+    niri-close) on niri msg action close-window ;;
+    hyprland-move) on hyprctl dispatch 'hl.dsp.layout("swapwithmaster")' ;;
+    hyprland-away) on hyprctl dispatch 'hl.dsp.focus({ workspace = 2 })' ;;
+    hyprland-back) on hyprctl dispatch 'hl.dsp.focus({ workspace = 1 })' ;;
+    hyprland-close) on hyprctl dispatch 'hl.dsp.window.close({})' ;;
+    *-open) pane three 3a8a5a ;;
+  esac >/dev/null
+}
+# Takes pictures for as long as a movement can last, each named by the time it was taken.
+films=/tmp/films; [ "$crossing" = guest ] || films=$out/films
+clock='t=${EPOCHREALTIME/[.,]/}; t=$((t / 1000))'
+taking='mkdir -p "$1"; end=$((SECONDS + $2)); while [ $SECONDS -le $end ]; do '$clock'; grim -t ppm "$1/$t.new"; mv "$1/$t.new" "$1/$t.ppm"; done; touch "$1/done"'
+film() { # in the background; the guest answers one command at a time, so there it is detached
+  if [ "$crossing" = guest ]; then in_guest "me $(printf '%q' "setsid $(printf '%q ' bash -c "$taking" x "$films" "$last") >/dev/null 2>&1 &")" >/dev/null
+  else inside setsid bash -c "$taking" x "$films" "$last" & fi
+}
+_filmed() { [ "$(inside sh -c 'test ! -e "$1/done" || echo yes' x "$films" | tail -1)" = yes ]; } # the guest passes on only what is printed
+_begun() { [ "$(inside sh -c 'ls "$1"/*.ppm 2>/dev/null | wc -l' x "$films" | tail -1)" -ge 2 ]; }
+scene() { # WHAT calm|springs
+  local d="$out/$round-$now-$1"
+  inside rm -rf "$films"
+  film
+  until_ 20 _begun || fail "no pictures"
+  local at; at=$(inside bash -c "$clock"'; echo $t' | tail -1)
+  does "$1"
+  until_ 20 _filmed || fail "the pictures do not end"
+  mkdir -p "$d"; if [ "$crossing" = guest ]; then in_guest "rm -rf /work/films; cp -r $films /work/films" >/dev/null; mv "$w/films" "$d/pics"; else mv "$films" "$d/pics"; fi
+  python3 "$here/calm.py" "$d/pics" "$at" "$2" "$wide" "$now: $1" || wrong=1
+  [ -n "${FILM:-}" ] || rm -rf "$d"
+}
+round=0 wrong=
+all() { # calm|springs: every scene, ending as it began
+  round=$((round + 1)); sleep "$last" # the window opened last may still be moving
+  scene open "$1"; scene move "$1"; scene away "$1"; scene back "$1"; scene close "$1"
+  _two() { [ "$(desk_says 'len(wins)')" = 2 ]; }
+  until_ 5 _two || fail "after closing one there are: $(windows | tr '\n' ',')"
+  [ -z "$wrong" ] || fail "$now, $1: see above"
+  ok "$2"
+}
+_is() { [ "$(inside watari calm | tail -1)" = "$1" ]; }
+calm() { # on|off, while everything runs
+  inside python3 -c 'import json, os, sys
+p = os.environ["HOME"] + "/.local/state/island.json"; d = json.load(open(p)); d["calm"] = sys.argv[1] == "on"
+json.dump(d, open(p + ".new", "w")); os.replace(p + ".new", p)' "$1"
+  until_ 5 _is "$1" || fail "less motion is $1, and Watari still has the old setting"
+  sleep 0.7
+}
+two() { pane one 3a5a8a; pane two 8a3a5a; }
+
+if [ "$crossing" = guest ]; then
+  crossing_begin xmonad
+  # own.lua is made as the session begins, so the slower springs are added now, at its end.
+  in_guest "cat >>/home/me/.config/hypr/own.lua <<'X'
+for _, name in ipairs({ 'flow', 'drop', 'calm' }) do hl.curve(name, { type = 'spring', mass = 100, stiffness = 0.56, damping = 12.85 }) end
+X" >/dev/null
+  two; calm on; go hyprland
+  all calm "Hyprland: less motion chosen on xmonad holds after the crossing"
+  calm off; all springs "Hyprland: off again, and it springs"
+  calm on; all calm "Hyprland: on again while it runs"
+  keep_made; exit
+fi
+crossing_begin xmonad
+two; all springs "xmonad: without it the windows spring"
+calm on; all calm "xmonad: with less motion each window is at once where it goes"
+if [ -z "${SHORT:-}" ]; then
+  # Log out and in again.
+  inside watari quit || true
+  for _ in $(seq 200); do kill -0 "$session" 2>/dev/null || break; sleep 0.1; done
+  ! kill -0 "$session" 2>/dev/null || fail "watari does not end"
+  n=$(said "^watari: xmonad is ready, ")
+  WAYLAND_DISPLAY=host watari run xmonad >>"$log" 2>&1 & session=$!
+  until_ 20 _said_more "^watari: xmonad is ready, " "$n" || fail "xmonad was not ready after a new login"
+  lifted
+  [ "$(desk_says 'len(wins)')" = 2 ] || two
+  all calm "xmonad: still so after a new login"
+fi
+go niri; all calm "niri: still so after the crossing"
+calm off; all springs "niri: off again, and it springs"
+calm on; all calm "niri: on again while it runs"
+calm off; go xmonad; all springs "xmonad: off after the crossing back, and it springs as before"

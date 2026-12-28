@@ -1,0 +1,12 @@
+title: Recipes
+seek: xmonad recipes: small modules for your config
+group: XMonad Starter Kit
+order: 165
+says: Small modules to copy into your config, each with the two lines that switch it on.
+find: recipe example snippet copy haskell module how to add
+---
+! {count recipes} parts that are not switched on. They are in `~/.config/xmonad/recipes`, and each says where its two lines go. Add them, press {M-q}, and it runs.
+
+To change one, copy it to `lib/Custom` under a name of your own, so that an update does not overwrite it. [How a part is built](config#adding-a-part)
+
+::recipes

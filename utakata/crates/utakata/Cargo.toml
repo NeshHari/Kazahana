@@ -1,0 +1,20 @@
+[package]
+name = "utakata"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A scratchpad for notes, sums and timers"
+
+[dependencies]
+utakata-keep.workspace = true
+utakata-face.workspace = true
+utakata-think.workspace = true
+# For --json, the socket, the files in the state folder and the exchange rates.
+serde_json = "1"
+# For flock, timerfd, inotify, signals and local time.
+libc = "0.2"
+# For the bell of a timer.
+suikin = { path = "../../../suikin" }
+
+[lints]
+workspace = true

@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""Follow every link of the built site, and look for what a page may not have.
+
+    site/build && site/check         every link, picture, script and anchor leads somewhere, nothing
+                                     comes from another server, no id twice, no picture without words,
+                                     and nothing has become too heavy
+    site/check --outside             the links to other sites as well
+    site/check FOLDER                a site that was built to somewhere else
+"""
+import gzip
+import json
+import re
+import sys
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
+from pathlib import Path
+
+OUT = Path(next((a for a in sys.argv[1:] if not a.startswith("-")), Path(__file__).resolve().parent / "out"))
+wrong = []
+
+
+class Read(HTMLParser):
+    def __init__(self, name):
+        super().__init__()
+        self.name, self.ids, self.links, self.loads, self.heads = name, [], [], [], []
+        self.at, self.called = None, ""
+        self.in_title = False
+
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        if "id" in a:
+            self.ids.append(a["id"])
+        if tag == "a":
+            self.links.append(a.get("href", ""))
+        if tag in ("img", "script", "source", "video", "iframe") and a.get("src"):
+            self.loads.append(a["src"])
+        if tag == "link" and a.get("rel") == "canonical":
+            self.at = a.get("href", "")
+        elif tag == "link":
+            self.loads.append(a.get("href", ""))
+        self.in_title = tag == "title" and not self.called
+        if tag == "img" and "alt" not in a:
+            wrong.append(f"{self.name}: a picture without alt: {a.get('src')}")
+        if re.fullmatch(r"h[1-6]", tag):
+            self.heads.append(int(tag[1]))
+
+
+    def handle_data(self, data):
+        if self.in_title:
+            self.called += data
+
+    def handle_endtag(self, tag):
+        self.in_title = False
+
+
+pages = {}
+for f in sorted(OUT.glob("*.html")):
+    pages[f.name] = Read(f.name)
+    pages[f.name].feed(f.read_text())
+if not pages:
+    sys.exit("site/out is empty: run site/build first")
+
+outside, reached = {}, {"index.html", "404.html"}
+for name, p in pages.items():
+    for i in {i for i in p.ids if p.ids.count(i) > 1}:
+        wrong.append(f"{name}: the id {i} is there twice")
+    if p.heads.count(1) != 1:
+        wrong.append(f"{name}: {p.heads.count(1)} headings of the first level")
+    for to in p.loads:
+        if re.match(r"(https?:)?//", to):
+            wrong.append(f"{name}: loads {to} from another server")
+        elif not (OUT / to).is_file():
+            wrong.append(f"{name}: {to} is not there")
+    for to in p.links:
+        if re.match(r"https?:", to):
+            outside.setdefault(to, name)
+            continue
+        file, _, at = to.partition("#")
+        file = file or name
+        if to.startswith("/") or not (OUT / file).is_file():
+            wrong.append(f"{name}: the link {to!r} leads nowhere")
+        elif at and at not in pages[file].ids:
+            wrong.append(f"{name}: {file} has no #{at}")
+        else:
+            reached.add(file)
+for name in set(pages) - reached:
+    wrong.append(f"no page leads to {name}")
+
+css = (OUT / "site.css").read_text()
+for to in re.findall(r"url\(([^)]+)\)", css):
+    if not (OUT / to).is_file():
+        wrong.append(f"site.css: {to} is not there")
+for u in re.findall(r'"u":"([^"#]+)(?:#([^"]+))?"', (OUT / "find.js").read_text()):
+    if u[0] not in pages or (u[1] and u[1] not in pages[u[0]].ids):
+        wrong.append(f"the search knows {'#'.join(u)}, which is not there")
+
+
+# What a page weighs, in thousands of bytes as a server sends them. A limit is about a quarter more
+# than there was when it was set: going past one should be a decision, not an accident.
+PAGE, STYLE, SCRIPT, START = 16, 27, 68, 235
+MORE = {"modules.html": 27}   # every module of xmonad, there without a script too
+
+
+def packed(file):
+    raw = (OUT / file).read_bytes()
+    return (len(raw) if file.endswith((".woff2", ".webp")) else len(gzip.compress(raw, 9))) / 1000
+
+
+def weighs(what, has, most):
+    if has > most:
+        wrong.append(f"{what} weighs {has:.0f} KB, and may weigh {most}")
+
+
+for name in pages:
+    weighs(name, packed(name), MORE.get(name, PAGE))
+weighs("site.css", packed("site.css"), STYLE)
+weighs("site.js", packed("site.js"), SCRIPT)
+start = {}
+for look, of in json.loads(re.search(r"L=(\{.*?\}),l=g\(", (OUT / "index.html").read_text())[1]).items():
+    needs = ["index.html", "site.css", "site.js", "bird.svg", "shaders/bird.js", "shaders/air.js", *(str(f.relative_to(OUT)) for f in OUT.glob("fonts/*-signs.woff2")), *(f"fonts/{f}.woff2" for f in of["f"])]
+    start[look] = sum(map(packed, needs)) + max(packed(f"walls/{of['p']}-{s}-512.webp") + (packed(f"shaders/{s}.js") if s in of["w"] else 0) for s in of["s"])
+    weighs(f"the first page in the look {look}, without its pictures of the desktop,", start[look], START)
+
+
+def ask(it):
+    to, name = it
+    try:
+        urllib.request.urlopen(urllib.request.Request(to, headers={"User-Agent": "Mozilla/5.0 (link check)"}), timeout=15).close()
+    except urllib.error.HTTPError as e:
+        if e.code in (404, 410):
+            wrong.append(f"{name}: {to} answers {e.code}")
+        else:
+            print(f"unsure: {to} answers {e.code} to a script")
+    except OSError as e:
+        wrong.append(f"{name}: {to}: {e}")
+
+
+def hackage():
+    """The modules' own pages, some hundreds: the page of a package names all it has, so that is asked once for each."""
+    ours = {}
+    for to in outside:
+        if m := re.match(r"(https://hackage\.haskell\.org/package/[^/]+)/docs/([^/#]+)\.html$", to):
+            ours.setdefault(m[1], {})[m[2]] = to
+    for package, links in ours.items():
+        try:
+            with urllib.request.urlopen(urllib.request.Request(package, headers={"User-Agent": "Mozilla/5.0 (link check)"}), timeout=30) as page:
+                there = set(re.findall(r"/docs/([\w-]+)\.html", page.read().decode()))
+        except OSError as e:
+            wrong.append(f"modules.html: {package}: {e}")
+            continue
+        for name, to in links.items():
+            if name not in there:
+                wrong.append(f"{outside[to]}: {package} has no documentation of {name.replace('-', '.')}")
+    return {to for links in ours.values() for to in links.values()}
+
+
+called = [p.called for p in pages.values()]
+for name, p in pages.items():
+    if called.count(p.called) > 1:
+        wrong.append(f"{name}: another page has the title {p.called!r} too")
+# Built for its address (KAZAHANA_SITE in site/build): then every page says its own, and the sitemap has the same ones.
+homes = {name: p.at for name, p in pages.items() if p.at}
+if homes:
+    root = homes.get("index.html", "")
+    listed = re.findall(r"<loc>(.*?)</loc>", (OUT / "sitemap.xml").read_text()) if (OUT / "sitemap.xml").is_file() else []
+    for name in pages:
+        if name != "404.html" and homes.get(name) != root + ("" if name == "index.html" else name):
+            wrong.append(f"{name}: says that its address is {homes.get(name)}")
+    if sorted(listed) != sorted(homes.values()):
+        wrong.append("sitemap.xml: not the same pages as those that say their address")
+    if not (OUT / "social-card.png").is_file():
+        wrong.append("social-card.png is not there")
+
+if "--outside" in sys.argv:
+    asked = hackage()
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(ask, ((to, name) for to, name in outside.items() if to not in asked)))
+
+print("\n".join(sorted(wrong)) or f"{len(pages)} pages, {sum(len(p.links) for p in pages.values())} links, {len(outside)} addresses outside, {max(start.values()):.0f} KB for the first page: all in order")
+sys.exit(bool(wrong))

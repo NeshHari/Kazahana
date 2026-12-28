@@ -1,0 +1,25 @@
+# Written by themes/build from themes/rose-pine-light.toml. Change that, not this.
+palette = 0=#dfdad9
+palette = 1=#ad546d
+palette = 2=#55795b
+palette = 3=#a65e00
+palette = 4=#286983
+palette = 5=#a85855
+palette = 6=#3a7883
+palette = 7=#575279
+palette = 8=#67637f
+palette = 9=#ad546d
+palette = 10=#55795b
+palette = 11=#a65e00
+palette = 12=#286983
+palette = 13=#a85855
+palette = 14=#68587a
+palette = 15=#464261
+palette = 17=#faf4ed
+background = faf4ed
+foreground = 464261
+cursor-color = d7827e
+cursor-text = faf4ed
+selection-background = f0d4ce
+selection-foreground = 464261
+split-divider-color = cecacd

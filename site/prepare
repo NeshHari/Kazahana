@@ -1,0 +1,108 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["fonttools", "brotli", "pillow"]
+# ///
+"""Makes what lies ready in site/assets: the fonts and the wallpapers in sizes for a page.
+
+    site/prepare walls           after a wallpaper was added or changed
+    site/prepare fonts FOLDER    FOLDER has the .ttf files and OFL-NAME.txt that setup.sh names
+
+The fonts only when a page uses a Japanese sign that none here has yet, or a theme another font:
+site/build says so. What it makes is committed, so that site/build needs only Python.
+"""
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from fontTools.ttLib import TTFont
+from fontTools.varLib.instancer import instantiateVariableFont
+from PIL import Image
+
+SITE = Path(__file__).resolve().parent
+REPO = SITE.parent
+# Letters, signs and arrows that the pages use beside what is in them now.
+LATIN = "U+0020-007E,U+00A0-00FF,U+0131,U+0152,U+0153,U+014D,U+016B,U+014C,U+2010-2015,U+2018-201E,U+2022,U+2026,U+2030,U+2039,U+203A,U+20AC,U+2122,U+2190-2193,U+2212,U+2264,U+2265,U+00D7"
+# file: what it becomes, the name in themes/*.toml, the weights that are used, whose licence
+FONTS = {
+    "BagelFatOne-Regular": ("bagel", "Bagel Fat One", 400, "bagelfatone"),
+    "Nunito": ("nunito", "Nunito", (500, 800), "nunito"),
+    "MochiyPopOne-Regular": ("mochiy", "Mochiy Pop One", 400, "mochiypopone"),
+    "MPLUSRounded1c-Medium": ("mplus-500", "Rounded Mplus 1c", 500, "mplusrounded1c"),
+    "MPLUSRounded1c-ExtraBold": ("mplus-800", "Rounded Mplus 1c", 800, "mplusrounded1c"),
+    "JetBrainsMono": ("jetbrains", "JetBrains Mono", 500, "jetbrainsmono"),
+}
+# The one that has the Japanese signs, as a file of its own that is only loaded where there are some.
+JAPANESE = "MochiyPopOne-Regular"
+# Kerning, marks, and digits of one width. The rest is never asked for and weighs a third.
+FEATURES = "kern,mark,mkmk,ccmp,locl,tnum"
+# How often the letters come in English, and how wide that makes a letter of Arial, in ems.
+LETTERS = dict(zip("etaoinshrdlucmfwypvbgkjqxz ", (102, 75, 65, 62, 57, 57, 53, 50, 50, 34, 33, 23, 22, 20, 18, 19, 16, 15, 8, 12, 16, 6, 1, 1, 1, 1, 200)))
+ARIAL = 0.4378
+
+
+def japanese():
+    text = "".join(p.read_text() for d in ("pages", "look") for p in sorted((SITE / d).glob("*")) if p.is_file()) + (SITE / "build").read_text()
+    return "".join(sorted(set(re.findall(r"[\u3000-\u30ff\u4e00-\u9fff]", text))))
+
+
+def near(font):
+    """How another font is stretched to take the same room, so that nothing moves when this one comes."""
+    em, wide, names = font["head"].unitsPerEm, font["hmtx"], font.getBestCmap()
+    k = sum(wide[names[ord(c)]][0] * n for c, n in LETTERS.items()) / sum(LETTERS.values()) / em / ARIAL
+    return {"size": round(100 * k, 1), "up": round(100 * font["hhea"].ascent / em / k, 1), "down": round(-100 * font["hhea"].descent / em / k, 1)}
+
+
+def fonts(source):
+    into, signs, faces = SITE / "assets/fonts", japanese(), []
+
+    def subset(file, name, wanted):
+        subprocess.run([sys.executable, "-m", "fontTools.subset", file, f"--unicodes={wanted}", "--flavor=woff2", f"--layout-features={FEATURES}", f"--output-file={into / name}.woff2"], check=True)
+        print(f"{name}.woff2", round((into / f"{name}.woff2").stat().st_size / 1024), "KB")
+
+    for file, (name, family, weight, licence) in FONTS.items():
+        font = TTFont(source / f"{file}.ttf")
+        if "fvar" in font:
+            instantiateVariableFont(font, {"wght": weight}, inplace=True)
+        with tempfile.NamedTemporaryFile(suffix=".ttf") as whole:
+            font.save(whole.name)
+            subset(whole.name, name, LATIN)
+        face = {"family": family, "file": name, "weight": " ".join(map(str, weight)) if isinstance(weight, tuple) else str(weight)}
+        if not any(f["family"] == family for f in faces):
+            face["near"] = near(font)
+        faces.append(face)
+        if file == JAPANESE:
+            # The space too: a browser takes the measure of a line from the font that has it.
+            only = ",".join(f"U+{ord(c):04X}" for c in " " + signs)
+            subset(source / f"{file}.ttf", f"{name}-signs", only)
+            faces.append({"family": family, "file": f"{name}-signs", "weight": str(weight), "signs": only})
+        text = source / f"OFL-{licence}.txt"
+        if text.exists():
+            (into / f"{licence}-OFL.txt").write_text(text.read_text())
+        else:
+            # M PLUS Rounded has no licence file beside it, but says it inside.
+            ofl = (source / "OFL-nunito.txt").read_text().split("\n", 1)[1]
+            (into / f"{licence}-OFL.txt").write_text(font["name"].getDebugName(0) + "\n" + ofl)
+    (into / "fonts.json").write_text(json.dumps({"signs": signs, "japanese": FONTS[JAPANESE][1], "faces": faces}, ensure_ascii=False, indent=1) + "\n")
+
+
+def walls():
+    into = SITE / "assets/walls"
+    for file in sorted((REPO / "wallpapers/wallpapers").glob("*/*.png")):
+        whole = Image.open(file).convert("RGB")
+        for wide, quality in ((2560, 82), (1280, 80), (512, 82)):
+            small = whole.resize((wide, round(whole.height * wide / whole.width)), Image.LANCZOS)
+            out = into / f"{file.parent.name}-{file.stem}-{wide}.webp"
+            small.save(out, quality=quality, method=6)
+        print(file.parent.name, file.stem, [(into / f"{file.parent.name}-{file.stem}-{w}.webp").stat().st_size // 1024 for w in (2560, 1280, 512)], "KB")
+
+
+if sys.argv[1:] == ["walls"]:
+    walls()
+elif len(sys.argv) == 3 and sys.argv[1] == "fonts":
+    fonts(Path(sys.argv[2]))
+else:
+    sys.exit(__doc__)

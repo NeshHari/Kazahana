@@ -1,0 +1,56 @@
+title: Shabon
+seek: Shabon, a wallpaper picker made of soap bubbles
+sign: シャボン
+said: sha · bo · n
+group: The parts
+order: 230
+says: The engine behind the living wallpapers. Every bubble holds a running world, {count wallpapers} of them, and popping one puts it on your desktop.
+what: living wallpapers: every bubble holds a running world, pop one to apply it
+word: Soap, from the Portuguese sabão. A soap bubble is a shabon-dama.
+why: Wallpapers are previewed inside soap bubbles. Pop one to apply it.
+gives: enaga its position, which depends on the wallpaper
+try: Drag the row and let it glide. Click any bubble to pop it, and this site takes its wallpaper.
+find: wallpaper chooser bubbles pick picture background
+---
+::: stage strand
+The living wallpapers: Nagisa and Garyu with Catppuccin and Rosé Pine, Yoake and Susuki with Ukiyo and Gruvbox Material, each in a dark and a light version. This demo needs JavaScript.
+:::
+
+! {M-S-w} opens it on top of the desktop. Nothing changes until you press Enter.
+
+## Key Bindings
+
+| Keys | Action |
+| --- | --- |
+| {=←} {=→} | previous, next. Home and End jump to either end |
+| {=↑} {=↓} | switch the theme |
+| {=Space} | preview: the bubble pops and the wallpaper fills the desktop. Press again to undo |
+| {=Enter} | apply |
+| {=Esc} | cancel and restore the previous wallpaper |
+
+The scroll wheel, clicking and dragging work as well.
+
+::shot bubbles | A row of soap bubbles over the dimmed desktop, each with a wallpaper in it, the largest in the middle | The chooser on the desktop. | all
+
+## Without the Chooser
+
+::keys M-C-w M-C-S-w
+
+From a terminal:
+
+```sh
+watari wallpaper next
+watari wallpaper ~/Pictures/harbour.jpg
+```
+
+## Custom Wallpapers
+
+Images are read from `~/wallpapers` and `~/Pictures/Wallpapers`.
+
+If an image already has a bubble painted in it, the chooser can use that one. Create a file next to it with `.bubble` appended to its name (e.g. `picture.png.bubble`) containing three numbers: the centre's x and y, and the radius as a fraction of the height.
+
+```text
+0.5 0.44 0.29
+```
+
+[The four living wallpapers](wallpapers)

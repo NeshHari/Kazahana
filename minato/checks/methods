@@ -1,0 +1,52 @@
+# Input methods: who gets the keys, where their popup is, and that they do not reach the lock.
+. "$MINATO_HERE/checks/common"; . "$MINATO_HERE/heard"
+"$try" start 1200x800
+method() { rm -f "$TRY_DIR/$1.n"; "$try" run python3 "$MINATO_HERE/checks/method.py" >"$TRY_DIR/$1.log" 2>&1 & }
+HEARS='key |text (is|may)|unavailable|error|Traceback'
+tell plain '#a6e3a1' keys; until_ windows 1; tell field '#89b4fa' text; until_ windows 2; sleep 1
+forget field; o key b; hears "without one a text field has its keys" field "key 48 1;key 48 0;"
+o hold b; method first; first=$!; until_ grep -q on "$TRY_DIR/first.log"; forget field; o let b
+hears "a key that was down when it came comes up" field "key 48 0;"
+forget first; o key a; hears "then the input method has them" first "key 30 1;key 30 0;"
+hears "and writes what they mean" field "text is X;"
+look; box=$(ask windows | grep 'focused true' | grep -o 'x: [0-9]*, y: [0-9]*' | head -1 | tr -dc '0-9 '); read -r x y <<<"$box"
+is "its popup is under the line" "$(magick "$TRY_DIR/now.png" -format "%[hex:p{$((x + 45)),$((y + 75))}] %[hex:p{$((x + 45)),$((y + 65))}]" info: | tr A-Z a-z | sed 's/ff\b//g')" "00ff00 89b4fa"
+is "and is told where that is" "$(grep 'text at' "$TRY_DIR/first.log" | tail -1)" "text at 40 50 2 20"
+caret() { grep -E '^(caret|gone)' "$TRY_DIR/$1.log" | tail -n "${2:-1}" | tr '\n' ';'; }
+carets() { "$try" run python3 "$MINATO_HERE/checks/caret.py" >"$TRY_DIR/$1.log" 2>&1 & }
+carets caret; comes "the window manager is told where that is on the desktop, also one that comes later" "caret $((x + 40)) $((y + 50)) 2 20;" caret caret
+o pointer $((x + 300)) $((y + 300)); o press left; o release left; sleep 0.4; look
+is "a click elsewhere does not close it" "$(at $((x + 45)),$((y + 75)))" "00ff00"
+
+method second; other=$!; hears "a second one is told that there is one" second "unavailable;"
+kill $other; sleep 0.4; forget first; o key a; hears "and the first goes on" first "key 30 1;key 30 0;"
+hears "and is heard" field "text is XX;"
+o key logo+j; sleep 0.6; is "xmonad's keys come first" "$(heard first | grep -c 'key 36') $(ask windows | grep -c 'focused true')" "0 1"
+forget plain first; o key a; hears "a window without a text field has its own keys" plain "key 30 1;key 30 0;"
+hears "and the input method none of them" first ""
+is "nothing is written there, and that is told once" "$(caret caret 9)" "caret $((x + 40)) $((y + 50)) 2 20;gone;"
+look; is "and nothing is shown over it" "$(at $((x + 45)),$((y + 75)))" "$(at $((x + 45)),$((y + 65)))"
+o key logo+j; sleep 0.6
+comes "back in the field it is told again" "gone;caret $((x + 40)) $((y + 50)) 2 20;" caret caret 2
+o key logo+2; comes "on an empty workspace nobody writes" "gone;" caret caret
+o key logo+1; sleep 1
+
+# The lock has a text field, and the input method stays connected.
+cat >"$TRY_DIR/lock.qml" <<'Q'
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+ShellRoot { WlSessionLock { id: l; locked: true; WlSessionLockSurface { color: "#cba6f7"
+	TextInput { anchors.fill: parent; focus: true; onTextChanged: { console.log("text " + text); if (text.endsWith("open")) l.locked = false } } } } }
+Q
+QT_WAYLAND_TEXT_INPUT_PROTOCOL=zwp_text_input_v3 "$try" run qs -p "$TRY_DIR/lock.qml" --no-color >"$TRY_DIR/lock.log" 2>&1 &
+until_ grep -q '^minato: locked' "$TRY_DIR/minato.log"; sleep 1; forget first
+for k in a o p; do o key $k; done; hears "over the lock it hears no key" first ""; look
+is "nor is it told where that is written" "$(caret caret)" "gone;"
+is "and the lock has them all" "$(grep -o 'text .*' "$TRY_DIR/lock.log" | tail -1)" "text aop"
+is "nor is its popup seen" "$(magick "$TRY_DIR/now.png" -unique-colors txt: | grep -ci '#00ff00')" 0
+for k in e n; do o key $k; done; o key backspace; o key backspace; for k in e n; do o key $k; done; sleep 1
+is "it opens" "$("$try" log | grep -c '^minato: unlocked')" 1
+forget field; o key a; hears "and the input method is back" field "text is XXX;"
+kill $first; sleep 0.5; forget field; o key a; hears "it dies: the field has its keys again" field "key 30 1;key 30 0;"
+clean

@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# From the lock to the desktop, at each scale: the island's first frame matches the lock's last, pixel for pixel.
+ONLY=place exec "$(dirname "$0")/w-lock"

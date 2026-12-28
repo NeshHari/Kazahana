@@ -1,0 +1,47 @@
+# Frames are drawn as late as possible and still in time, and slow drawing does not halve the frame rate.
+. "$MINATO_HERE/checks/common"
+"$try" start 1920x1080
+fault() { echo "$*" >"$TRY_DIR/run/minato-faults"; }
+stats() { ask stats | grep '^stats' | head -1; }
+number() { sed -E "s/.*$1.*/\1/" <<<"$2"; }
+# turn N: steady motion, two windows swapped N times
+turn() { local n; for n in $(seq "$1"); do o key logo+shift+j; sleep 0.25; done; }
+"$try" window one '#89b4fa'; "$try" window two '#a6e3a1'; sleep 1.5
+
+if [ -n "${SCREEN:-}" ]; then # without a card other work on the machine slows the drawing down
+  for n in $(seq 200); do o pointer $((300 + n * 4)) 500; sleep 0.02; done; s=$(stats)
+  early=$(number 'begins ([0-9.]+) ms before' "$s")
+  is "a frame is begun late in its refresh cycle ($early ms before the end)" "$(awk "BEGIN { print ($early < 12) }")" 1
+fi
+
+# every frame takes 20 ms longer: two at a time are on their way, and it gets no worse than that
+fault slow 20; turn 12; stats >/dev/null; turn 12; s=$(stats)
+is "slow drawing goes two ahead" "$(grep -c 'two ahead' <<<"$s")" 1
+mean=$(number 'waits, mean ([0-9.]+) ms' "$s"); work=$(number 'drawing: mean ([0-9.]+) ms' "$s")
+is "and shows them as fast as they are drawn (one in $mean ms, each takes $work)" "$(awk "BEGIN { print ($mean < $work * 1.15 + 3) }")" 1
+
+fault slow 0
+# after sixty quick frames in a row, which can take a few tries on a busy machine
+for turn in $(seq 10); do for n in $(seq 100); do o pointer $((300 + n * 5)) $((700 + turn)); sleep 0.018; done; s=$(stats); grep -q 'two ahead' <<<"$s" || break; done
+is "quick again, it goes back to one" "$(grep -c 'two ahead' <<<"$s")" 0
+sleep 1; stats >/dev/null; sleep 2
+is "at rest nothing is drawn" "$(stats | grep -o 'frames [0-9]* empty [0-9]*')" "frames 0 empty 0"
+
+# A window hidden under a fullscreen one gets fewer frame callbacks.
+# beats FROM TO: it drew between FROM and TO times in the last second
+beats() { tail -1 "$TRY_DIR/hidden.log" | awk -v a="$1" -v b="$2" '{ n = $2 } END { exit !(NR && n != "" && n >= a && n <= b) }'; }
+python=$(command -v python3)
+"$try" run "$python" "$MINATO_HERE/checks/hidden.py" >"$TRY_DIR/hidden.log" 2>&1 & until_ beats 16 999; sleep 1.2
+is "a window that is seen draws at every vblank" "$(tail -1 "$TRY_DIR/hidden.log" | awk '{ print ($2 > 15) }')" 1
+"$try" window full '#f38ba8'; o key logo+f; until_ beats 0 2; sleep 1.2
+is "under a fullscreen one it draws once a second" "$(tail -1 "$TRY_DIR/hidden.log" | awk '{ print ($2 <= 2) }')" 1
+o key logo+f; until_ beats 16 999; sleep 1.2
+is "and at every vblank again when it is seen" "$(tail -1 "$TRY_DIR/hidden.log" | awk '{ print ($2 > 15) }')" 1
+# Hidden until it has its tile's size, a program that waits for its frame before it draws that size is not left waiting,
+# or the window would open in its old size, 100 ms later. The quickest of five: another program may slow one down.
+waits() { for _ in 1 2 3 4 5; do "$try" run timeout 5 "$python" "$MINATO_HERE/checks/hidden.py" patient 2>&1 | sed -n 's/^after \([0-9]*\) ms/\1/p'; sleep 0.5; done | sort -n | head -1; }
+ms=$(waits); is "a new window is told at once to draw its tile's size (${ms:-never} ms)" "$([ "${ms:-999}" -lt 60 ] && echo yes)" yes
+# A window that asks for fullscreen before its first buffer gets it.
+"$try" run "$python" "$MINATO_HERE/checks/hidden.py" full >"$TRY_DIR/full.log" 2>&1 & full() { ask windows | grep -q 'full true'; }; until_ full
+is "a program may ask for the whole screen before it is there" "$(ask windows | grep -c 'full true')" 1
+clean

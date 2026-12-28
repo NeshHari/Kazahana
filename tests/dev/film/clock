@@ -1,0 +1,23 @@
+#!/usr/bin/env python3
+"""The film's clock (see slow.c): clock FILE start [YYYY-MM-DDTHH:MM:SS] | clock FILE rate 0.0625 | clock FILE now
+
+start  the film's clock begins now, at the machine's pace; with a moment, the time of day (UTC) is that one from here on
+rate   from now on it runs that much slower; nothing leaps
+now    the film's monotonic milliseconds, as reel writes them
+"""
+import calendar, mmap, struct, sys, time
+file, what, *rest = sys.argv[1:]
+FORM = "=qqqdq"  # turn, real0, film0, rate, wall
+real = time.clock_gettime_ns(time.CLOCK_MONOTONIC)
+if what == "start":
+    wall = calendar.timegm(time.strptime(rest[0], "%Y-%m-%dT%H:%M:%S")) * 10**9 - real if rest else 0
+    with open(file, "wb") as f: f.write(struct.pack(FORM, 0, real, real, 1.0, wall))
+    sys.exit()
+with open(file, "r+b") as f, mmap.mmap(f.fileno(), 0) as m:
+    turn, real0, film0, rate, wall = struct.unpack_from(FORM, m)
+    film = film0 + int((real - real0) * rate)
+    if what == "rate":
+        struct.pack_into("=q", m, 0, turn + 1)
+        struct.pack_into("=qqdq", m, 8, real, film, float(rest[0]), wall)
+        struct.pack_into("=q", m, 0, turn + 2)
+    print(round(film / 1e6, 2))

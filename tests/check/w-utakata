@@ -1,0 +1,337 @@
+#!/usr/bin/env bash
+# Utakata, the scratchpad, by keys: write, calculate, put away, bring back, killed while typing.
+#
+# w-utakata-around: another program writes in a note, moving between notes, search, a timer
+#   that rings while the window is hidden, the user's own commands, collecting what is copied.
+# w-utakata-settings: the settings page by keys, the file it writes, and an open note that
+#   follows a setting changed from outside.
+# w-utakata-desk: the launcher and the island know the notes, themes change live, the words in
+#   a picture and the selected text go into a note, no work at rest.
+# w-utakata-pointer: the caret, selection, boxes, the menu, undo, throwing a note away and
+#   bringing it back, a number and an answer dragged, all with real pointer events.
+# w-utakata-niri: the same key in niri, and the window moves there from another desktop.
+# All of it runs on a real desktop, and is judged by the files in the notes' folder or by a screenshot.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+desk=$here/desk dir=${DESK_DIR:-/tmp/xmonad-wayland-desk} part=${UTAKATA_PART:-write}
+out=${CHECK_OUT:-$(mktemp -d)}/utakata-$part
+tools=$(readlink -f "$here/.tools") more=${UTAKATA_TOOLS:-$HOME/utakata-tools}
+[ -d "$more" ] || more=$tools
+PATH="$tools/bin:$more/bin:$PATH"
+rm -rf "$out"; mkdir -p "$out/bin"
+trap '"$desk" stop; "$here/sound-server" stop "$out/sound"' EXIT
+fail() {
+  echo "FAILED: $*"; "$desk" shot "$out/failed.png" || true
+  for f in "$folder"/*.md; do echo "--- ${f##*/}"; head -c 600 "$f"; echo; done 2>/dev/null
+  tail -5 "$dir/home/.local/state/utakata/utakata.log" 2>/dev/null; exit 1
+}
+trap 'fail "line $LINENO: $BASH_COMMAND"' ERR
+folder=$dir/home/.local/share/utakata/notes
+
+# --- The program, and a real PipeWire with a pretended speaker
+for p in "$more"/lib/pkgconfig "$more"/share/pkgconfig; do [ ! -d "$p" ] || export PKG_CONFIG_PATH=$p:${PKG_CONFIG_PATH:-}; done
+(cd "$repo/utakata" && cargo build -q --release -p utakata)
+ln -s "${CARGO_TARGET_DIR:-$repo/utakata/target}/release/utakata" "$out/bin/utakata"
+"$here/sound-server" start "$out/sound" one || exit 1
+export PIPEWIRE_RUNTIME_DIR=$out/sound
+# Whether the bell has a stream there. The little sounds of the island are off, as theirs has the same name.
+echo '{"sounds": "off"}' >"$out/state.json"
+rings() { pw-cli ls Node | grep -q 'node.name = "suikin"'; }
+for p in slurp tesseract grim; do [ ! -x "$more/bin/$p" ] || ln -sf "$more/bin/$p" "$out/bin/$p"; done
+export DESK_PATH=$out/bin
+DESK_STATE=$out/state.json DESK_ENV="TZ=Europe/Berlin PIPEWIRE_RUNTIME_DIR=$out/sound" "$desk" start "${UTAKATA_SIZE:-1600x1000}" >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+utakata() { timeout 15 "$desk" run env XDG_STATE_HOME="$dir/home/.local/state" "$out/bin/utakata" "$@" </dev/null; }
+key() { "$desk" key "$@"; sleep 0.12; }
+super() { key -M logo -M ctrl -k "$1" -m ctrl -m logo; }
+ipc() { timeout 10 "$desk" run qs ipc -c island call "$@"; }
+# Repeats the command until it succeeds.
+till() { # what should happen, command...
+  local what=$1; shift
+  for _ in $(seq 80); do "$@" >/dev/null 2>&1 && return; sleep 0.1; done
+  fail "this does not hold: $what"
+}
+in_file() { grep -rqF -- "$1" "$folder" --include='*.md'; }
+no_file() { ! in_file "$1"; }
+stays() { pgrep -f "^([^ ]*/)?utakata stay" -U "$(id -u)" | while read -r p; do grep -qz "HOME=$dir/home" "/proc/$p/environ" 2>/dev/null && echo "$p"; done | head -1; }
+# Whether a window of Utakata is on the screen: below the bar the screen is then mostly one colour,
+# which no wallpaper is. The window is as high as its note, and at least 300.
+seen() {
+  rm -f "$out/now.png"; "$desk" shot "$out/now.png"
+  [ "$(magick "$out/now.png" -gravity north -crop 25%x20%+0+100 +repage -depth 8 -format %c histogram:info:- | sort -rn | awk 'NR == 1 {most = $1} {all += $1} END {print int(100 * most / all)}')" -gt 50 ]
+}
+# The window is gone from the screen, but Utakata still runs.
+unseen() { ! seen && [ -s "$out/now.png" ] && [ -n "$(stays)" ]; }
+# It is still the same process: one that crashed and was started again by the next key would look the same.
+same_one() { [ -n "$one" ] && [ "$(stays)" = "$one" ] || fail "Utakata ended meanwhile, or is another process: '$one', then '$(stays)'"; }
+# Whether the process that tells the island about the notes runs on this desktop.
+told() { pgrep -f '^([^ ]*/)?utakata list --json --follow' -U "$(id -u)" | while read -r p; do grep -qz "HOME=$dir/home" "/proc/$p/environ" 2>/dev/null && echo "$p"; done | grep -q .; }
+untold() { ! told; }
+sleep 1
+
+write() {
+  super n
+  till "the key brings the window" seen
+  one=$(stays); [ -n "$one" ] || fail "no process keeps running for it"
+  key -M ctrl -k n -m ctrl
+  key "Trip to Lisbon"; key -k Return; key "flight: 180 EUR"; key -k Return; key "hotel: 95 EUR * 3"; key -k Return; key "flight + hotel ="
+  till "what was written is in a file" in_file "flight + hotel ="
+  sleep 0.6; "$desk" shot "$out/sum.png"
+  "$desk" run env HOME="$dir/home" "$out/bin/utakata" export --as txt | tee "$out/sum.txt" | grep -q "465" || fail "the sum is not 465"
+  echo "ok: a note is written by keys, and its sum is calculated"
+
+  super n; till "the key puts it away" unseen
+  super n; till "and brings it back" seen
+  key -k End -M ctrl -k End -m ctrl; key -k Return; key "still here"
+  till "the same note goes on" in_file "still here"
+  key -k Escape; till "Escape puts it away" unseen; same_one
+  echo "ok: put away and brought back, the same note goes on"
+
+  # Killed while typing: what has arrived is there again, saved or not.
+  super n; till "it comes" seen
+  key -k Return
+  for i in 1 2 3 4 5 6 7 8; do key "word$i "; done
+  # A word is saved within a second of its arrival, but on a busy machine the keys themselves arrive later.
+  till "what is typed is saved meanwhile" in_file "word8"
+  one=$(stays) typed=$(tr '\0' '\n' <"/proc/$(stays)/environ" | sed -n 's/^XDG_RUNTIME_DIR=//p')/utakata-typed
+  arrived() { in_file "lost?" || grep -rqF "lost?" "$typed"; }
+  key "lost?"; till "the last word arrives" arrived; kill -9 "$one"
+  sleep 0.5; in_file "word8" || fail "what was typed more than a second ago is gone"
+  super n; till "it starts again" seen; till "the last word is there again" in_file "word8 lost?"
+  key -M ctrl -k End -m ctrl; key " and on"; till "and goes on writing" in_file "and on"
+  in_file "word1 word2 word3 word4 word5 word6 word7 word8" || fail "a word is gone"
+  in_file "Trip to Lisbon" || fail "the note is gone"
+  echo "ok: killed while typing, it loses nothing that had arrived"
+}
+
+around() {
+  utakata new --quiet "Alpha one" >/dev/null; utakata new --quiet "Beta two" >/dev/null; utakata new --quiet "Gamma three" >/dev/null
+  super n; till "it comes" seen; one=$(stays); sleep 0.5
+  # Another program writes at the top of the note while the keys write at the end.
+  f=$(utakata path Gamma); key -M ctrl -k End -m ctrl; key -k Return; key "mine"
+  till "typed" in_file "mine"
+  python3 - "$f" <<'PY'
+import sys, os
+p = sys.argv[1]; s = open(p).read(); open(p + ".new", "w").write("From outside\n" + s); os.rename(p + ".new", p)
+PY
+  sleep 0.6; key " more"; till "both are in it" grep -qF "mine more" "$f"
+  grep -qF "From outside" "$f" && grep -qF "Gamma three" "$f" || fail "what the other program wrote is gone"
+  echo "ok: another program writes in the open note, and both texts stay"
+
+  # To the older note and back to the newer, turned round halfway.
+  key -M alt -k Right -m alt; sleep 0.5; key -M ctrl -k End -m ctrl; key " older"
+  till "the older note is in front" grep -rqF "Beta two older" "$folder"
+  key -M alt -k Right -m alt; key -M alt -k Left -m alt; sleep 0.6; key " again"
+  till "turned round in the middle" grep -rqF "Beta two older again" "$folder"
+  echo "ok: it moves from note to note, also turned round halfway"
+
+  utakata find Alpha; sleep 0.5; key -k Return; sleep 0.5; key -M ctrl -k End -m ctrl; key " found"
+  till "the note that was searched is in front" grep -rqF "Alpha one found" "$folder"
+  echo "ok: a note is found by its words"
+
+  # A command of the user's own.
+  mkdir -p "$dir/home/.config/utakata/commands"
+  printf '#!/bin/sh\n[ "$1" = --about ] && { echo Louder; exit; }\ntr a-z A-Z\n' >"$dir/home/.config/utakata/commands/shout"; chmod +x "$dir/home/.config/utakata/commands/shout"
+  utakata commands | grep -q "::shout.*Louder" || fail "the user's own command is not listed"
+  sleep 0.3; key -M ctrl -k n -m ctrl; sleep 0.4; key "quiet words"; key -k Return; key "::shout"; key -k Return
+  till "the command changed the note" in_file "QUIET WORDS"
+  key -M ctrl -k z -m ctrl; till "and that is taken back" in_file "quiet words"
+  echo "ok: a command of the user's own changes the note, and is undone"
+
+  # Collecting leaves out what was copied before it began. It needs "watari clipboard follow", which otherwise
+  # "watari parts" starts and which knows the focused window: without it nothing is collected, and Utakata says so.
+  copy() { printf %s "$1" | "$desk" run sh -c 'wl-copy >/dev/null 2>&1'; sleep 0.6; }
+  ! utakata collect on 2>/dev/null || fail "it collects without knowing which program the text comes from"
+  "$desk" run watari clipboard follow >/dev/null 2>&1 & sleep 0.4
+  copy "before it began"; utakata collect on; sleep 0.8; copy "first copied"; copy "second copied"
+  printf %s "a password" | "$desk" run sh -c 'wl-copy --sensitive >/dev/null 2>&1'; sleep 0.6
+  till "what is copied arrives" in_file "second copied"
+  in_file "first copied" && no_file "a password" && no_file "before it began" || fail "it did not collect just what was copied: the password or older text is in, or a text is missing"
+  # Nothing comes from a program on the list of exceptions, even if it does not mark the text as secret.
+  QT_QUICK_BACKEND=software QS_APP_ID=org.keepassxc.KeePassXC "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+  till "the password manager is in front" sh -c "tail -1 '$dir'/run/watari/front-*[0-9] | grep -q KeePassXC"
+  copy "made-up-word"; sleep 0.5; no_file "made-up-word" || fail "it collected from a program on the list of exceptions"
+  utakata collect off; copy "after it ended"; sleep 0.5; no_file "after it ended"
+  echo "ok: it collects what is copied, but no password, marked or not"
+  for p in $(pgrep -f "$here/window.qml"); do ! grep -qzxF "XDG_RUNTIME_DIR=$dir/run" "/proc/$p/environ" 2>/dev/null || kill "$p"; done; sleep 0.8
+
+  key -M ctrl -k n -m ctrl; sleep 0.4; key "timer 4s tea"; key -M ctrl -M shift -k s -m shift -m ctrl
+  till "the timer runs" sh -c "grep -q '\"running\":true' '$dir/home/.local/state/utakata/clocks.json'"
+  key -k Escape; till "away" unseen; same_one
+  till "it rings although the window is hidden" rings
+  notified() { ipc island notices | grep -q "Utakata:1"; }; till "the notification is there" notified
+  "$desk" shot "$out/rings.png"
+  echo "ok: a timer rings while the window is hidden"
+}
+
+settings_part() {
+  toml=$dir/home/.config/utakata/utakata.toml
+  mkdir -p "$dir/home/.local/state/watari" "${toml%/*}"
+  echo '{"base":"EUR","date":"2026-12-22","asked":'"$(date +%s)"'000,"rates":{"USD":1.25,"GBP":0.8}}' >"$dir/home/.local/state/watari/rates.json"
+  printf '# mine\n[sums]\nnumbers = "12,345.67"  # as at school\ncurrency = "EUR"\n' >"$toml"
+  has() { grep -qxF -- "$1" "$toml"; }
+  # Whether the screen differs from that earlier screenshot.
+  other() { "$desk" shot "$out/then.png"; [ "$(magick compare -metric AE -fuzz 4% "$out/$1.png" "$out/then.png" null: 2>&1 | awk '{print int($1)}')" -gt 60 ]; }
+  same() { ! other "$1"; }
+  super n; till "it comes" seen; sleep 0.4
+  key "1000 EUR + 250 USD ="; till "written" in_file "250 USD"; key -k Return; sleep 1.5
+  "$desk" shot "$out/euro.png"
+  utakata settings set currency GBP; has 'currency = "GBP"' || fail "the setting is not in the file"
+  till "the open note follows" other euro
+  utakata settings set currency EUR; sleep 0.4; till "and goes back" same euro
+  echo "ok: the open note follows a setting changed from outside"
+
+  # The page opens by its key. A setting is found by a word, changed, and written to its place in the file.
+  key -M ctrl -k comma -m ctrl; till "the page comes" other euro; sleep 0.5; "$desk" shot "$out/page.png"
+  key "currency"; sleep 0.3; key -k Return; sleep 0.4; key "pound"; sleep 0.3; "$desk" shot "$out/choose.png"; key -k Return
+  till "what is chosen is in the file" has 'currency = "GBP"'
+  has '# mine' && has 'numbers = "12,345.67"  # as at school' || fail "the user's own lines are gone: $(cat "$toml")"
+  key -M ctrl -k z -m ctrl; till "and taken back" has 'currency = "EUR"'
+  key -k Escape; key -k Escape; sleep 0.6; till "the page is gone and nothing is different" same euro
+  echo "ok: the settings page works by keys, and the file keeps its shape"
+
+  # A wrong value in the file: a message names the line, the other lines count, and Utakata does not crash.
+  p=$(stays); printf '# mine\n[sums]\nnumbers = "12,345.67"\ncurrency = "SHELLS"\ndecimals = 1\n' >"$toml"; sleep 1
+  "$desk" shot "$out/wrong.png"
+  utakata settings 2>&1 | grep -q "line 4" || fail "it does not name the wrong line"
+  [ "$(utakata settings get decimals)" = 1 ] && [ "$(stays)" = "$p" ] || fail "the other lines do not count, or Utakata crashed"
+  key -k Escape; till "away" unseen; utakata settings open; till "and the page comes when it is asked for" seen
+  echo "ok: a wrong line is named, and the others count"
+}
+
+desk_part() {
+  utakata new --quiet "Harbour plans
+the crane by the water" >/dev/null
+  say=$(ipc utakata notes) && [ "$say" = "[]" ] || fail "the island reads the notes although nothing shows them: $say"
+  ipc utakata look true; till "the island has the notes" sh -c "'$desk' run qs ipc -c island call utakata notes | grep -q Harbour"; told || fail "no process tells it about them, or this check does not find it"
+  utakata new --quiet "Second plans" >/dev/null
+  till "and hears of a new one" sh -c "'$desk' run qs ipc -c island call utakata notes | grep -q 'Second plans'"
+  ipc utakata look false; till "nobody looks, nothing runs" untold
+  echo "ok: the island reads the notes only while something shows them"
+
+  key -M logo -k p -m logo; sleep 0.8; key "crane"; sleep 0.9; "$desk" shot "$out/launcher.png"; key -k Return
+  sleep 1; key -M ctrl -k End -m ctrl; key " and boats"; till "the launcher opened the note" in_file "by the water and boats"
+  echo "ok: the launcher finds a note by a word inside it"
+
+  local themes; mapfile -t themes < <("$here/contracts" --names themes)
+  for t in "${themes[@]}"; do
+    echo "$t" >"$dir/home/.local/state/xw/theme"; "$desk" say theme "$t"; sleep 1; "$desk" shot "$out/theme-$t.png"
+  done
+  for t in "${themes[@]}"; do
+    # The theme's ground with a little of its accent, as in the island. Both round for themselves, so a difference of one is allowed.
+    want=$(python3 "$here/contracts" --ground "$t") got=$(magick "$out/theme-$t.png" -gravity north -crop 1x1+0+335 +repage -depth 8 -format '%[hex:p{0,0}]' info:)
+    python3 -c 'import sys; a, b = (bytes.fromhex(x) for x in sys.argv[1:]); sys.exit(max(abs(x - y) for x, y in zip(a, b)) > 1)' "${got:0:6}" "$want" || fail "the window did not become $t: it is $got, not $want"
+  done
+  echo "ok: the open window follows every theme"
+
+  # At rest it does no work.
+  p=$(stays); sleep 2; a=$(awk '{print $14+$15}' "/proc/$p/stat"); sleep 5; b=$(awk '{print $14+$15}' "/proc/$p/stat")
+  echo "at rest: $((b - a)) ticks of 10 ms in 5 s, $(awk '/^VmRSS/ {print int($2/1024)}' "/proc/$p/status") MB"
+  [ $((b - a)) -le 1 ] || fail "it works while nothing happens"
+  # Only measured: how long "show" takes to answer.
+  for _ in 1 2 3 4 5; do utakata hide; sleep 0.4; s=$(date +%s%N); utakata show; echo "show answered in $((($(date +%s%N) - s) / 1000000)) ms"; sleep 0.3; done
+
+  printf %s "picked with the pointer" | "$desk" run sh -c 'wl-copy --primary >/dev/null 2>&1'; sleep 0.3
+  key -M logo -M ctrl -M shift -k n -m shift -m ctrl -m logo; till "what is selected is a note" in_file "picked with the pointer"
+  echo "ok: the selected text becomes a note"
+  "$desk" run env XDG_STATE_HOME="$dir/home/.local/state" sh -c "printf -- '- [ ] oil the oars\n- [x] already done\n' | '$out/bin/utakata' run todo" >/dev/null
+  till "an open box is a to-do in the island" grep -rqF "oil the oars" "$dir/home/.local/state" --include=island.json
+  ! grep -rqF "already done" "$dir/home/.local/state" --include=island.json || fail "a ticked box was sent too"
+  echo "ok: open boxes go to the island's to-dos"
+
+  magick -size 700x120 xc:white -fill black -font "$tools/share/fonts/truetype/InterVariable.ttf" -pointsize 44 -annotate +20+75 "The harbour opens at nine" "$out/words.png"
+  utakata words "$out/words.png" --add; till "the words of a picture" in_file "harbour opens at nine"
+  echo "ok: the words in a picture are read into a note"
+}
+
+# niri runs in a window of this desktop, and this calls what niri's key calls. To Utakata it is another
+# desktop of the same login, so its window has to move over too.
+niri_part() {
+  super n; till "it is here first" seen; key "from the first desktop"; till "written" in_file "from the first desktop"
+  first=$(stays)
+  mkdir -p "$out/niri"; cp -rL "$repo/niri/.config/niri/." "$out/niri/"; sed -i '/^spawn/d' "$out/niri/config.kdl"
+  key -M logo -k 5 -m logo; sleep 0.5
+  "$desk" run env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$tools/lib" \
+    setsid niri -c "$out/niri/config.kdl" >"$out/niri.log" 2>&1 &
+  for _ in $(seq 80); do sock=$(ls "$dir"/run/niri.*.sock 2>/dev/null | head -1); [ -S "${sock:-}" ] && break; sleep 0.25; done
+  [ -S "${sock:-}" ] || fail "niri did not start: $(tail -3 "$out/niri.log")"
+  trap 'NIRI_SOCKET=$sock niri msg action quit --skip-confirmation >/dev/null 2>&1 || true; "$desk" stop; "$here/sound-server" stop "$out/sound"' EXIT
+  lay=$(basename "$sock" | cut -d. -f2)
+  in_niri() { timeout 15 "$desk" run env NIRI_SOCKET="$sock" WAYLAND_DISPLAY="$lay" XDG_CURRENT_DESKTOP=niri XDG_STATE_HOME="$dir/home/.local/state" PATH="$out/bin:$PATH" "$@"; }
+  # The state of its window: "focused floating WORKSPACE", or nothing.
+  place() { in_niri niri msg -j windows >"$out/w.json"; in_niri niri msg -j workspaces >"$out/s.json"; python3 -c '
+import json, sys
+w, s = (json.load(open(f)) for f in sys.argv[1:3])
+for x in w:
+    if x["app_id"] == "utakata": print("focused" if x["is_focused"] else "not", "floating" if x["is_floating"] else "tiled", next(y["name"] or y["idx"] for y in s if y["id"] == x["workspace_id"]))' "$out/w.json" "$out/s.json"; }
+  is() { for _ in $(seq 60); do [ "$(place)" = "$2" ] && return; sleep 0.1; done; fail "niri, $1: \"$(place)\", not \"$2\""; }
+  in_niri utakata; is "the first press" "focused floating one"
+  [ "$(stays)" != "$first" ] && [ "$(stays | wc -w)" = 1 ] || fail "there is not exactly one new utakata"
+  in_niri utakata get | grep -q "from the first desktop" || fail "the note did not come along"
+  # niri calls every window tiled, and with one line this one is still only as high as it has to be.
+  high() { place >/dev/null; [ "$(python3 -c 'import json, sys; print(next(x["layout"]["window_size"][1] for x in json.load(open(sys.argv[1])) if x["app_id"] == "utakata"))' "$out/w.json")" "$@" ]; }
+  till "with one line it is 300 high" high = 300
+  "$desk" shot "$out/niri.png"
+  in_niri utakata; is "the second press" ""
+  in_niri utakata; is "and back" "focused floating one"
+  in_niri niri msg action focus-workspace two; in_niri utakata; is "from another workspace" "focused floating two"
+  in_niri niri msg action toggle-window-floating; is "among the tiles" "focused tiled two"; till "a tile fills its place" high -gt 700
+  in_niri niri msg action toggle-window-floating; is "floating again" "focused floating two"; till "and then it goes by its note again" high = 300
+  id=$(python3 -c 'import json,sys; print(next(x["id"] for x in json.load(open(sys.argv[1])) if x["app_id"] == "utakata"))' "$out/w.json")
+  in_niri niri msg action close-window --id "$id"; is "closed" ""; sleep 0.3; [ -n "$(stays)" ] || fail "closing the window ended Utakata"
+  in_niri utakata; is "after it was closed" "focused floating two"
+  echo "ok: in niri it comes and goes, follows to another workspace, and moves over from the other desktop"
+}
+
+# --- By the pointer.
+by_pointer() {
+  shoot() { sleep 0.5; "$desk" shot "$out/$1.png"; }
+  wait_() { for _ in $(seq 60); do "$@" >/dev/null 2>&1 && return; sleep 0.1; done; return 1; }
+  . "$here/pointer.sh"
+  L=495 T=64 R=1105 B=614
+  # With a remembered size, so that its lower edge is where this check expects it.
+  mkdir -p "$dir/home/.local/state/utakata"; echo 610x550 >"$dir/home/.local/state/utakata/size"
+  is() { till "the note is '$1'. Before, it was '$(cat "$folder"/*.md 2>/dev/null | head -c 300)'" whole "$1"; }
+  whole() { local f; for f in "$folder"/*.md; do [ "$(cat "$f")" != "$1" ] || return 0; done; return 1; }
+  super n; till "it comes" seen; key -M ctrl -k n -m ctrl; sleep 0.6; key "alpha beta gamma"; is "alpha beta gamma"
+  # Two clicks select a word, dragging selects the line.
+  go $((L + 90)) $((T + 64)); shoot pointer-here
+  twice $((L + 60)) $((T + 64)); key -M ctrl -k c -m ctrl; wait_ copied alpha || fail "two clicks took '$(clip)'"
+  key "omega"; is "omega beta gamma"
+  click $((R - 153)) $((T + 24)); is "alpha beta gamma"; click $((R - 127)) $((T + 24)); is "omega beta gamma"; click $((R - 153)) $((T + 24)); is "alpha beta gamma"
+  echo "ok: two clicks select a word, and the buttons undo and redo what was typed over it"
+  sleep 0.5; click $((L + 60)) $((T + 64)) right; shoot pointer-menu; key -k Escape
+  sleep 0.5; drag $((L + 34)) $((T + 64)) $((L + 400)) $((T + 60)); key -M ctrl -k c -m ctrl; wait_ copied "alpha beta gamma" || fail "dragging selected '$(clip)'"
+  click $((L + 60)) $((T + 64)) right; sleep 0.3; click $((L + 100)) $((T + 64 + 2 + 5 + 28 * 2 + 14)); till "Cut cuts the word" no_file "alpha beta"
+  click $((L + 60)) $((T + 64)) right; sleep 0.3; click $((L + 100)) $((T + 64 + 2 + 5 + 28 * 4 + 14)); is "alpha beta gamma"
+  echo "ok: the menu of the right button cuts and pastes"
+  key -M ctrl -k n -m ctrl; sleep 0.5; key "list"; key -k Return; key "milk"; key -k Return; key "bread"; till "a list" in_file bread; sleep 0.4
+  go $((L + 200)) $((T + 200)); shoot pointer-list; before=$(cat "$(utakata path list)")
+  click $((L + 42)) $((T + 96)); changed() { [ "$(cat "$(utakata path list)")" != "$before" ]; }; till "a click ticks the box" changed; shoot pointer-ticked
+  sleep 0.5; click $((R - 153)) $((T + 24)); same() { ! changed; }; till "and not undone" same
+  echo "ok: a box is ticked, and that is undone"
+  here_is() { grep -qF -- "$1" "$folder"/*.md; }; gone() { ! here_is "$1"; }
+  click $((L + 200)) $((T + 150)); key -M ctrl -k w -m ctrl; till "the note is thrown away" gone bread; shoot pointer-thrown
+  click 800 $((B - 36)); till "a click brings it back" here_is bread
+  click $((R - 75)) $((T + 24)); sleep 0.6; go $((L + 150)) $((T + 120)); shoot pointer-all
+  twice $((L + 150)) $((T + 120)); sleep 0.6; shoot pointer-one
+  click $((R - 49)) $((T + 24)); shoot pointer-palette; click $((L + 20)) $((B - 20)); shoot pointer-end
+  echo "ok: a click brings back a note that was thrown away"
+  # A number is dragged and its answer follows. Then the answer is dragged, and set.
+  key -M ctrl -k n -m ctrl; sleep 0.6; key "math"; key -k Return; key "rent: 900 EUR"; key -k Return; key "rent * 12"; rent() { is "math
+rent: $1 EUR
+rent * 12"; }; rent 900; sleep 0.5
+  hold=700 took=0.9; drag $((L + 92)) $((T + 96)) $((L + 120)) $((T + 96)); rent 940; shoot pointer-dragged
+  key -M ctrl -k z -m ctrl; rent 900
+  drag $((R - 70)) $((T + 121)) $((R - 6)) $((T + 121)); rent 983; key -M ctrl -k z -m ctrl; rent 900
+  twice $((R - 70)) $((T + 121)); sleep 0.4; key "12000"; shoot pointer-set; key -k Return; rent 1000; shoot pointer-answered
+  # At 15100 a 12.08 would come out even and the rent would not: it is still the rent that goes along.
+  sleep 0.5; twice $((R - 70)) $((T + 121)); sleep 0.4; key "15000"; key -k Return; rent 1250; sleep 0.5
+  drag $((R - 70)) $((T + 121)) $((R - 6)) $((T + 121)); rent 1333
+  unset hold took
+  echo "ok: a number and an answer are dragged, each one step to undo, and an answer that is set changes the number"
+}
+
+case $part in pointer) by_pointer ;; niri) niri_part ;; write) write ;; around) around ;; settings) settings_part ;; desk) desk_part ;; *) echo "no part $part"; exit 2 ;; esac
+if grep -Ei 'binding loop|TypeError|ReferenceError' "$dir/island.log"; then fail "the island complains"; fi
+if grep -i panicked "$dir/home/.local/state/utakata/utakata.log" 2>/dev/null; then fail "utakata broke"; fi

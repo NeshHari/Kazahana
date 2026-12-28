@@ -1,0 +1,43 @@
+# The window list for docks and wlrctl, and what they may ask for. Two screens.
+. "$MINATO_HERE/checks/common"
+"$try" start 1280x720,1000x700
+docks() { mkfifo "$TRY_DIR/$1.in"; sleep 200 >"$TRY_DIR/$1.in" & feet+=($!); "$try" run python3 "$MINATO_HERE/checks/dock.py" ${2:-} <"$TRY_DIR/$1.in" >"$TRY_DIR/$1.log" 2>&1 & feet+=($!); }
+feet=(); rm -f "$TRY_DIR"/*.in; trap 'kill "${feet[@]}" 2>/dev/null || true; "$try" stop' EXIT
+last() { grep "^$2 " "$TRY_DIR/$1.log" | tail -1; }
+tells() { local got; for _ in $(seq 200); do got=$(last "$2" "$3"); [ "$got" = "$4" ] && break; sleep 0.1; done; is "$1" "$got" "$4"; }
+# want ACTION TITLE: goes on once Minato has heard it
+told() { grep -c '^heard' "$TRY_DIR/dock.log" || true; }; more() { [ "$(told)" -gt "$1" ]; }
+want() { local n; n=$(told); echo "$*" >"$TRY_DIR/dock.in"; until_ more "$n"; }
+patch() { "$try" run python3 "$MINATO_HERE/checks/patch.py" "$1" "$2" 0 "$3" </dev/null >"$TRY_DIR/$1.log" 2>&1 & }
+there() { [ "$(ask windows | grep -c '^window ')" = "$1" ]; }
+patch one ff89b4fa app.one; until_ there 1; docks dock
+tells "a window that was there before" dock one "one app.one [activated] on 1"
+patch two ffa6e3a1 app.two; two=$!; until_ there 2
+tells "one that comes is told, and is in use" dock two "two app.two [activated] on 1"
+tells "and the other is not any more" dock one "one app.one [] on 1"
+docks late; tells "who asks later hears the same" late one "one app.one [] on 1"
+
+# activate goes to xmonad, which gives it the focus
+want activate one; tells "a dock activates a window" dock one "one app.one [activated] on 1"
+rest; is "and xmonad has given it the focus" "$(ask windows | grep 'focused true' | cut -d' ' -f2)" 1
+# xmonad is told that a program wants the whole screen, but gives it to a tile only by M-S-f.
+want fullscreen one; o key logo+shift+f; tells "fullscreen, it says so" dock one "one app.one [activated fullscreen] on 1"
+rest; is "and is it" "$(window 1 | grep -c 'full true')" 1
+docks old 1; tells "a list of version 1 has no word for that" old one "one app.one [activated] on 1"
+want unfullscreen one; o key logo+shift+f; tells "and not any more" dock one "one app.one [activated] on 1"
+
+# another workspace: on no screen, which is not the same as minimised
+o key logo+3; tells "on another workspace it is seen on no screen" dock two "two app.two [] on 0"
+o key logo+1; tells "and here again on one" dock two "two app.two [] on 1"
+o key logo+-; tells "put away it is minimized" dock one "one app.one [minimized] on 0"
+o key logo+=; tells "and called back it is not" dock one "one app.one [activated] on 1"
+
+# What River's protocols have no event for is refused: nothing happens, and the log says why.
+want close two; want unminimize one; until_ grep -q 'refused.*unminimize a window' "$TRY_DIR/minato.log"
+is "to close a window from outside is refused, and said" "$("$try" log | grep -c 'refused from another program, close a window') $(ask windows | grep -c '^window ')" "1 2"
+want close two; is "once is enough" "$("$try" log | grep -c 'close a window')" 1
+
+kill $two; tells "one that closes is told" dock closed "closed two"
+tells "to the other list too" late closed "closed two"
+is "nobody broke the protocol" "$(cat "$TRY_DIR/dock.log" "$TRY_DIR/late.log" "$TRY_DIR/old.log" | grep -cE 'error|Traceback')" 0
+clean

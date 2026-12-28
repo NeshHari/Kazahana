@@ -1,0 +1,25 @@
+# Written by themes/build from themes/ukiyo-light.toml. Change that, not this.
+palette = 0=#423e48
+palette = 1=#b3321f
+palette = 2=#2e7343
+palette = 3=#6c5400
+palette = 4=#28418b
+palette = 5=#95366b
+palette = 6=#195b54
+palette = 7=#bbb3a8
+palette = 8=#58535e
+palette = 9=#b3321f
+palette = 10=#2e7343
+palette = 11=#6c5400
+palette = 12=#28418b
+palette = 13=#b3321f
+palette = 14=#95366b
+palette = 15=#cdc5b7
+palette = 17=#f3ecdf
+background = faf6ee
+foreground = 2b2830
+cursor-color = b1705c
+cursor-text = faf6ee
+selection-background = e6bfb4
+selection-foreground = 2b2830
+split-divider-color = cdc5b7

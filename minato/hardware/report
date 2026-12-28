@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# For somebody with a real graphics card and two minutes: what the card can do, and how Minato
+# runs on it. Start it from a text console (Ctrl+Alt+F3, log in), not from inside a desktop:
+#
+#   minato/hardware/report
+#
+# It moves windows on your screen for about a minute, asks four questions and writes a text.
+# READ IT, and send it to whoever asked you if you like. This program sends nothing.
+# In the text: the card, its driver, screens by maker and size, times and counts. Not in it: your
+# name, the computer's name, files, serial numbers, networks.
+#
+# TO GET OUT: Ctrl+Alt+F1 to F12 goes to another console at any time. After 150 seconds Minato is
+# ended in any case, and you have this console back.
+#
+# Run these first: `cargo build --release` in minato/ and in minato/hardware/, and for the checks' tools
+# `nix-build tests/check/tools.nix -o tests/check/.tools`. MINATO_CARD=/dev/dri/cardN: another card.
+set -u
+here=$(cd "$(dirname "$0")" && pwd); repo=$here/../..
+export TRY_DIR=${TRY_DIR:-${XDG_RUNTIME_DIR:-/tmp}/minato-report} SCREEN=1; mkdir -p "$TRY_DIR"; text=$TRY_DIR/report.txt
+bin=${CARGO_TARGET_DIR:-$here/target}/release; try=$here/../try
+minato=${MINATO:-${CARGO_TARGET_DIR:-$here/../target}/release/minato}
+tools=${CHECK_TOOLS:-$repo/tests/check/.tools}; export PATH="$PATH:$tools/bin"
+for f in "$bin/shape" "$bin/compile" "$minato" "$tools/bin"; do [ -e "$f" ] || { echo "This has to be built first: ${f#"$repo"/} (see the top of minato/hardware/report)"; exit 2; }; done
+if [ -n "${WAYLAND_DISPLAY:-}${DISPLAY:-}" ]; then echo "This is inside a desktop. Go to a text console with Ctrl+Alt+F3, log in and start it there."; exit 2; fi
+case $(tty) in /dev/tty[0-9]*) ;; *) [ -n "${ANYWHERE:-}" ] || { echo "This is not a text console. Go to one with Ctrl+Alt+F3, log in and start it there."; exit 2; } ;; esac
+sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+[ -n "${YES:-}" ] || { printf '\nEnter starts it, Ctrl+C does not. '; read -r _ || exit 1; }
+
+"$try" build || { echo "xmonad could not be built (XMONAD=FILE uses one that you have)"; exit 2; }
+o() { timeout 3 "$try" order "$@"; }
+log() { cat "$TRY_DIR/minato.log" 2>/dev/null; }
+say() { echo "$*" >>"$text"; }
+runs() { kill -0 "$(cat "$TRY_DIR/pid" 2>/dev/null)" 2>/dev/null; }
+: >"$text"
+back() { trap - EXIT INT TERM HUP; "$try" stop >/dev/null 2>&1; kill -- -"$guard" 2>/dev/null; "$bin/shape" --text; stty sane 2>/dev/null; }
+# in a session of its own, so that it still runs if this one hangs
+setsid bash -c 'sleep 150; kill -TERM -- -$(cat "$1/pid"); sleep 2; kill -KILL -- -$(cat "$1/pid")' sh "$TRY_DIR" >/dev/null 2>&1 & guard=$!
+trap back EXIT; trap 'back; exit 1' INT TERM HUP
+
+say "== Minato on a real card =="
+say "minato $(git -C "$here" rev-parse --short HEAD 2>/dev/null || echo '?'), $(uname -m), $(nproc) processors, $(awk '/MemTotal/ { printf "%d GB", $2 / 1048576 + 0.5 }' /proc/meminfo)"
+"$bin/shape" ${MINATO_CARD:+"$MINATO_CARD"} >"$TRY_DIR/shape" 2>/dev/null || say "the card's shape could not be read"
+grep '^# ' "$TRY_DIR/shape" | sed 's/^# //' >>"$text"
+[ -r /sys/module/nvidia/version ] && say "NVIDIA driver $(cat /sys/module/nvidia/version), modeset $(cat /sys/module/nvidia_drm/parameters/modeset 2>/dev/null || echo '?')"
+
+stats() { # what Minato counted since the last time
+  local end=end-$RANDOM$RANDOM n k; n=$(log | wc -l); o stats; o echo "$end"
+  for k in $(seq 60); do log | grep -q "^$end$" && break; sleep 0.05; done; log | tail -n +$((n + 1)) | grep '^stats' | sed 's/^stats: //'
+}
+cpu() { awk -v hz="$(getconf CLK_TCK)" '{ sub(/.*\) /, ""); print int(($12 + $13) * 1000 / hz) }' "/proc/$pid/stat"; }
+memory() {
+  local card; card=$(cat "/proc/$pid/fdinfo/"* 2>/dev/null | awk '/^drm-client-id/ { new = !seen[$2]++ } /^drm-(total|memory)-/ && new { s += $2 } END { if (s) printf ", on the card %d MB", s / 1024 }')
+  echo "$(awk '/^VmRSS/ { printf "%d", $2 / 1024 }' "/proc/$pid/status") MB$card"
+}
+measure() { # WHAT COMMAND...
+  local what=$1 a; shift; runs || return; stats >/dev/null; a=$(cpu); "$@"; sleep 0.8; runs || return; say "$what: $(($(cpu) - a)) ms of processor time; $(stats | tr '\n' '/' | sed 's,/$,,; s,/, // ,g')"
+}
+keys() { local n=$1 k; shift; for _ in $(seq "$n"); do for k in "$@"; do o key "$k"; sleep 0.7; done; done; }
+points() { local n; for n in $(seq 150); do o pointer $((200 + n * 7)) $((200 + n * 3)); sleep 0.013; done; }
+drag() { o pointer 700 450; o hold logo; o press left; local n; for n in $(seq 80); do o pointer $((700 + n * 4)) $((450 + n * 2)); sleep 0.013; done; o release left; o let logo; }
+rm -rf "${TRY_DIR:?}/caught"; mkdir -p "$TRY_DIR/caught"
+
+MESA_SHADER_CAPTURE_PATH=$TRY_DIR/caught "$try" start; for _ in $(seq 50); do log | grep -q '^minato: screen' && break; runs || break; sleep 0.1; done
+if ! runs || ! log | grep -q '^minato: screen'; then say "MINATO DID NOT START"
+else
+  pid=$(cat "$TRY_DIR/pid"); log | grep '^minato: screen' | sed 's/^minato: //' >>"$text"; say "memory at the start: $(memory)"
+  "$try" window one '#89b4fa'; "$try" window two '#a6e3a1'; "$try" window three '#f38ba8'; sleep 1
+  measure "windows change places" keys 4 logo+shift+j
+  measure "workspaces" keys 3 logo+2 logo+1
+  measure "full screen" keys 2 logo+f logo+f
+  measure "pointer" points
+  o pointer 700 450; sleep 0.2; o key logo+shift+t; sleep 1; measure "a window follows the pointer" drag
+  o key logo+shift+t; sleep 1; measure "nothing to do for five seconds" sleep 5
+  timeout 6 "$try" run gammastep -m wayland -P -O 3000 >/dev/null 2>&1; o key logo+j; sleep 1
+  runs && say "memory at the end: $(memory)" || say "MINATO ENDED DURING THE TEST"
+fi
+trouble=$(log | grep -E 'panicked|failed|could not|not taken|never said|cannot|did not' | sed -E 's/[0-9]{4,}/N/g' | sort | uniq -c | sort -rn | head -12)
+back; clear 2>/dev/null
+say "problems Minato reported: ${trouble:-none}"
+"$bin/compile" "$TRY_DIR"/caught/*.shader_test >"$TRY_DIR/compiled" 2>/dev/null
+say "$(grep -m1 '^driver: ' "$TRY_DIR/compiled" || echo 'driver: none that can draw'); shaders that compile: $(grep -c ': compiles' "$TRY_DIR/compiled") of $(ls "$TRY_DIR"/caught/*.shader_test 2>/dev/null | wc -l)"
+ask() { local a; printf '%s (y, n, or Enter for "did not see") ' "$1"; read -r a </dev/tty 2>/dev/null || a=; say "asked: $1 ${a:-did not see}"; }
+if [ -z "${YES:-}" ]; then
+  ask "Did you see coloured windows move smoothly?"; ask "Was anything torn, flickering or left behind?"
+  ask "Was the pointer always there and in one piece?"; ask "Did the picture turn orange for some seconds near the end?"
+fi
+say ""; say "== the card's shape (a stand-in can be made from it) =="; grep -v '^#' "$TRY_DIR/shape" >>"$text"
+# Whatever a driver may have put into the text, these are taken out. As whole words, or a name such as "am" would spoil "amd".
+python3 -c 'import re, sys
+path, *words = sys.argv[1:]
+t = open(path).read()
+for w in filter(None, words): t = re.sub(r"(?<![\w-])" + re.escape(w) + r"(?![\w-])", "(yours)", t)
+open(path, "w").write(t)' "$text" "$HOME" "$(id -un)" "$(cat /proc/sys/kernel/hostname)" || { echo "Names could not be taken out of the text, so it is not shown."; rm -f "$text"; exit 1; }
+sed '/^== the card.s shape/q' "$text"; echo "   ... and $(sed '1,/^== the card.s shape/d' "$text" | wc -l) lines of that"
+echo; echo "The whole text is in $text. Nothing was sent. Read it, and send it only if you like."

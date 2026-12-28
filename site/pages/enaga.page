@@ -1,0 +1,56 @@
+title: Enaga
+seek: Enaga, the bird on the lock screen
+sign: エナガ
+said: e · na · ga
+group: The parts
+order: 255
+says: A living bird on guard. It sleeps in your wallpaper while the screen is locked, nods along as you type, shakes its head at a wrong password and flies off at the right one.
+what: guards the lock: a living bird that notices every key and every wrong password
+word: The long-tailed tit. The name means "long handle", after its tail.
+why: That is the bird. The white-headed kind lives on Hokkaido, where it snows.
+gives: kazahana its logo
+try: Type something. The bird reacts, and Enter counts as a wrong password. Whatever you type stays in this field and is discarded.
+find: bird lock screen password mascot logo tit shima-enaga
+---
+::: stage bird
+On the desktop it wakes up when you type, shakes its head at a wrong password, and flies off when you unlock.
+:::
+
+! When the screen locks, the windows leave, and Enaga flies out of the island, lands somewhere in the wallpaper and falls asleep.
+
+## Position
+
+Each wallpaper has its own spot, and part of the scene reacts to your typing. The reaction is slightly random, so nobody can count the length of your password from it.
+
+::table quickshell/.config/quickshell/island/door/README.md | The places
+
+"Own" is any image of your own.
+
+## States
+
+| Event | Reaction |
+| --- | --- |
+| **Idle** | sleeps, rolled up with its eyes shut |
+| **Mouse or keyboard input** | opens one eye, then the other, shakes itself and hops closer to the password field |
+| **Typing** | nods, and winks now and then. Its tuft goes up while Caps Lock is on |
+| **Wrong password** | shakes its head. Looks puzzled the second time, and waits patiently from the third |
+| **No input for a while** | gets drowsy |
+| **Correct password** | laughs, crouches, spreads its wings and flies off |
+
+All transitions can be interrupted. If it snows, rains or is foggy outside, the scene shows that too.
+
+::shot lock | The lock screen: the bird in the wallpaper, and the time | The lock screen. | all
+
+## Outside the Lock Screen
+
+Widgets with nothing to show have Enaga in them instead. To turn that off, disable "Enaga on the desktop" in the settings ({M-M1-,}). The lock screen is not affected.
+
+## Information on the Lock Screen
+
+Visible: weather, the time of your next event, a running timer, a low battery, the number of notifications and the current song. **Never** the title of an event or the content of a notification.
+
+Hold Tab to reveal what you typed, for five seconds at most. To hide the song title as well, set `"lockTitle": false` in `~/.local/state/island.json`.
+
+## Implementation
+
+There is no 3D model and no image. The bird is drawn by a fragment shader, lit to match the wallpaper it sits in. This page runs the same shader. It stops rendering once the bird is still.

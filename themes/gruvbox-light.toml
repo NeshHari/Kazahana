@@ -1,0 +1,105 @@
+# Gruvbox Material by day: see gruvbox.toml. All but its blue are a little deeper than its own, so
+# that they can be read, and written on. A deep orange is brown, so this one leans towards red, and
+# the yellow towards orange.
+name = "gruvbox-light"
+title = "Gruvbox Material, by day"
+label = "Gruvbox light"
+pair = "gruvbox"
+light = true
+opacity = 0.88
+accent = "peach"
+wallpaper = "susuki.png"
+
+[fonts]
+# Catppuccin's sets, see dark.toml.
+name = "mochi"
+sets = ["pebble", "crayon", "fraunces"]
+label = "Mochi"
+about = "Dough rolled by hand: puffy headings over a calm round text"
+text = "Nunito"
+text_weight = 500
+display = "Bagel Fat One"
+weight = 400
+spacing = 0.015
+grow = 1.06
+figures = "Nunito"
+figure_weight = 850
+clock = "Bagel Fat One"
+clock_weight = 400
+
+[colours]
+rosewater = "#654735"
+flamingo = "#b94c08"
+pink = "#bf6a84"        # purple, lighter
+mauve = "#935d7f"       # purple
+red = "#bf4343"         # red
+maroon = "#a84a50"      # red towards purple
+peach = "#b94c08"       # orange
+yellow = "#9e5f04"      # yellow
+green = "#62751f"       # green
+teal = "#437958"        # aqua
+sky = "#4f9391"         # aqua towards blue
+sapphire = "#3a6e8c"    # blue, deeper
+blue = "#45707a"        # blue
+lavender = "#696a8f"    # blue towards purple
+text = "#4f3829"        # fg1
+subtext1 = "#654735"    # fg0
+subtext0 = "#6f5a48"
+overlay2 = "#7c6f64"    # grey2
+overlay1 = "#928374"    # grey1
+overlay0 = "#a89984"    # grey0
+surface2 = "#cdbb9a"
+surface1 = "#ddccab"    # bg5
+surface0 = "#e5d5ad"    # bg4
+base = "#fbf1c7"        # bg0
+mantle = "#f4e8be"      # bg1
+crust = "#f2e5bc"       # bg2
+
+[roles]
+ground = "base"
+terminal = "#f9f5d7"
+raised = "mantle"
+surface = "#f9f5d7"
+hover = "surface0"
+line = "surface1"
+text = "text"
+soft = "subtext1"
+faint = "overlay1"
+focus = "peach"
+unfocus = "surface0"
+tab = "yellow"
+tab_rest = "surface1"
+urgent = "red"
+error = "red"
+warning = "yellow"
+success = "green"
+
+accents = ["mauve", "red", "peach", "yellow", "green", "teal", "blue"]
+
+# What this palette calls them. The desktop's other accents stand for the nearest of these.
+[names]
+mauve = "Purple"
+red = "Red"
+peach = "Orange"
+yellow = "Yellow"
+green = "Green"
+teal = "Aqua"
+blue = "Blue"
+
+# The companion of each accent: see gruvbox.toml. Orange goes only part of the way: a yellow this deep
+# is brown.
+[companions]
+mauve = ["red", 0.6]
+red = "peach"
+peach = ["yellow", 0.6]
+yellow = "peach"
+green = "teal"
+teal = "blue"
+blue = "teal"
+
+[shadow]
+radius = 24
+x = 0
+y = 8
+colour = "#4f3829"
+opacity = 0.28

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# What the terminal's shader costs a graphics card, on a Mac, for a whole window of 1920x1080 and of
+# 3840x2160 at scale 2 (the names that end in x2):
+#
+#   QSB=/path/to/qsb tests/dev/ghostty-shader/card [FOLDER FOR THE PICTURES]
+#   ON="orb -m MACHINE" before it where qsb is in a Linux machine; SHADER=FILE for another shader
+#
+# It uses the tool of ../shader-cost, with the same limits: other work on the card makes all
+# numbers larger, and another card has other numbers. "rest" is the plain copy that Ghostty makes
+# with any shader, so the fluid costs only what is above it.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../../.." && pwd); qsb=${QSB:-qsb}
+shader=${SHADER:-$repo/ghostty/.config/ghostty/shaders/fluid.glsl}
+work=$(mktemp -d "$repo/.shader-cost.XXXXXX"); trap 'rm -rf "$work"' EXIT
+out=${1:-$work}; mkdir -p "$out"
+{ cat <<'GLSL'
+#version 440
+layout(location = 0) in vec2 qt_TexCoord0; layout(location = 0) out vec4 fragColor;
+layout(std140, binding = 0) uniform buf { vec4 iCurrentCursor; vec4 iPreviousCursor; vec4 accent; vec3 iResolution; float iTime; float iTimeCursorChange; };
+layout(binding = 1) uniform sampler2D iChannel0;
+const int iFocus = 1, iCursorVisible = 1;
+GLSL
+  sed 's/iPalette\[13\]/accent.rgb/g' "$shader"; echo 'void main() { mainImage(fragColor, gl_FragCoord.xy); }'; } >"$work/fluid.frag"
+${ON:-} sh -c 'd=$(mktemp -d) && cat >"$d/in.frag" && "$1" --glsl 440 --msl 12 -o "$d/a" "$d/in.frag" >&2 && "$1" -x msl,12 -o "$d/out" "$d/a" >/dev/null && cat "$d/out"; rm -rf "$d"' sh "$qsb" <"$work/fluid.frag" >"$work/fluid.metal"
+python3 - "$work" >"$work/spec.json" <<'PY'
+import json, struct, sys, zlib
+def ground(path, w, h):  # one colour, like an empty terminal
+    part = lambda n, d: struct.pack(">I", len(d)) + n + d + struct.pack(">I", zlib.crc32(n + d))
+    open(path, "wb").write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0)) + part(b"IDAT", zlib.compress((b"\0" + bytes([16, 19, 30, 255]) * w) * h)) + part(b"IEND", b""))
+items = []
+for name, n in (("", 1), ("-x2", 2)):
+    W, H = 1920 * n, 1080 * n; ground(f"{sys.argv[1]}/ground{n}.png", W, H)
+    at = lambda col, row: [14 * n + col * 10 * n, 14 * n + row * 23 * n + 21 * n, n, 21 * n]
+    for what, t, now, old in (("rest", 9, (60, 20), (59, 20)), ("key", .03, (60, 20), (59, 20)), ("typing", 0, (60, 20), (59, 20)), ("sinking", .5, (60, 20), (59, 20)), ("delete", .05, (60, 20), (61, 20)),
+                              ("line", .3, (3, 20), (50, 19)), ("hop", .1, (60, 20), (30, 20)), ("jump", .1, (60, 20), (90, 10)), ("across", .1, (180, 44), (3, 2))):
+        items.append({"name": what + name, "shader": "fluid", "size": [W, H], "with": {"iChannel0": f"{sys.argv[1]}/ground{n}.png"},
+                      "set": {"iResolution": [W, H, 1], "iTime": 5 + t, "iTimeCursorChange": 5, "iCurrentCursor": at(*now), "iPreviousCursor": at(*old), "accent": [.925, .42, .33, 1]}})
+print(json.dumps(items))
+PY
+swiftc -O "$here/../shader-cost/effects.swift" -o "$work/card" && "$work/card" "$work" "$work/spec.json" "$out"

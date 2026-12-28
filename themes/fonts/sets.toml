@@ -1,0 +1,49 @@
+# Sets of fonts for the themes. themes/NAME.toml lists the ones it offers in [fonts] sets,
+# and `watari fonts NAME` chooses one, for that theme and its pair. The rest of [fonts] is
+# the theme's own set, the one it starts with.
+#
+#   text           all the text, 11 to 15 px; with text_axes, text_weight
+#   display        names and headings; with axes, weight
+#   figures        numbers that change, with digits all of one width; with figure_axes, figure_weight
+#   clock          the lock's clock; with clock_axes, clock_weight. Its digits may differ in
+#                  width: they are spaced by their shape
+#   features       OpenType features of the text
+#   spacing        room between the letters of display, as a share of their size
+#   text_spacing   the same for text, in pixels
+#   text_more      pixels added to each size of text, for a font with low letters
+#   grow           what headings are multiplied by, for a font that is narrow or fills in when
+#                  small; figure_grow is the same for figures
+#
+# Without text a set has Inter, without display Inter Display. Figures left out are like
+# display, and the clock is like figures.
+
+[pebble]
+label = "Pebble"
+about = "One soft face for everything, heavy in headings and round at every end"
+text = "Google Sans Flex"
+text_axes = { ROND = 100 }
+text_weight = 430
+display = "Google Sans Flex"
+axes = { ROND = 100, wdth = 104 }
+weight = 740
+clock_axes = { ROND = 100, wdth = 92 }
+clock_weight = 900
+
+[crayon]
+label = "Crayon"
+about = "Written with a marker by somebody who codes"
+text = "Recursive"
+text_axes = { CASL = 1, MONO = 0 }
+text_weight = 400
+text_spacing = -0.25
+display = "Recursive"
+axes = { CASL = 1, MONO = 0 }
+weight = 800
+clock_axes = { CASL = 1, MONO = 0 }
+clock_weight = 1000
+
+[fraunces]
+label = "Fraunces"
+about = "A soft, old-style serif over plain Inter"
+display = "Fraunces"
+axes = { SOFT = 100, WONK = 0 }

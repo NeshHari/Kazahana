@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Utakata, the scratchpad: the settings page, its file, and an open note that follows both.
+UTAKATA_PART=settings exec "$(dirname "$0")/w-utakata"

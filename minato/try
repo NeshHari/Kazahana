@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# This repo's xmonad on Minato, without a screen, for trying things out:
+#
+#   minato/try start [WIDTHxHEIGHT[@SCALE],...] Minato and xmonad, without the island (ISLAND=1: with it)
+#   minato/try order WORDS        `key logo+j`, `pointer 100 200`, `stats`, `windows`
+#   minato/try window TITLE COLOUR            a window to look at
+#   minato/try shot FILE.png [SCREEN]
+#   minato/try log                what Minato has said
+#   minato/try stop
+#
+# It needs the tools of tests/check/tools.nix, as tests/check/run does.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/.." && pwd)
+tools=${CHECK_TOOLS:-$repo/tests/check/.tools}
+dir=${TRY_DIR:-/tmp/minato-try}; rt=$dir/run
+minato=${MINATO:-${CARGO_TARGET_DIR:-$here/target}/release/minato}
+export PATH="$tools/bin:$here/.tools/bin:$PATH" XDG_RUNTIME_DIR=$rt HOME=$dir/home LC_ALL=C.UTF-8
+export XDG_CONFIG_HOME=$HOME/.config XDG_DATA_HOME=$HOME/.local/share XDG_STATE_HOME=$HOME/.local/state
+# SCREEN=1, on a text console of its own: on the real screen, with the machine's own graphics card.
+# Otherwise the processor draws (llvmpipe).
+[ -n "${SCREEN:-}" ] || export __EGL_VENDOR_LIBRARY_DIRS=$tools/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$tools/lib LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+xdisplay() { sed -n 's/^minato: DISPLAY=//p' "$dir/minato.log" | tail -1; }
+display() { sed -n 's/^minato: WAYLAND_DISPLAY=//p' "$dir/minato.log" | tail -1; }
+
+case ${1:-} in
+build)
+  mkdir -p "$dir"
+  # XMONAD=FILE: an xmonad that is built already, for a machine that cannot build it
+  if [ -n "${XMONAD:-}" ]; then cp "$XMONAD" "$dir/new"; mv -f "$dir/new" "$dir/xmonad-$(uname -m)-linux"; exit; fi
+  "$repo/tests/check/build-xmonad" "$dir"; cp "$dir/xmonad" "$dir/new"; mv -f "$dir/new" "$dir/xmonad-$(uname -m)-linux" ;;
+start)
+  "$0" stop; "$0" build
+  rm -rf "$rt" "$dir/home"; mkdir -p "$rt" "$HOME/.config" "$XDG_DATA_HOME" "$XDG_STATE_HOME"; chmod 700 "$rt"
+  for p in xmonad quickshell fontconfig; do ln -s "$repo/$p/.config/$p" "$HOME/.config/$p"; done
+  ln -s "$repo/wallpapers/wallpapers" "$HOME/wallpapers"; ln -s "$tools/share/fonts" "$XDG_DATA_HOME/fonts"
+  if [ -n "${ISLAND:-}" ]; then ln -s "$repo/scripts/scripts" "$HOME/scripts"
+  else mkdir "$HOME/scripts"; for s in "$repo"/scripts/scripts/*; do printf '#!/bin/sh\n' >"$HOME/scripts/${s##*/}"; chmod +x "$HOME/scripts/${s##*/}"; done; fi
+  # TRY_HOME=DIR is copied into the home, for what has to be there at the start
+  [ -z "${TRY_HOME:-}" ] || cp -a "$TRY_HOME/." "$HOME/"
+  # GUEST_OF=SOCKET: in a window of the desktop that listens there. The link has the name Minato would try
+  # first for its own socket, to check that it leaves the host's alone.
+  on=--headless; [ -z "${SCREEN:-}" ] || on=
+  if [ -n "${GUEST_OF:-}" ]; then on=--window; ln -s "$GUEST_OF" "$rt/wayland-1"; export WAYLAND_DISPLAY=wayland-1; fi
+  xmonad="'$dir/xmonad-$(uname -m)-linux' >'$dir/xmonad.log' 2>&1"
+  MINATO_ORDERS=1 MINATO_SIZE=${2:-1920x1080} RUST_BACKTRACE=1 setsid "$minato" $on -c "exec $xmonad" >"$dir/minato.log" 2>&1 </dev/null &
+  echo $! >"$dir/pid"
+  for _ in $(seq 50); do [ -n "$(display)" ] && break; sleep 0.1; done
+  # and until xmonad is there too, which takes longer on a slow machine
+  for _ in $(seq 150); do [ -s "$rt/xmonad/_DESK" ] && break; sleep 0.1; done; sleep 1 ;;
+order) shift; printf '%s\n' "$*" >"$rt/minato" ;;
+window) WAYLAND_DISPLAY=$(display) WINDOW_TITLE=$2 WINDOW_COLOUR=$3 setsid qs -p "$repo/tests/check/window.qml" >"$dir/window-$2.log" 2>&1 </dev/null &
+  # waits until it is there, which takes longer on a busy machine
+  for _ in $(seq 100); do grep -q "Configuration Loaded" "$dir/window-$2.log" 2>/dev/null && break; sleep 0.1; done
+  [ ! -s "$rt/xmonad/_DESK" ] || for _ in $(seq 100); do grep -qE "\"title\": *\"$2\"" "$rt/xmonad/_DESK" && break; sleep 0.1; done; sleep 0.3 ;;
+run) shift; DISPLAY=$(xdisplay) WAYLAND_DISPLAY=$(display) exec "$@" ;;
+shot) "$0" order "shot $dir/shot.ppm.new${3:+ $3}"; for _ in $(seq 40); do [ -s "$dir/shot.ppm.new" ] && break; sleep 0.1; done
+  sleep 0.2; mv "$dir/shot.ppm.new" "$dir/shot.ppm"; magick "$dir/shot.ppm" "$2" ;;
+# Xwayland's helper says so on a machine that keeps no log of its own, a bare container for one: nothing of minato's.
+log) grep -av '^failed to start syslog: ' "$dir/minato.log" || true ;;
+stop) if [ -f "$dir/pid" ]; then kill -- -"$(cat "$dir/pid")" 2>/dev/null || true; sleep 0.3; kill -9 -- -"$(cat "$dir/pid")" 2>/dev/null || true; rm -f "$dir/pid"; fi
+  pkill -f "$dir/xmonad-[a-z]" 2>/dev/null || true ;;
+*) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

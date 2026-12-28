@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Workspace jumps and interrupted panels settle, with the clock slowed so that grim can catch the movement.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+trap '"$desk" stop' EXIT
+DESK_ENV="ISLAND_MOTION_SPEED=0.25 ISLAND_FRAMES=1" "$desk" start 1920x1080 >"$out/flow.log" 2>&1 || { tail "$out/flow.log"; exit 1; }
+# At a quarter of the speed a new wallpaper takes about 20 seconds to come to rest.
+idle() {
+  local end=$((SECONDS + 45))
+  while [ $SECONDS -lt $end ]; do
+    if [[ $("$desk" run qs ipc -c island call island moving) == 0 ]]; then return; fi
+    sleep 0.08
+  done
+  echo "Springs did not settle"; exit 1
+}
+for theme in dark light; do
+  echo "$theme" >"$dir/home/.local/state/xw/theme"
+  "$desk" say theme "$theme"; sleep 0.6; idle
+  target=5; [[ $theme == dark ]] || target=1
+  "$desk" key -M logo -k "$target" -m logo
+  sleep 0.28
+  "$desk" shot "$out/bead-$theme.png"
+  idle
+  "$desk" say control
+  sleep 0.41
+  "$desk" shot "$out/slide-$theme.png"
+  idle
+  "$desk" shot "$out/control-$theme.png"
+  "$desk" key -k Escape
+  sleep 0.15; "$desk" say control; sleep 0.25; "$desk" key -k Escape; sleep 0.25
+  idle
+  [[ -z $("$desk" run qs ipc -c island call island panel) ]]
+  echo "ok: $theme workspace jump and interrupted panel return to rest"
+done
+cp "$dir/island.log" "$out/frames.log"
+if grep -Ei 'failed to load|binding loop|TypeError|ReferenceError|spring was dropped|shader.*failed|not assigned a valid texture provider' "$out/frames.log"; then exit 1; fi

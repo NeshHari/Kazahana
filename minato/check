@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Checks Minato with this repo's xmonad on it, without a screen, in a few minutes.
+#
+#   minato/check            builds Minato and the graphics card's stand-in first, where there is a cargo
+#   minato/check PART ...   only these of the files in minato/checks/
+#
+# The parts run side by side, each with its own Minato. They look at screenshots, so they test what is seen.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+export MINATO_HERE=$here TRY_DIR=${TRY_DIR:-/tmp/minato-check}
+tools=${CHECK_TOOLS:-$here/../tests/check/.tools}; export PATH="$tools/bin:$here/.tools/bin:$PATH"
+[ $# -gt 0 ] || set -- $(cd "$here/checks" && ls | grep -v '^common$\|[.]py$')
+# Never an old build: cargo only builds again what has changed. MINATO=PROGRAM checks that one instead.
+if command -v cargo >/dev/null; then
+  MINATO=$(CHECK_TOOLS=$tools "$here/../tests/check/build-minato"); export MINATO
+  said=$(cd "$here/hardware" && cargo build -q --release --locked 2>&1) || { echo "$said" >&2; exit 1; }
+fi
+all=$TRY_DIR; "$here/try" build
+part() {
+  # so that a part that never gets as far as its first line does not pass, nor what it said the last time
+  echo "NOT ok: $1 did not start" >"$all/$1.said"
+  export TRY_DIR=$all/$1; mkdir -p "$TRY_DIR"; cp -a "$all"/xmonad-* "$TRY_DIR/"; [ ! -d "$all/ghc" ] || cp -a "$all/ghc" "$TRY_DIR/"
+  # built already, or every part would link it again, all at the same moment
+  XMONAD=$(echo "$all"/xmonad-*) bash "$here/checks/$1" >"$all/$1.said" 2>&1 || echo "NOT ok: $1 ended with $?" >>"$all/$1.said"
+}
+# Each part is a whole desktop: with too many at once only the machine's speed is tested. AT_ONCE=N sets
+# how many. The ones that took longest the last time go first.
+at_once=${AT_ONCE:-$((($(nproc) * 2 + 2) / 3))}
+last() { cat "$all/$1.took" 2>/dev/null || echo 60; }
+for p in $(for p in "$@"; do echo "$(last "$p") $p"; done | sort -rn | cut -d' ' -f2); do
+  while [ "$(jobs -rp | wc -l)" -ge "$at_once" ]; do wait -n || true; done
+  { began=$SECONDS; part "$p"; echo $((SECONDS - began)) >"$all/$p.took"; } &
+done; wait
+for p in "$@"; do echo "$p:"; cat "$all/$p.said"; done | tee "$all/said"
+! grep -q '^NOT ok' "$all/said"

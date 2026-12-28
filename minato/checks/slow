@@ -1,0 +1,49 @@
+# Programs that hold others up without breaking a rule: checks/slow.py lists the kinds.
+. "$MINATO_HERE/checks/common"
+slow() { run timeout 40 python3 "$MINATO_HERE/checks/slow.py" "$@" 2>&1 | tail -1; }
+quick() { local said ms; said=$(slow "${@:2}") || true; ms=$(sed -nE 's/.* ([0-9]+) ms.*/\1/p' <<<"$said"); is "$1" "$([ "${ms:-99999}" -lt 1000 ] && echo quick || echo "$said")" quick; }
+"$try" start 1280x720; pid=$(cat "$TRY_DIR/pid"); files() { ls "/proc/$pid/fd" | wc -l; }
+sleep 1; before=$(files)
+quick "one that talks without a pause keeps nobody waiting" flood
+quick "300 that say nothing keep nobody waiting" crowd 300
+quick "nor does half a request" half
+quick "nor does a window of 100,000 pieces" pieces
+is "one that never listens is let go" "$(slow deaf | cut -d, -f1)" "deaf let go"
+is "a window that never answers holds up no other" "$(slow unready)" "unready: the other one has its size"
+
+# Three that keep xmonad busy with events, as terminals with a counter in their title do. A key after a
+# bound one waits until xmonad has handled that one, not until there are no more events.
+. "$MINATO_HERE/heard"
+talk=(); for n in 1 2 3; do "$try" run python3 "$MINATO_HERE/checks/slow.py" titles 150 >"$TRY_DIR/titles-$n.log" 2>&1 & talk+=($!); done
+# They are on another workspace, so that logo+j here goes from one of the two to the other. They are
+# ready once xmonad has placed them side by side, no two in the same box.
+apart() { local n; for n in $(ask windows | grep ^window | cut -d' ' -f2); do box "$n"; echo; done | sort -u | grep -c .; }
+until_ eval '[ "$(apart)" = 3 ]'; sleep 1; o key logo+2; sleep 1; tell one '#89b4fa' keys; one=$!; until_ windows 4; tell two '#a6e3a1' keys; two=$!; until_ windows 5
+has_keys() { grep -oE '^keys (enter|leave)' "$TRY_DIR/$1.log" | tail -1 | grep -q enter; }
+until_ grep -q 'keys enter' "$TRY_DIR/two.log"; sleep 2; to=one; ! has_keys one || to=two; HEARS='key ' NOT='/key 125/d'; forget one two
+took=0; since=0; ask rounds >/dev/null; for n in 1 2 3 4 5; do
+  began=$(date +%s%3N); o key logo+j; o key b
+  until_ eval '[ "$(heard $to)" = "key 48 1;key 48 0;" ]'
+  took=$((took + $(date +%s%3N) - began))
+  # the next one only after they have talked for a while again
+  since=$(($(ask rounds | cut -d' ' -f2) + since)); more=$((since + 20)); talked() { since=$(($(ask rounds | cut -d' ' -f2) + since)); [ $since -ge $more ]; }; until_ talked
+  forget "$to"; [ $to = one ] && to=two || to=one
+done
+rounds=$since
+is "programs that never stop talking of themselves do not hold up the keys after a bound one" "$([ "$took" -lt 2500 ] && echo no || echo "five times took $took ms")" no
+is "and each went where the bound key before it had led" "$(heard one)$(heard two)" ""
+unset NOT; is "they talked all the while" "$([ "$rounds" -ge 100 ] && kill -0 "${talk[@]}" 2>/dev/null && echo yes || echo "$rounds rounds")" yes
+# A letter that is held when a bound key comes: its release arrives at once, though xmonad is stopped.
+NOT='/key 125/d'; [ $to = one ] && to=two || to=one; forget one two; wm=$(pgrep -P "$(cat "$TRY_DIR/pid")")
+o hold b; until_ eval '[ "$(heard $to)" = "key 48 1;" ]'; kill -STOP "$wm"; o key logo+j; o let b; sleep 0.7
+is "a letter that is held comes up at once, whatever a bound key after it waits for" "$(heard $to)" "key 48 1;key 48 0;"
+kill -CONT "$wm"; sleep 0.5; unset NOT
+kill "${talk[@]}" "$one" "$two"; until_ windows 0
+sleep 1; is "and no file is left of them" "$(files)" "$before"
+is "nothing in Minato failed" "$("$try" log | grep -c 'panicked at')" 0
+# almost no file descriptors left
+export MINATO_FILES=70; "$try" start 1280x720; pid=$(cat "$TRY_DIR/pid"); sleep 1; before=$(files)
+quick "after one that took every file the next gets in" files 200
+sleep 1; is "and they are all given back" "$(files)" "$before"
+is "those who came meanwhile were turned away" "$([ "$("$try" log | grep -c 'turned away')" -gt 0 ] && echo yes)" yes
+is "nothing in Minato failed then either" "$("$try" log | grep -c 'panicked at')" 0

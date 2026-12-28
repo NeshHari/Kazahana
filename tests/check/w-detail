@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# The details of a movement: an open panel's edge is one straight line, also while it swings; at
+# rest it lies on whole pixels; a moving drop is no brighter than one at rest; the row of symbols
+# does not shake on a long way; a notice grows with its drop, and its sides are never cut off.
+#
+# The clock is stepped by hand, a sixtieth of a second at a time (bar/ByHand.qml), so that every
+# step shows, however busy the machine is.
+#
+#   tests/check/w-detail     about half a minute
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+export DESK_ENV="ISLAND_TRACE=1"
+begin 1600x1000
+"$desk" say living; theme dark; rest
+# A plain wallpaper: the panel's rim is found as the brightest line, and nagisa has brighter ones.
+magick -size 160x100 xc:'#0b0b14' "$out/plain.png"; "$desk" run watari wallpaper "$out/plain.png" >/dev/null; sleep 2; rest
+hand() { timeout 10 "$desk" run qs ipc -c island call byhand "$@" >/dev/null; }
+steps() { local i; for i in $(seq "$1"); do hand step "${2:-1}"; done; }
+picture() { sleep 0.12; "$desk" run grim -g "$2" "$out/$1.png"; }
+# mark: traced looks only at what comes after this. traced PYTHON: runs it with every step as `all`; of(KEY) is one value of each.
+mark() { wc -l <"$dir/island.log" >"$out/from"; }
+traced() { tail -n +"$(($(cat "$out/from") + 1))" "$dir/island.log" | python3 -c '
+import json, re, sys
+all = [json.loads(m.group(1)) for m in (re.search(r"trace \d+ \S+ (\{.*\})", l) for l in sys.stdin) if m]
+assert all, "nothing is traced"
+of = lambda k: [a[k] for a in all if a.get(k) is not None]
+'"$1"; }
+
+hand stop; mark; ask open control; sleep 0.4; steps 1 20
+for i in 1 2 3 4; do steps 1 2; picture "edge-$i" "440,0 720x40"; done
+hand go; rest; picture edge-5 "440,0 720x40"
+python3 - "$out" <<'P' || fail "the edge of the open panel is not a straight line"
+import subprocess, sys
+for n in range(1, 6):
+    raw = subprocess.run(["magick", f"{sys.argv[1]}/edge-{n}.png", "-alpha", "off", "-colorspace", "gray", "-depth", "8", "gray:-"], capture_output=True, check=True).stdout
+    # The rim is the brightest pixel of a column above the symbols.
+    rows = [max(range(2, 17), key=lambda y: raw[y * 720 + x]) for x in range(80, 640, 4)]
+    print("    the rim lies at", sorted(set(rows)))
+    assert max(rows) - min(rows) <= 1, (n, rows)
+P
+ok "the panel's upper edge is one line from corner to corner, also while it swings"
+traced 'x, y, w = (of(k)[-1] for k in ("panelX", "panelY", "panelW")); print("    at rest at", x, y, "and", w, "wide"); sys.exit(not (abs(x - round(x)) < 0.01 and abs(y - round(y)) < 0.01))' || fail "the panel does not lie on whole pixels"
+ok "at rest it lies on whole pixels"
+
+ask open today; sleep 0.3; rest; mark; ask open control; rest
+traced '
+row = of("row"); most = max(abs(b - a) for a, b in zip(row, row[1:])); low, high = min(row[0], row[-1]), max(row[0], row[-1])
+print(f"    the row was {low:.0f} to {high:.0f} wide, on the way {min(row):.0f} to {max(row):.0f}")
+sys.exit(not (len(row) > 8 and min(row) > low - 16 and max(row) < high + 6))' || fail "the row of symbols shakes on a long way"
+ok "the row of symbols keeps its width from one end to the other"
+ask close; rest
+
+"$desk" key -M logo -k 5 -m logo; sleep 0.3; rest; picture drop-0 "14,8 180x9"
+hand stop; "$desk" key -M logo -k 1 -m logo; sleep 0.4
+for i in $(seq 8); do steps 1 2; picture "drop-$i" "14,8 180x9"; done; hand go; rest
+python3 - "$out" <<'P' || fail "the drop flashes on its way"
+import subprocess, sys
+def most(n):
+    raw = subprocess.run(["magick", f"{sys.argv[1]}/drop-{n}.png", "-alpha", "off", "-depth", "8", "rgb:-"], capture_output=True, check=True).stdout
+    # Blue minus green: large in the accent, small in the pill.
+    return max(raw[i + 2] - raw[i + 1] for i in range(0, len(raw), 3))
+still, moving = most(0), [most(n) for n in range(1, 9)]
+print("    the accent in it at rest", still, "and on its way", moving)
+assert still > 15 and max(moving) < still * 1.25
+P
+ok "a drop on its way is no brighter than at rest"
+
+send() { "$desk" run busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify 'susssasa{sv}i' Signal 0 "" "$1" "$2" 0 0 60000 >/dev/null; }
+mark; send Ana "Are we still on for dinner tonight?"; sleep 0.4; rest; "$desk" say dismiss; sleep 0.3; rest
+traced '
+wide = max(of("dropW")); read = [a for a in all if a["dropH"] and a["dropSeen"] > 0.1]; cut = [a for a in read if a["dropHas"] > a["dropW"] + 1]
+print("    a drop of", round(wide), "first read at", round(min(a["dropW"] for a in read)), "and cut", len(cut), "times")
+sys.exit(bool(cut) or wide < 200)' || fail "the sides of a notice are cut off"
+ok "a notice grows with its drop, and its sides are never cut off"
+clean

@@ -1,0 +1,17 @@
+[package]
+name = "utakata-ink"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Editing text: carets, selections, undo, find and replace"
+
+[dependencies]
+# Where a whole character and a word begin and end, by the rules of Unicode.
+unicode-segmentation = "1"
+# Finds line breaks and equal words quickly in a long note.
+memchr = "2"
+# Searches by pattern, in linear time whatever the pattern.
+regex = "1"
+
+[lints]
+workspace = true

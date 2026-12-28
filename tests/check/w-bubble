@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# A dragged window wobbles like honey; let go, it spreads as one thick front that never draws back, and in the end the window is in its place and nothing more is drawn.
+#
+#   tests/check/w-bubble          some two minutes; bubble.py explains the numbers
+#   ONLY="thrown" …               only this way of letting go (gentle, thrown, escape), or ONLY=wobble
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"; . "$here/bubble.sh"
+DESK_ENV="ISLAND_TRACE=1" begin ${wide}x$high
+"$desk" say living; theme dark
+tiles none "three=#f9e2af" "two=#a6e3a1" "one=#89b4fa"
+made
+names=${ONLY:-gentle thrown escape}
+wobble=1; [ "$names" = wobble ] && names= || { [ -z "${ONLY:-}" ] || wobble=; }
+for n in $names; do
+  before=$(layout); grab; go "$n" 0.16; after=$(layout)
+  if [ "$n" = escape ]; then [ "$before" = "$after" ] || fail "Escape moved a tile: $before, then $after"
+  else [ "$(cut -d: -f1 <<<"${before#* }")" = "${after%%:*}" ] || fail "the two tiles did not change places: $before, then $after"; fi
+done
+# At rest the animation clock stops: not one step in a second.
+a=$(grep -ac 'trace ' "$dir/island.log"); sleep 1; b=$(grep -ac 'trace ' "$dir/island.log")
+[ "$a" = "$b" ] || fail "the island still draws at rest: $((b - a)) steps in a second"
+ok "tiles change places, Escape sends one home, and nothing is drawn at rest"
+[ -z "$names" ] || python3 "$here/bubble.py" measure "$out" $names
+[ -z "$names" ] || python3 "$here/bubble.py" check "$out" $names || fail "the bubble does not run out as one front"
+if [ -n "$wobble" ]; then
+  for n in stop shake; do carry $n 0.16; done
+  python3 "$here/bubble.py" wobble "$out" stop shake || fail "the ball in the hand does not give way as it should"
+  "$desk" say launcher; "$desk" keyed launcher; sleep 0.3; key ">less motion"; sleep 1; key -k Return
+  less() { [[ $(ask backdropState) == *'"reduced":true'* ]]; }
+  wait_ less || fail "Less motion is not on"
+  opened ""; carry shake 0.16; python3 "$here/bubble.py" calm "$out" shake || fail "the ball wobbles under Less motion"
+  ok "in the hand it gives way within bounds, its middle under the pointer, and is round and still when the pointer is"
+fi
+clean

@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+# xmonad's memory must not grow with the orders it gets: focus, workspaces, layouts, floating,
+# turning and keys, first without a window and then with three, and windows that open and close.
+#
+# A first round fills what is made only once, as fonts. After it, as many orders again as wanted may
+# add nothing to what xmonad still holds after a full collection (the collector's own lines, +RTS -S),
+# and nearly nothing to its memory without files (RssAnon).
+#   ORDERS=4000 tests/check/w-grow              how many orders in all (1200)
+#   KINDS="layouts" tests/check/w-grow          only these
+#   GHCRTS_MORE=-hT tests/check/w-grow          more options for xmonad's runtime
+import glob, os, re, socket, subprocess, sys, time
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+desk = here / "desk"
+home = Path(os.environ.get("DESK_DIR", "/tmp/xmonad-wayland-desk"))
+out = Path(os.environ.get("CHECK_OUT", "/tmp")) / "grow"
+out.mkdir(parents=True, exist_ok=True)
+os.environ["PATH"] = f"{here}/.tools/bin:" + os.environ["PATH"]
+KINDS = {
+    "focus": ["focus-next", "focus-before"],
+    "workspaces": ["workspace 2", "workspace 1"],
+    "layouts": ["next-layout"],
+    "float": ["float"],
+    "turn": ["turn"],
+    "keys": ["j", "k"],
+}
+only = os.environ.get("KINDS", " ".join(KINDS)).split()
+ROUNDS = 3
+EACH = int(os.environ.get("ORDERS", 1200)) // (2 * ROUNDS * len(only))
+# In MB. The leak of December 2026 added 0.7 for 200 orders to what is held. The memory without files goes up
+# and down by about ten by itself, as the collector gives back at times of its own.
+HELD, ALL = 0.25, 16
+gc = out / "gc"
+
+
+def run(*words, **more):
+    return subprocess.run([str(desk), *map(str, words)], **more)
+
+
+def send(text):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect(glob.glob(f"{home}/run/xmonad-river-*.sock")[0])
+    s.sendall(f"command XMONAD_COMMAND {text}\n".encode())
+    s.recv(100)
+    s.close()
+    # Orders that come together are done in one go, and that is not what is measured.
+    time.sleep(0.02)
+
+
+def proc():
+    return Path("/proc") / subprocess.run(["pgrep", "-f", f"^{home}/xmonad-"], capture_output=True, text=True).stdout.split()[0]
+
+
+def say(what):
+    """What is held after the full collection that xmonad does once it rests, and its memory without files."""
+    time.sleep(1.2)
+    now = (proc() / "status").read_text()
+    whole, own = (int(re.search(rf"{n}:\s+(\d+)", now)[1]) / 1024 for n in ("VmRSS", "RssAnon"))
+    held = [int(l.split()[2]) / 1e6 for l in gc.read_text().splitlines() if "(Gen:  1)" in l][-1]
+    print(f"   {what:34} held {held:5.2f} MB, own {own:5.1f} MB, with files {whole:5.1f} MB, {len(os.listdir(proc() / 'fd'))} descriptors", flush=True)
+    return held, own
+
+
+def round_():
+    for kind in only:
+        if kind == "keys":
+            # A key takes another way than an order from outside.
+            run("key", "-M", "logo", *[w for i in range(EACH) for w in ("-k", KINDS[kind][i % 2], "-s", 20)], "-m", "logo")
+            continue
+        for i in range(EACH):
+            send(KINDS[kind][i % len(KINDS[kind])])
+
+
+def windows(n):
+    def there(n):
+        for _ in range(200):
+            if (home / "run/xmonad/_DESK").read_text().count('"title":') == n:
+                return
+            time.sleep(0.05)
+        sys.exit(f"FAILED: there are not {n} windows")
+
+    for i in range(n):
+        env = dict(os.environ, QT_QUICK_BACKEND="software", WINDOW_TITLE=str(i + 1), WINDOW_COLOUR="#89b4fa")
+        subprocess.Popen([str(desk), "run", "setsid", "qs", "-p", str(here / "window.qml")], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        there(i + 1)
+    for i in range(0 if n else 3):
+        send("close")
+        there(2 - i)
+
+
+bad = []
+
+
+def flat(what, before, after):
+    held, own = (b - a for a, b in zip(before, after))
+    good = held < HELD and own < ALL
+    print(f"{'ok' if good else 'FAILED'}: {what}: held {held:+.2f} MB, own {own:+.1f} MB", flush=True)
+    if not good:
+        bad.append(what)
+
+
+os.environ["DESK_ENV"] = f'"GHCRTS=-S{gc} {os.environ.get("GHCRTS_MORE", "")}"'
+with open(out / "desk.log", "w") as log:
+    if run("start", "1920x1080", stdout=log, stderr=log).returncode:
+        sys.exit("FAILED: the desktop did not start\n" + (out / "desk.log").read_text()[-1500:])
+try:
+    say("at the start")
+    for n in 0, 3:
+        if n:
+            windows(n)
+        for r in range(ROUNDS):
+            round_()
+            now = say(f"{n} windows, {(r + 1) * EACH * len(only)} orders")
+            first = now if r == 0 else first
+        flat(f"{(ROUNDS - 1) * EACH * len(only)} orders with {n} windows", first, now)
+    for r in range(3):
+        windows(0)
+        now = say("the windows closed")
+        first = now if r == 0 else first
+        if r < 2:
+            windows(3)
+    flat("three windows opened and closed twice", first, now)
+    (out / "smaps").write_text((proc() / "smaps").read_text())
+finally:
+    if not os.environ.get("KEEP"):
+        run("stop")
+sys.exit(bool(bad))

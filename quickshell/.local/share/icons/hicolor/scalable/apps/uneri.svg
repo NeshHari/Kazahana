@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- A ring of oil that swells, and a drop it has let go of. -->
+  <defs>
+    <linearGradient id="oil" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#f6dc9a"/><stop offset="0.55" stop-color="#d99a5b"/><stop offset="1" stop-color="#9a5b34"/></linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="#141a2b"/>
+  <path fill="url(#oil)" fill-rule="evenodd" d="M64 25c7 0 10 5 16 6s11-3 15 2-1 10 2 16 9 7 9 13-6 8-9 13 1 11-4 15-10 0-15 3-7 11-14 11-9-8-14-11-11 1-15-3-1-10-4-15-9-7-9-13 6-7 9-13-2-11 2-16 9-1 15-2 9-6 16-6zm0 16a23 23 0 1 0 0 46 23 23 0 0 0 0-46z"/>
+  <path fill="none" stroke="#fff8e6" stroke-width="4" stroke-linecap="round" d="M43 40c5-5 11-8 18-8"/>
+  <circle cx="100" cy="30" r="5.5" fill="#f0c987"/>
+</svg>

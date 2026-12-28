@@ -1,0 +1,284 @@
+#!/usr/bin/env bash
+# The sound, player, control, connections, system and session widgets by the pointer alone.
+#
+#   tests/check/w-pointer-sound                      the check, about three minutes
+#   PARTS=sound,player …                             only these parts: sound player control links system session
+#
+#   SIZE=1280x800 THEME=ukiyo-light …                on another screen, in another theme
+#   ALL=1 …                                          goes on after a failure, and reports them all
+#
+# Every click, drag and turn of the wheel goes through Minato like one from a mouse. The island
+# itself says where things are (Click.qml). The sound is a real PipeWire with fake speakers
+# (sound-server), the players, networks and devices are made up (player.py, links.py), and
+# what would end the desktop is only logged.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+bus=$dir-links pw=$dir-sound stand=$(mktemp -d); did=$stand/did
+size=${SIZE:-1600x1000}; wide=${size%x*} high=${size#*x}; player= hungry=
+end() { kill $player 2>/dev/null || true; [ -z "$hungry" ] || pkill -f "^$stand/hungry" || true; "$desk" stop; "$here/links-bus" stop "$bus"; "$here/sound-server" stop "$pw"; rm -rf "$stand"; }
+mkdir -p "$stand/bin" "$stand/scripts"; : >"$did"
+instead() { printf '#!/bin/sh\n%s\n' "$2" >"$stand/$1"; chmod +x "$stand/$1"; }
+echo 60 >"$stand/light"
+instead bin/brightnessctl "case \$1 in -m) echo x,backlight,60,\$(cat '$stand/light')%,100 ;; *) echo \"\$6\" | tr -d % >'$stand/light' ;; esac"
+instead bin/systemctl "echo systemctl \$* >>'$did'"
+instead bin/gammastep "trap 'exit' TERM; while :; do sleep 0.1; done"
+instead scripts/lock.sh "echo lock >>'$did'"
+instead scripts/sleep.sh "echo sleep >>'$did'"
+
+missed=0
+if [ -n "${ALL:-}" ]; then
+  fail() { missed=$((missed + 1)); echo "FAILED (line ${BASH_LINENO[*]:0:3}): $*" | cut -c1-500; "$desk" shot "$out/failed-$missed.png" || true; }
+  ok() { [ "$missed" = "${told:-0}" ] && echo "ok: $1" || echo "NOT ALL OF IT: $1"; told=$missed; }
+fi
+
+# --- The pointer.
+ipc() { timeout 10 "$desk" run qs ipc -c island call "$@"; }
+hand() { [ "${X:-1}" != 0 ] || return 0; local l; for l in "$@"; do case $l in m\ *) echo "$l $wide $high" ;; *) echo "$l" ;; esac; done >"$dir/kin"; }
+# Finds something by its name, or by the text or symbol on it. X Y is its middle, W H its size.
+_find() { read -r X Y W H < <(ipc click spot "$1" "${2:-0}"; echo) && [ -n "$H" ]; }
+at() { rest; wait_ _find "$@" || { X=0 Y=0 W=0 H=0; fail "there is no '$1' to point at"; }; }
+to() { at "$@"; hand "m $X $Y"; sleep 0.25; }
+press() { hand "m $X $Y" "s 40" "b 272 1" "s 40" "b 272 0"; }
+click() { at "$@"; press; }
+# Clicks something that is there only for a moment, without waiting until everything is at rest.
+catch() { wait_ _find "$@" || fail "there is no '$1' to point at"; press; }
+# A double click.
+double() { at "$@"; hand "m $X $Y" "s 40" "b 272 1" "s 30" "b 272 0" "s 60" "b 272 1" "s 30" "b 272 0"; }
+# A double click while the island is busy: it is stopped after the first click, and hears of the second 0.4 s late.
+late() {
+  local island; island=$(cat "$dir/run/island/pid"); at "$@"; hand "m $X $Y" "s 40" "b 272 1" "s 30" "b 272 0"; sleep 0.14
+  kill -STOP "$island"; hand "b 272 1" "s 30" "b 272 0"; sleep 0.4; kill -CONT "$island"; }
+right() { at "$@"; hand "m $X $Y" "s 40" "b 273 1" "s 40" "b 273 0"; }
+# A point on a slider, in hundredths of its length.
+along() { echo $((X - W / 2 + W * $1 / 100)); }
+tap() { at "$1"; hand "m $(along "$2") $Y" "s 40" "b 272 1" "s 40" "b 272 0"; }
+drag() { # NAME FROM TO [hold]: "hold" leaves the button down
+  at "$1"; local i steps=(); for i in 1 2 3 4 5 6 7 8; do steps+=("m $(along $(($2 + ($3 - $2) * i / 8))) $Y" "s 25"); done
+  hand "m $(along "$2") $Y" "s 40" "b 272 1" "s 40" "${steps[@]}"; sleep 0.45; [ "${4:-}" = hold ] || hand "b 272 0"; }
+wheel() { at "$1"; hand "m $X $Y" "s 60"; local i; for i in $(seq "${3:-1}"); do hand "w 0 $2" "s 60"; done; }
+
+# until_ WANT COMMAND...: the command prints that within four seconds; near NUMBER BY COMMAND...: a number at most BY away.
+# stays WANT COMMAND...: it still does after a moment.
+until_() { local want=$1 got= i; shift; for i in $(seq 80); do got=$("$@" 2>/dev/null || true); [[ $got == $want ]] && return; sleep 0.05; done; fail "$*: '$got', not '$want'"; }
+_near() { local got; got=$("${@:3}" 2>/dev/null) && [ -n "$got" ] && awk "BEGIN { d = $got - $1; exit !(d <= $2 && -d <= $2) }"; }
+near() { for _ in $(seq 80); do _near "$@" && return; sleep 0.05; done; fail "${*:3}: '$("${@:3}")', not $1"; }
+stays() { sleep 0.7; [ "$("${@:2}")" = "$1" ] || fail "${*:2}: it did not stay '$1' but is '$("${@:2}")'"; }
+_state() { ipc "$1" state | python3 -c "import json,sys; s=json.load(sys.stdin); sys.exit(0 if ($2) else 1)" 2>/dev/null; }
+is() { local _; for _ in 1 2; do ! wait_ _state "$1" "$2" || return 0; done; fail "this does not hold: $2: $(ipc "$1" state | cut -c1-900)"; }
+show() { ask open "$1"; shown "$1"; rest; }
+
+node() { PIPEWIRE_RUNTIME_DIR=$pw pw-dump | python3 -c '
+import json, sys
+name, what = sys.argv[1:]; all_ = json.load(sys.stdin)
+if what in ("sink", "source"):
+    print(*[m["value"]["name"] for o in all_ for m in o.get("metadata", []) if m["key"] == "default.audio." + what]); sys.exit()
+n = next(o for o in all_ if o["type"].endswith("Node") and o["info"]["props"].get("node.name") == name)
+if what == "to":
+    to = {o["info"]["input-node-id"] for o in all_ if o["type"].endswith("Link") and o["info"]["output-node-id"] == n["id"]}
+    print(*sorted(o["info"]["props"]["node.name"] for o in all_ if o["id"] in to and "Sink" in o["info"]["props"].get("media.class", "")))
+else:
+    p = next(p for p in n["info"]["params"]["Props"] if "channelVolumes" in p)
+    print(p["mute"] if what == "mute" else round(p["channelVolumes"][0] ** (1 / 3) * 100))' "$@"; }
+
+parts=${PARTS:-sound,player,control,links,system,session} parts=" ${parts//,/ } "
+part() { [[ $parts == *" $1 "* ]]; }
+LINKS=full LINKS_SLOW=3 "$here/links-bus" start "$bus" >"$stand/bus.log" 2>&1 || { cat "$stand/bus.log"; exit 1; }
+"$here/sound-server" start "$pw" || exit 1
+export DESK_PATH=$bus/bin:$stand/bin DESK_ENV="ISLAND_LIVING_HOUR=12 PIPEWIRE_RUNTIME_DIR=$pw DBUS_SYSTEM_BUS_ADDRESS=$("$here/links-bus" address "$bus")"
+trap end EXIT
+begin ${wide}x$high
+trap end EXIT
+ln -sfn "$stand/scripts" "$dir/home/scripts"
+[ -z "${THEME:-}" ] || theme "$THEME"
+
+if part sound; then
+  show sound
+  # Each symbol mutes, and a second click brings back the same volume; a double click counts as one.
+  for who in "main speakers" "mic deskmic" "Spotify spotify"; do
+    read -r name on <<<"$who"; was=$(node "$on" volume)
+    click "sign $name"; until_ True node "$on" mute
+    sleep 0.4; click "sign $name"; until_ False node "$on" mute; stays "$was" node "$on" volume
+    sleep 0.4; double "sign $name"; until_ True node "$on" mute; stays True node "$on" mute
+    click "sign $name"; until_ False node "$on" mute
+    sleep 0.4; late "sign $name"; until_ True node "$on" mute; stays True node "$on" mute; click "sign $name"; until_ False node "$on" mute
+  done
+  ok "a click on its symbol mutes the speaker, the microphone and a program, and the next one brings back the same volume"
+
+  # The sliders go up to 150%, so 40 hundredths of one are 60%.
+  # Click, drag and wheel; turning a muted one up unmutes it.
+  for who in "main speakers" "mic deskmic" "Firefox firefox"; do
+    read -r name on <<<"$who"
+    tap "level $name" 40; near 60 2 node "$on" volume
+    drag "level $name" 40 20; near 30 2 node "$on" volume; stays "$(node "$on" volume)" node "$on" volume
+    wheel "level $name" -1 2; near 40 2 node "$on" volume; wheel "level $name" 1; near 35 2 node "$on" volume
+    click "sign $name"; until_ True node "$on" mute; tap "level $name" 32; until_ False node "$on" mute; near 48 2 node "$on" volume
+  done
+  ok "every slider by a click, a drag and the wheel; turning a muted one up unmutes it"
+
+  # Dragged down to 0: a click on the symbol brings back the volume from before.
+  tap "level main" 40; near 60 2 node speakers volume; sleep 0.8; drag "level main" 40 0; near 0 1 node speakers volume; sleep 0.8
+  click "sign main"; near 60 2 node speakers volume; until_ False node speakers mute
+  ok "turned down to 0, a click on the symbol brings back the volume from before"
+
+  # Changed by another program during a drag: the drag wins, and afterwards other programs do again.
+  drag "level main" 20 40 hold; PIPEWIRE_RUNTIME_DIR=$pw wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.1; sleep 0.4
+  at "level main"; hand "m $(along 42) $Y" "s 60" "b 272 0"; near 63 2 node speakers volume
+  sleep 0.5; PIPEWIRE_RUNTIME_DIR=$pw wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.33; show control; says "abs(s['volume']-0.33)<0.01"; show sound
+  ok "a change by another program shows at once, but does not disturb a drag"
+
+  # Another speaker, another microphone, a program moved to another speaker, and one left where it is.
+  click "Studio Headphones"; until_ headphones node - sink; click "Headset Microphone"; until_ headset node - source
+  click "Desk Microphone"; until_ deskmic node - source
+  click "where Signal"; click "leave it"; stays headphones node signal to
+  click "where Signal"; click "Living Room TV"; until_ hdmi node signal to
+  click Speakers; until_ speakers node - sink; stays hdmi node signal to
+  ok "another speaker, another microphone, and a program on a separate speaker, by a click"
+  shot sound; ask close; opened ""
+
+  # The volume display that a volume key shows: its symbol, its bar and the wheel. It is 274 wide.
+  _drop() { read -r X Y W H < <(ipc activities state | python3 -c 'import json,sys; s=json.load(sys.stdin); print(*(s["drop"] if s["hangs"] == "level" and s["drop"] else []))') && [ -n "$H" ]; }
+  drop() { PIPEWIRE_RUNTIME_DIR=$pw wpctl set-volume @DEFAULT_AUDIO_SINK@ 1%+; wait_ _drop || fail "no volume display comes: $(ipc activities state)"; sleep 0.45; _drop || fail "the volume display is gone at once"; }
+  on_() { echo "$((X + W * $1 / 274)) $((Y + H / 2))"; }
+  drop; was=$(node speakers volume); hand "m $(on_ 24)" "s 40" "b 272 1" "s 40" "b 272 0"; until_ True node speakers mute; stays "$was" node speakers volume
+  sleep 1.6; drop; hand "m $(on_ 24)" "s 40" "b 272 1" "s 40" "b 272 0"; until_ False node speakers mute
+  sleep 1.6; drop; hand "m $(on_ 131)" "s 40" "b 272 1" "s 40" "b 272 0"; near 50 2 node speakers volume
+  sleep 1.6; drop; hand "m $(on_ 131)" "s 40" "b 272 1" "s 40" "m $(on_ 106)" "s 40" "m $(on_ 80)" "s 40" "b 272 0"; near 20 2 node speakers volume
+  sleep 1.6; drop; near 21 2 node speakers volume; hand "m $(on_ 100)" "s 40" "w 0 -1" "s 60" "w 0 -1"; near 31 3 node speakers volume
+  hand "m $((wide / 2)) $((high - 100))"
+  ok "the volume display: a click on its symbol mutes, its bar follows the pointer and the wheel"
+fi
+
+if part player; then
+  for i in 1 2 3; do magick -size 300x300 "gradient:$(cut -d' ' -f$i <<<'#d3523f-#f2cf9d #2f6fb0-#1a2440 #4f9a63-#e9dc8c')" "$out/cover$i.png"; done
+  PLAYERS=2 "$desk" run desk-python "$repo/tests/dev/live/player.py" "$out/cover1.png" "$out/cover2.png" "$out/cover3.png" >"$out/player.log" 2>&1 & player=$!
+  of() { "$desk" run busctl --user get-property "org.mpris.MediaPlayer2.${2:-test}" /org/mpris/MediaPlayer2 org.mpris.MediaPlayer2.Player "$1" | cut -d' ' -f2- | tr -d '"'; }
+  song() { of Metadata | grep -o 'xesam:title s [^/]*' | cut -c15-25; }
+  second() { echo $(($(of Position) / 1000000)); }
+  until_ Playing of PlaybackStatus; show music; sleep 0.8
+  click pause; until_ Paused of PlaybackStatus; sleep 0.4; click play_arrow; until_ Playing of PlaybackStatus
+  sleep 0.4; double pause; until_ Paused of PlaybackStatus; stays Paused of PlaybackStatus
+  first=$(song); click skip_next; for _ in $(seq 40); do [ "$(song)" = "$first" ] || break; sleep 0.05; done; [ "$(song)" != "$first" ] || fail "next did nothing"
+  click skip_previous; until_ "$first" song
+  click shuffle; until_ true of Shuffle; sleep 0.4; click shuffle; until_ false of Shuffle
+  click repeat; until_ Playlist of LoopStatus; click repeat; until_ Track of LoopStatus; click repeat_one; until_ None of LoopStatus
+  ok "play and pause, next and back, shuffle and repeat; a double click on pause pauses"
+
+  # The song has 214 seconds: a click goes to the half, a drag to the quarter, and it stays there.
+  sleep 0.3; click play_arrow; until_ Playing of PlaybackStatus; tap seek 50; near 108 4 second; sleep 1; near 109 4 second; click pause; until_ Paused of PlaybackStatus; tap seek 50; near 107 2 second; drag seek 50 25 hold; near 107 2 second; hand "b 272 0"; near 53 2 second; sleep 0.8; near 53 2 second
+  wheel seek -1 2; near 63 2 second; wheel seek 1; near 58 2 second
+  shown_() { ipc click spot "0:58" 0; ipc click spot "0:57" 0; ipc click spot "0:59" 0; }; [ -n "$(shown_ | tr -d ' \n')" ] || fail "the time beside the line is not that of the song"
+  ok "the seek line by a click, a drag and the wheel, and it stays where it was released"
+
+  tap volume 60; near 0.6 0.03 of Volume
+  tap volume 80; near 0.8 0.03 of Volume; at volume; X=$((X - W / 2 + 18)); press; near 0 0.01 of Volume; sleep 0.4; press; near 0.8 0.03 of Volume
+  ok "the player's own volume: a click on the symbol mutes it, the next brings it back"
+
+  click Firefox; shown music; sleep 0.4; click play_arrow; until_ Playing of PlaybackStatus video; until_ Paused of PlaybackStatus
+  to shuffle; wait_ _find "Firefox cannot shuffle" || fail "it does not say that this player cannot shuffle"
+  to skip_next; wait_ _find "Firefox has nothing after this" || fail "it does not say that nothing comes after this"
+  shot player; click Test; sleep 0.3; at seek; X=$((X - W / 2 + 60)); Y=$((Y - 160)); press; until_ "" ask panel; until_ "raised Test" grep raised "$out/player.log"
+  ok "a click chooses the player, the buttons say what it cannot do, and a click on the cover raises its window"
+  kill $player; player=
+fi
+
+if part control; then
+  show control; says "s['wifi']=='Harbour'"
+  # A click anywhere on a tile switches it, not only on its symbol; a double click counts as one.
+  for t in quiet:quiet mic:silenced awake:awake calm:calm; do
+    name=${t%:*} key_=${t#*:}; double "$name"; says "s['$key_'] and s['at']=='$name'"; sleep 0.5; says "s['$key_']"; click "$name"; says "not s['$key_']"; sleep 0.3
+    late "$name"; says "s['$key_'] and s['at']=='$name'"; sleep 0.5; says "s['$key_']"; click "$name"; says "not s['$key_']"; sleep 0.3
+  done
+  click night; says "s['night']=='Warm' and s['warm']"; click "how warm"; says "s['night']=='Very warm'"; click "how warm"; says "s['night'].startswith(('From ','Warm until '))"
+  click night; says "s['night']=='Off'"; sleep 0.3; click night; says "s['night'].startswith(('From ','Warm until '))"; sleep 0.3; click night; says "s['night']=='Off'"
+  click side; says "s['side']=='left'"; sleep 0.6; click side; says "s['side']=='top'"; sleep 0.6
+  ok "a tile switches wherever it is clicked, a double click switches once, and the night light comes back as it was"
+
+  # It says "One moment…" until it is done, and ignores a second click meanwhile.
+  click blue; says "s['going'] and s['blue']=='One moment…'"; press; says "not s['going'] and s['blue']=='Off'"; stays 1 grep -c 'bluez power' "$bus/asked"
+  click blue; says "s['blue'] not in ('Off','One moment…')"
+  click wifi; says "s['wifi']=='Off'"; sleep 0.3; click wifi; says "s['wifi'] not in ('Off','One moment…')"
+  click "more wifi"; shown links; show control; right mic; shown sound; show control
+  ok "Bluetooth and Wi-Fi say that they wait until they are really on or off; the arrow opens the widget and switches nothing"
+
+  lit() { cat "$stand/light"; }
+  tap "level light" 40; near 40 2 lit; drag "level light" 40 80; near 80 2 lit; wheel "level light" 1 2; near 70 2 lit
+  v=$(node speakers volume); at "level sound"; X=$((X - W / 2 + 20)); press; says "s['muted']"; sleep 0.4; press; says "not s['muted']"; stays "$v" node speakers volume
+  drag "level sound" 60 30; near 30 2 node speakers volume
+  ok "brightness and volume by click, drag and wheel, and the symbol mutes and unmutes"
+
+  click "theme light"; says "s['theme']=='light'"; click "theme ukiyo"; says "s['theme']=='ukiyo'"; click "theme dark"; says "s['theme']=='dark'"
+  # Restart and turn off ask first, and a double click is not enough. The cross or a click beside it takes the question back.
+  double off; says "s['armed']=='off'"; ! grep -q poweroff "$did" || fail "a double click turned the machine off"; shot armed
+  click no; says "s['armed']==''"; opened control
+  sleep 0.5; click restart; says "s['armed']=='restart'"; at "Look"; hand "m $((X + 60)) $Y" "s 40" "b 272 1" "s 40" "b 272 0"; says "s['armed']==''"
+  sleep 0.5; click restart; says "s['armed']=='restart'"; sleep 0.6; click restart; until_ "systemctl reboot" grep systemctl "$did"; opened ""
+  ok "turning off and restarting take a second click that is not a double click, and the cross or a click beside it calls them off"
+fi
+
+if part links; then
+  show links; is radio "s['wifi']=='Harbour'"
+  click "Harbour Guest"; is radio "s['trying']=='Harbour Guest'"; catch "stop Harbour Guest"; is radio "not s['trying'] and s['wifi']=='Harbour'"
+  sleep 0.3; double "Harbour Guest"; is radio "s['wifi']=='Harbour Guest' and not s['trying']"; stays 2 grep -cE 'nm (add|connect) Harbour Guest' "$bus/asked"
+  ok "one click connects, a double click too, and the cross cancels and goes back to the network before"
+
+  click Lighthouse; is radio "s['picked']=='wifi Lighthouse password'"; key "wrong horse"; click "show it"; shot password; key " x"; click Connect
+  is radio "s['trouble'] and s['trouble']['name']=='Lighthouse' and 'password' in s['trouble']['why'] and s['picked'].endswith('password')"
+  key "correct horse"; click Connect; is radio "s['wifi']=='Lighthouse' and not s['trouble']"
+  ! grep -rqE 'correct horse|wrong horse' "$dir/island.log" "$dir/home/.local/state" || fail "the password is in a log or a file"
+  click FRITZ!Box\ 7590\ KL; is radio "s['picked'].endswith('password')"; click "stop FRITZ!Box 7590 KL"; is radio "not s['picked'].endswith('password')"; opened links
+  ok "a password is typed and shown, reported as wrong, asked for again, and the cross leaves the field"
+
+  to Lighthouse 1; click "forget Lighthouse"; is radio "s['picked'].endswith('forget')"; click "keep Lighthouse"; is radio "not s['picked'].endswith('forget')"; ! grep -q 'nm forget Lighthouse$' <(tail -1 "$bus/asked") || fail "forgotten at the first press"
+  sleep 0.5; to Lighthouse 1; click "forget Lighthouse"; is radio "s['picked'].endswith('forget')"; sleep 0.6; click "Again to forget Lighthouse"; is radio "s['wifi']!='Lighthouse'"
+  # Counts only the button's own scans: the island also scans by itself every ten seconds.
+  scans=$(grep -c 'nm scan by nmcli' "$bus/asked" || true); click "look again"; is radio "s['seeking']"; until_ $((scans + 1)) grep -c 'nm scan by nmcli' "$bus/asked"; stays $((scans + 1)) grep -c 'nm scan by nmcli' "$bus/asked"; is radio "not s['seeking']"
+  click "Wi-Fi switch"; is radio "not s['wifiOn'] and not s['wifiGoing']"; click "Wi-Fi switch"; is radio "s['wifiOn'] and len(s['networks'])>=5"
+  ok "a network is forgotten at the second press and not at the first; a new scan; Wi-Fi off and on"
+
+  click "Keychron K3"; is radio "'Keychron K3' in s['blue']"; sleep 0.4; click "Keychron K3"; is radio "'Keychron K3' not in s['blue'] and not s['calling']"
+  click "Pixel 9"; is radio "s['calling']=='Pixel 9'"; catch "stop Pixel 9"; is radio "not s['calling']"; until_ "bluez disconnect Pixel 9" grep "disconnect Pixel" "$bus/asked"; sleep 0.8; is radio "not s['trouble']"
+  click "Find new"; is radio "'JBL Flip 6' in s['found']"; click "JBL Flip 6"; is radio "'JBL Flip 6' in s['paired'] and 'JBL Flip 6' in s['blue']"; click Stop; is radio "not s['looking']"
+  click "Bluetooth switch"; is radio "s['blueGoing']"; is radio "not s['blueOn'] and not s['blueGoing']"; click "Bluetooth switch"; is radio "s['blueOn'] and not s['blueGoing']"
+  click Work; is radio "'Work:on' in s['vpns']"; sleep 0.4; click Work; is radio "'Work' in s['vpns']"
+  # Long after it was switched, it still does not report a failure.
+  sleep 4; is radio "not s['wifi'].startswith('It did not')"
+  ok "Bluetooth: connected, disconnected, cancelled, found, paired, off and on; and a VPN"
+  shot links
+fi
+
+if part system; then
+  echo 'int main(void) { for (;;) ; }' >"$stand/hungry.c"; gcc -O0 -o "$stand/hungry" "$stand/hungry.c"; hungry=1
+  "$desk" run "$stand/hungry" & "$desk" run "$stand/hungry" &
+  alive() { pgrep -cf "^$stand/hungry" || true; }
+  show monitor; is machine "'hungry' in s['byCpu']"
+  click hungry; is machine "s['picked']=='hungry' and not s['armed']"
+  double "close hungry"; is machine "s['armed']"; [ "$(alive)" = 2 ] || fail "a double click on the cross closed it"
+  click "keep hungry"; is machine "not s['armed']"; [ "$(alive)" = 2 ] || fail "it was closed although that was called off"
+  # Nobody answers for three seconds: the question goes. The picture is taken meanwhile, which can take as long.
+  sleep 0.5; to hungry; click "close hungry"; is machine "s['armed']"; shot close; is machine "not s['armed']"; [ "$(alive)" = 2 ] || fail "it was closed although nobody answered"
+  sleep 0.5; to hungry; click "close hungry"; is machine "s['armed']"; sleep 0.6; click "Again to close hungry and its 2 parts"; until_ 0 alive; hungry=
+  click "hold still"; is machine "s['paused']"; sleep 0.4; click "hold still"; is machine "not s['paused']"
+  a=$(ask network); click "next network"; for _ in $(seq 40); do [ "$(ask network)" = "$a" ] || break; sleep 0.05; done; [ "$(ask network)" != "$a" ] || fail "no other network"
+  click sort; wait_ _find "By memory" || fail "it is not sorted by memory"
+  ok "a program closes at the second click, not at a double click, and the cross calls it off; paused, another network, sorted by memory"
+fi
+
+if part session; then
+  ask open tasks; shown tasks; rest; key -k a; key "Call the bank today"; key -k Return; key -k Return
+  show session; says "s['work']==25"
+  click longer; says "s['work']==30"; click less; click less; says "s['work']==20"; click 50; says "s['work']==50"
+  run_() { python3 -c 'import json,sys; r=json.load(open(sys.argv[1])).get("session"); print("none" if not r else r["kind"] if r["end"] else "held")' "$dir/home/.local/state/island.json"; }
+  # Start turns into Stop under the pointer, and Stop into Start: of a double click only the first counts.
+  until_ none run_; double Start; until_ focus run_; stays focus run_; sleep 0.4; double stop; until_ none run_; stays none run_; sleep 0.4
+  click "Choose a to-do"; wait_ _find "It is done" || fail "no to-do is chosen"; sleep 0.5
+  double "It is done"; wait_ _find "Not done yet" || fail "a finished to-do cannot be taken back"; sleep 0.5; shot undone; click "Not done yet"; wait_ _find "It is done" || fail "it stays ticked"
+  sleep 0.5; click Start; until_ focus run_; sleep 0.5; click Pause; until_ held run_; click "Go on"; until_ focus run_
+  click stop; until_ none run_
+  click "new habit"; at Add; key "Water the fern"; click Add; wait_ _find "Water the fern" || fail "the habit is not there"
+  double "Water the fern"; at Change; key " more"; click "leave it"; wait_ _find "Water the fern" || fail "the cross changed it"
+  click delete; wait_ _find "Again to delete it and its days" || fail "it does not ask"; click "keep it"; wait_ _find "Water the fern" || fail "it is gone"
+  sleep 0.5; click delete; sleep 0.6; click "Again to delete it and its days"; gone() { ! _find "Water the fern"; }; wait_ gone || fail "it is still there"
+  click undo; wait_ _find "Water the fern" || fail "it does not come back"; shot session
+  ok "a session starts, pauses, goes on and stops; a habit is added, left unchanged, deleted at the second press and brought back"
+fi
+clean
+[ "$missed" = 0 ]

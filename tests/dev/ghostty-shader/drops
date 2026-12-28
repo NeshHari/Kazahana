@@ -1,0 +1,317 @@
+#!/usr/bin/env python3
+"""Runs the terminal's shader without Ghostty: made-up cursor moves, passed to it as Ghostty
+1.4 does, drawn by Mesa's software renderer, frame by frame.
+
+    drops FOLDER [THEME...]   a strip of pictures of each scene, in each theme
+    drops --check [THEME...]  checks the rules it has to keep, at scale 1, 1.5 and 2
+    drops --cost              time of a frame and texture reads, 1920x1080 and 3840x2160
+
+It needs tests/check/.tools (python3, magick, Mesa): run it in the test machine.
+SCALE=2 for the pictures of another scale; ONLY="key typing" for these scenes;
+STYLE=0 for a block (2 is a bar, 3 an underline); SHADER=FILE for another shader.
+"""
+import ctypes as C, os, re, statistics, subprocess, sys, time, tomllib
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[3]
+TOOLS = Path(os.environ.get("CHECK_TOOLS", ROOT / "tests/check/.tools")).resolve()
+if "GALLIUM_DRIVER" not in os.environ:   # Mesa reads these as it is loaded
+    os.environ.update(GALLIUM_DRIVER="llvmpipe", LIBGL_ALWAYS_SOFTWARE="1", EGL_PLATFORM="surfaceless",
+                      __EGL_VENDOR_LIBRARY_DIRS=str(TOOLS / "share/glvnd/egl_vendor.d"))
+    os.environ["PATH"] = f"{TOOLS}/bin:" + os.environ["PATH"]
+    os.execv(sys.executable, [sys.executable, *sys.argv])
+SHADER = Path(os.environ.get("SHADER", ROOT / "ghostty/.config/ghostty/shaders/fluid.glsl")).read_text()
+THEMES = ["dark", "light", "ukiyo", "ukiyo-light", "rose-pine", "rose-pine-light", "gruvbox", "gruvbox-light"]
+FONT = next(p for p in (TOOLS / "share/fonts").rglob("JetBrainsMonoNerdFont-Regular.ttf"))
+BAR, BLOCK, UNDER = 2, 0, 3
+ONLY, STYLE = os.environ.get("ONLY", "").split(), int(os.environ.get("STYLE", BAR))
+
+# What Ghostty 1.4.0 puts before a shader, as it is in the program itself.
+HEAD = """#version 430 core
+layout(binding = 1, std140) uniform Globals { vec3 iResolution; float iTime; float iTimeDelta; float iFrameRate; int iFrame;
+ float iChannelTime[4]; vec3 iChannelResolution[4]; vec4 iMouse; vec4 iDate; float iSampleRate; vec4 iCurrentCursor; vec4 iPreviousCursor;
+ vec4 iCurrentCursorColor; vec4 iPreviousCursorColor; int iCurrentCursorStyle; int iPreviousCursorStyle; int iCursorVisible;
+ float iTimeCursorChange; float iTimeFocus; int iFocus; vec3 iPalette[256]; vec3 iBackgroundColor; vec3 iForegroundColor;
+ vec3 iCursorColor; vec3 iCursorText; vec3 iSelectionForegroundColor; vec3 iSelectionBackgroundColor; };
+layout(binding = 0) uniform sampler2D iChannel0; layout(location = 0) out vec4 _fragColor;
+void mainImage(out vec4 fragColor, in vec2 fragCoord);
+"""
+TAIL = "\nvoid main() { mainImage(_fragColor, gl_FragCoord.xy); }"
+# The same, but it counts every texture read and gives the count as the colour.
+COUNT = "int reads_ = 0; vec4 read_(vec4 c) { reads_++; return c; }\n#define texelFetch(s, p, l) read_(texelFetch(s, p, l))\n#define texture(s, p) read_(texture(s, p))\n"
+COUNTED = "\nvoid main() { vec4 c; mainImage(c, gl_FragCoord.xy); _fragColor = vec4(vec3(float(reads_) / 255.0), 1.0); }"
+
+egl, gl = C.CDLL(str(TOOLS / "lib/libEGL.so.1")), C.CDLL(str(TOOLS / "lib/libOpenGL.so.0"))
+egl.eglGetDisplay.restype = egl.eglCreateContext.restype = C.c_void_p
+egl.eglGetDisplay.argtypes = [C.c_void_p]
+gl.glTexSubImage2D.argtypes = [C.c_uint] + [C.c_int] * 5 + [C.c_uint] * 2 + [C.c_char_p]
+gl.glBufferData.argtypes = [C.c_uint, C.c_ssize_t, C.c_char_p, C.c_uint]
+gl.glClearColor.argtypes = [C.c_float] * 4
+
+
+def start():
+    d = egl.eglGetDisplay(None); assert egl.eglInitialize(C.c_void_p(d), None, None), "no EGL"
+    egl.eglBindAPI(0x30A2)
+    ctx = egl.eglCreateContext(C.c_void_p(d), None, None, (C.c_int * 7)(0x3098, 4, 0x30FB, 3, 0x30FD, 1, 0x3038))
+    assert ctx and egl.eglMakeCurrent(C.c_void_p(d), None, None, C.c_void_p(ctx)), "no OpenGL 4.3"
+    one = C.c_uint(); gl.glGenVertexArrays(1, C.byref(one)); gl.glBindVertexArray(one)
+    gl.glEnable(0x8DB9)  # sRGB, as in Ghostty: the shader reads and writes linear light, not encoded values
+
+
+def build(source):
+    prog = gl.glCreateProgram()
+    for kind, text in ((0x8B31, "#version 430 core\nvoid main() { gl_Position = vec4(gl_VertexID == 1 ? 3 : -1, gl_VertexID == 2 ? 3 : -1, 0, 1); }"), (0x8B30, source)):
+        s, b, ok, log = gl.glCreateShader(kind), text.encode(), C.c_int(), C.create_string_buffer(4000)
+        gl.glShaderSource(s, 1, C.byref(C.c_char_p(b)), None); gl.glCompileShader(s)
+        gl.glGetShaderiv(s, 0x8B81, C.byref(ok)); gl.glGetShaderInfoLog(s, 4000, None, log)
+        if not ok.value: sys.exit("the shader does not compile:\n" + log.value.decode())
+        gl.glAttachShader(prog, s)
+    gl.glLinkProgram(prog)
+    return prog
+
+
+class Screen:
+    """The two pictures and the uniforms of one terminal."""
+    def __init__(self, theme, w, h):
+        self.w, self.h, n = w, h, C.c_uint()
+        self.tex = []
+        for _ in range(2):
+            gl.glGenTextures(1, C.byref(n)); gl.glBindTexture(0x0DE1, n); gl.glTexStorage2D(0x0DE1, 1, 0x8C43, w, h); self.tex.append(n.value)
+            for p in (0x2800, 0x2801): gl.glTexParameteri(0x0DE1, p, 0x2601)
+        gl.glGenFramebuffers(1, C.byref(n)); gl.glBindFramebuffer(0x8D40, n)
+        gl.glFramebufferTexture2D(0x8D40, 0x8CE0, 0x0DE1, self.tex[1], 0); gl.glViewport(0, 0, w, h)
+        gl.glGenBuffers(1, C.byref(n)); gl.glBindBuffer(0x8A11, n); gl.glBindBufferBase(0x8A11, 1, n)
+        self.pal = palette(theme)
+    def show(self, data):  # top row first, as pictures are
+        self.data = flip(data, self.w); gl.glBindTexture(0x0DE1, self.tex[0])
+        gl.glTexSubImage2D(0x0DE1, 0, 0, 0, self.w, self.h, 0x1908, 0x1401, self.data)
+    def draw(self, prog, t, change, now, old, style=BAR, focus=1, visible=1, times=1):
+        f = lambda *v: b"".join(C.c_float(x) for x in v)
+        i = lambda *v: b"".join(C.c_int(x) for x in v)
+        accent = self.pal[13]
+        u = f(self.w, self.h, 1, t, 0.016, 60) + i(0) + bytes(4) + bytes(64) + f(self.w, self.h, 1, 0) + bytes(48 + 32) + bytes(16)
+        u += f(*now, *old, *accent, 1, *accent, 1) + i(style, style, visible) + f(change, 0) + i(focus) + bytes(8)
+        u += b"".join(f(*c, 0) for c in self.pal) + f(*self.pal[256], 0) * 6
+        gl.glBufferData(0x8A11, len(u), u, 0x88E8); gl.glUseProgram(prog)
+        for _ in range(times): gl.glDrawArrays(4, 0, 3)
+        gl.glFinish()
+    def read(self):
+        b = C.create_string_buffer(self.w * self.h * 4); gl.glReadPixels(0, 0, self.w, self.h, 0x1908, 0x1401, b); return b.raw
+
+
+def flip(d, w): return b"".join(d[i:i + w * 4] for i in range(len(d) - w * 4, -1, -w * 4))
+def rgb(h): return tuple(int(h[i:i + 2], 16) / 255 for i in (1, 3, 5))
+def palette(theme):
+    text = (ROOT / f"ghostty/.config/ghostty/themes/xw-{theme}").read_text()
+    p = [(0.5, 0.5, 0.5)] * 256 + [rgb("#" + re.search(r"^background = (\w+)", text, re.M)[1])]
+    for n, h in re.findall(r"^palette = (\d+)=(#\w+)", text, re.M): p[int(n)] = rgb(h)
+    return p
+LIGHT = [((c / 255 + 0.055) / 1.055) ** 2.4 if c > 10 else c / 255 / 12.92 for c in range(256)]
+def code(x): return round(255 * (1.055 * x ** (1 / 2.4) - 0.055 if x > 0.0031308 else 12.92 * x))
+
+
+class Term:
+    """Lines of text on a grid, and where a cursor is on it."""
+    def __init__(self, theme, scale, cols, rows):
+        self.t = tomllib.loads((ROOT / f"themes/{theme}.toml").read_text()); self.theme = theme
+        self.size = 16 * scale; self.cw, self.ch = round(9.6 * scale + 0.3), round(23.2 * scale)
+        self.tall = round(21.12 * scale)  # the cursor is as high as the font's line, the row a tenth more
+        self.pad, self.thick = round(14 * scale), max(1, round(scale))
+        self.w, self.h = cols * self.cw + 2 * self.pad, rows * self.ch + 2 * self.pad
+        self.made = {}
+    def colour(self, n): c = self.t["colours"]; r = self.t["roles"].get(n, n); return c.get(r, r)
+    def cursor(self, col, row, style=BAR):
+        x, y = self.pad + col * self.cw, self.h - self.pad - row * self.ch - (self.ch - self.tall) // 2
+        return {BAR: (x, y, self.thick, self.tall), BLOCK: (x, y, self.cw, self.tall), UNDER: (x, y - self.tall + 3 * self.thick, self.cw, self.thick)}[style]
+    def picture(self, lines, cur, style=BAR):
+        key = (tuple(lines), cur, style)
+        if key not in self.made:
+            a = ["magick", "-size", f"{self.w}x{self.h}", "xc:none", "-font", FONT, "-pointsize", self.size, "-kerning", self.cw - 0.6 * self.size]
+            tones = ["text", "blue", "green", "text"]
+            for r, l in enumerate(lines): a += ["-fill", self.colour(tones[r % 4]), "-annotate", f"+{self.pad}+{self.pad + r * self.ch + round(self.ch * .74)}", (l or " ").replace("\\", "\\\\").replace("%", "%%")]
+            x, y, w, h = self.cursor(*cur, style); p = palette(self.theme)[13]
+            a += ["-fill", "rgb(%d,%d,%d)" % tuple(round(255 * v) for v in p), "-draw", f"rectangle {x},{self.h - y} {x + w - 1},{self.h - y + h - 1}", "-depth", "8", "rgba:-"]
+            raw = subprocess.run([str(v) for v in a], stdout=subprocess.PIPE, check=True).stdout
+            # Text over the background, blended in linear light, with premultiplied alpha.
+            g, o, out, seen = [LIGHT[round(255 * v)] for v in palette(self.theme)[256]], self.t["opacity"], bytearray(raw), {}
+            for i in range(0, len(raw), 4):
+                px = raw[i:i + 4]
+                if px not in seen:
+                    al = px[3] / 255
+                    seen[px] = bytes(code(LIGHT[px[k]] * al + g[k] * o * (1 - al)) for k in range(3)) + bytes([round(255 * (al + o * (1 - al)))])
+                out[i:i + 4] = seen[px]
+            self.made[key] = bytes(out)
+        return self.made[key]
+
+
+def scenes():
+    said = "the river runs under the old bridge and on"
+    base = ["  flow.rs  notes.md  water.mjs", "let left = exp(-z * w * t);", "// the pool gathers, and is gone", "", "", ""]
+    def typed(n, row=3): return [*base[:row], "❯ " + said[:n], *base[row + 1:]]
+    key = lambda every, n, first=10: [(k * every, typed(first + k), (2 + first + k, 3)) for k in range(n)]
+    ms = lambda *v: [x / 1000 for x in v]
+    asked = [*typed(12)[:4], "  runs under the old bridge", "❯ "]
+    return {  # name: ([(when, lines, cursor)...], [frames])
+        "key": (key(0.14, 1, 13), ms(0, 17, 33, 67, 117, 183, 267, 383, 500, 650, 800, 917)),
+        "typing": (key(0.13, 6), ms(267, 300, 333, 367, 383, 400, 433, 467, 500, 517, 533, 567, 617, 667, 750, 850, 950, 1050)),
+        "fast": (key(0.06, 14), [0.4 + k / 60 for k in range(12)] + ms(850, 950, 1050, 1200, 1400, 1600)),
+        "repeat": (key(1 / 35, 14), [0.1 + k / 60 for k in range(12)]),
+        "delete": (key(0.13, 3, 14) + [(0.39 + k * 0.1, typed(15 - k), (17 - k, 3)) for k in range(4)], ms(367, 400, 417, 450, 483, 500, 533, 583, 600, 617, 700, 750, 817, 917, 1100)),
+        "hop": ([(0, typed(30), (32, 3)), (0.0001, typed(30), (22, 3))], ms(0, 33, 50, 67, 83, 100, 133, 167, 217, 300, 450, 700)),
+        "jump": ([(0, typed(30), (32, 3)), (0.0001, typed(30), (11, 1))], ms(0, 33, 50, 67, 83, 100, 133, 167, 200, 250, 300, 400, 550, 750, 901)),
+        "line": ([(0, typed(40), (42, 3)), (0.0001, typed(40), (2, 4))], ms(0, 50, 67, 83, 117, 150, 200, 300, 450, 600, 750, 901)),
+        "prompt": ([(0, typed(12), (14, 3)), (0.0001, asked, (2, 5))], ms(0, 50, 67, 83, 117, 150, 200, 300, 450, 600, 750, 901)),
+        "clear": ([(0, typed(12), (14, 3)), (0.0001, ["❯ "] + [""] * 5, (2, 0))], ms(0, 50, 100, 200)),
+    }
+
+
+def play(term, screen, prog, events, frames, style=BAR):
+    """Frames as Ghostty makes them: it only sees the cursor when it draws."""
+    was, now, change, k = (0, 0, 0, 0), term.cursor(*[(c - 1, r) for _, _, (c, r) in events[:1]][0], style), -9, -1
+    clock = sorted(set(frames) | {n / 60 for n in range(int(max(frames) * 60) + 1)})
+    for f in clock:
+        n = max(i for i, e in enumerate(events) if e[0] <= f + 1e-6)
+        for j in range(k + 1, n + 1) if f == 0 or n == k + 1 else [n]:
+            cur = term.cursor(*events[j][2], style)
+            if cur != now: was, now, change = now, cur, f
+        if n != k: screen.show(term.picture(events[n][1], events[n][2], style)); k = n
+        if f in frames: screen.draw(prog, f, change, now, was, style); yield f, screen.read()
+
+
+def strips(folder, themes):
+    scale = float(os.environ.get("SCALE", 1)); folder = Path(folder); folder.mkdir(parents=True, exist_ok=True)
+    prog = build(HEAD + SHADER + TAIL)
+    for theme in themes:
+        term = Term(theme, scale, 46, 6); screen = Screen(theme, term.w, term.h)
+        paper = "#3b4252" if not term.t["light"] else "#cfd8dc"  # a wallpaper behind it
+        for name, (events, frames) in scenes().items():
+            if ONLY and name not in ONLY: continue
+            row, tall = (3, 1) if name in ("key", "typing", "fast", "repeat", "delete", "hop") else (0, 6); made = []
+            for f, data in play(term, screen, prog, events, frames, STYLE):
+                p = folder / f".{len(made)}.png"; d = bytearray(flip(data, term.w))
+                back = [int(paper[i:i + 2], 16) for i in (1, 3, 5)]
+                for i in range(0, len(d), 4):
+                    a = 1 - d[i + 3] / 255
+                    for q in range(3): d[i + q] = min(255, round(d[i + q] + back[q] * a))
+                    d[i + 3] = 255
+                subprocess.run(["magick", "-size", f"{term.w}x{term.h}", "-depth", "8", "rgba:-", "-crop", f"{term.w}x{round(term.ch * (tall + .8))}+0+{max(0, term.pad + row * term.ch - round(term.ch * .4))}", "+repage",
+                                "-font", FONT, "-pointsize", str(9 * scale), "-gravity", "NorthEast", "-fill", term.colour("soft"), "-annotate", "+4+2", f"{f * 1000:.0f} ms", p], input=bytes(d), check=True)
+                made.append(p)
+            subprocess.run(["magick", "montage", *made, "-tile", "2x" if tall == 1 else "3x", "-geometry", "+3+3", "-background", "#808080", folder / f"{name}-{theme}@{scale:g}.png"], check=True)
+            for p in made: p.unlink()
+        print(theme, "done", flush=True)
+
+
+def apart(a, b, w):
+    """The largest difference between two pictures in any byte. Rows that are equal are skipped."""
+    w *= 4; return max((abs(x - y) for i in range(0, len(a), w) if a[i:i + w] != b[i:i + w] for x, y in zip(a[i:i + w], b[i:i + w])), default=0)
+
+
+def bright(p):  # the luminance of a pixel, on black where it is transparent
+    return 0.2126 * LIGHT[p[0]] + 0.7152 * LIGHT[p[1]] + 0.0722 * LIGHT[p[2]]
+def contrast(a, b): a, b = sorted((bright(a), bright(b))); return (b + 0.05) / (a + 0.05)
+
+
+def flow(prog, theme):
+    """Typing at an even speed, 60 frames a second: how the oil's weight goes from frame to frame.
+    For each time between two keys: the longest step on and back, in letters, and the most its amount changes."""
+    term = Term(theme, 2, 46, 6); screen = Screen(theme, term.w, term.h); c = term.cursor
+    screen.show(term.picture([""] * 6, (45, 5))); bare = screen.data; w, said = term.w, {}
+    for every in (1, 2, 3, 4, 6, 8, 11, 15, 21):  # frames
+        at = []
+        for f in range(every, 5 * every):
+            k = f // every; screen.draw(prog, 5 + (f % every) / 60, 5, c(15 + k, 3), c(14 + k, 3)); d = screen.read(); all_ = sum_ = 0
+            for i in range(1, len(d), 4):
+                if d[i] != bare[i]: v = abs(d[i] - bare[i]); all_ += v; sum_ += v * (i // 4 % w)
+            at.append((sum_ / max(all_, 1) / term.cw, all_))
+        go = [b[0] - a[0] for a, b in zip(at, at[1:])]
+        said[round(every * 1000 / 60)] = max(go), -min(0, *go), max(abs(b[1] - a[1]) / max(a[1], b[1], 1) for a, b in zip(at, at[1:]))
+    return said
+
+
+def check(themes):
+    prog, bad = build(HEAD + SHADER + TAIL), 0
+    def say(ok, what):
+        nonlocal bad; bad += not ok; print("ok:" if ok else "FAILED:", what, flush=True)
+    lasts, quick_ = (float(re.search(rf"#define {n}\s+([\d.]+)", SHADER)[1]) for n in ("LASTS", "QUICK"))
+    say(lasts <= 1, f"it says that it is over after {lasts} s")
+    for ms, (on, back, more) in flow(prog, themes[0]).items():
+        say(on < 1.1 and back < 0.45 and more < 0.35, f"typing, a key every {ms} ms: from one frame to the next its weight goes on by {on:.2f} letters at most, back by {back:.2f}, its amount changes by {more:.0%}")
+    none, full = (build(HEAD + re.sub(r"#define STRENGTH\s+[\d.]+", f"#define STRENGTH {v}", SHADER) + TAIL) for v in ("0.0", "1.0"))
+    for theme in themes:
+        for scale in (1, 1.5, 2):
+            term = Term(theme, scale, 46, 6); screen = Screen(theme, term.w, term.h)
+            for style, kind in ((BAR, "bar"), (BLOCK, "block"), (UNDER, "underline")):
+                text = scenes()["typing"][0][3][1]
+                c = lambda *at: term.cursor(*at, style)
+                def go(t, now, old, by=prog, **k): screen.draw(by, 5 + t, 5, now, old, style, **k); return screen.read()
+                screen.show(term.picture(text, (15, 3), style)); src = screen.data
+                key, jump, hop = (c(15, 3), c(14, 3)), (c(15, 3), c(40, 1)), (c(15, 3), c(11, 3))
+                line, step = (c(3, 4), c(20, 3)), (c(15, 3), c(15, 2))
+                moves = {"key": key, "back": (c(15, 3), c(16, 3)), "jump": jump, "hop": hop, "line": line, "step": step}
+                rest = all(go(t, *m) == src for m in [*moves.values(), (c(15, 3), (0, 0, 0, 0))] for t in (lasts, lasts + 0.001, 60, 4000))
+                dark = all(go(t, *key, **k) == src for t in (0, 0.03, 0.2) for k in ({"focus": 0}, {"visible": 0}, {"by": none}))
+                x, y, w, h = c(15, 3)
+                calm = {"output": (c(0, 4), c(20, 3)), "output, straight": (c(0, 4), c(0, 3)), "cleared": (c(2, 0), c(20, 4)), "progress bar": (c(0, 3), c(40, 3)), "accent": (c(15, 3), c(15, 3)),
+                        "other kind": (c(15, 3), (x, y, w, h + 7)), "through lines": (c(15, 4), c(15, 1)), "resize": (c(15, 3), (x, y + term.ch * 1.4, w, h))}
+                loud = [n for n, m in calm.items() for t in (0, 0.05, 0.1, 0.2, 0.4) if go(t, *m) != src]
+                quick = all(go(t, *m) == src for m in (jump, hop, line, step) for t in (0, 1 / 60, 1 / 35, quick_ - 0.001))
+                # Ink that is all ink (no pixel beside it is further from the ground) stays, and so does every
+                # alpha; what lies under it leaves a letter that can be read, also at full strength.
+                w4, ground = term.w * 4, src[4 * (term.w * 3 + 3):][:4]; far = {}
+                away = lambda i: far.setdefault(src[i:i + 4], max(abs(LIGHT[p] ** .5 - LIGHT[q] ** .5) for p, q in zip(src[i:i + 3], ground)))
+                kept = alpha = True; seen = dict.fromkeys(moves, 0); least = [99, 99]
+                ink = tuple(round(255 * v) for v in rgb(term.colour("text")))
+                for n in moves:
+                    for t in (0, 0.05, 0.1, 0.2, 0.35, 0.6):
+                      for level, by in enumerate((prog, full)):
+                        out = go(t, *moves[n], by=by); alpha &= out[3::4] == src[3::4]
+                        for r in range(term.h):
+                            a, b = out[r * w4:(r + 1) * w4], src[r * w4:(r + 1) * w4]
+                            if a == b: continue
+                            for q in range(0, w4, 4):
+                                if a[q:q + 4] == b[q:q + 4]: continue
+                                i = r * w4 + q; d = away(i)
+                                seen[n] = max(seen[n], *(abs(v - u) for v, u in zip(a[q:q + 3], b[q:q + 3])))
+                                if d > 0.05: kept &= d < max(away(j) for j in (i - 4, i + 4, i - w4, i + w4))
+                                elif d < 0.004 and max(away(j) for j in (i - 4, i + 4, i - w4, i + w4)) > 0.3: least[level] = min(least[level], contrast(a[q:q + 3], ink))
+                before = contrast(ground, ink)
+                # Written in the middle of a line, with a character after it that fills the height of the line.
+                screen.show(term.picture([*text[:3], text[3][:15] + "\u2588\u2588 on", *text[4:]], (15, 3), style)); amid = screen.data
+                amid = go(0.05, *key) != amid; screen.show(term.picture(text, (15, 3), style))
+                end = max(apart(go(lasts - 0.015, *m), src, term.w) for m in moves.values())
+                ok = rest and dark and not loud and quick and amid and kept and alpha and all(seen.values()) and end <= 2 and least[0] >= 4.5 and least[1] >= 3
+                say(ok, f"{theme} at {scale:g}, {kind}: at rest {rest}, unfocused, hidden or strength 0 {dark}, quick {quick}, also before a full block {amid}, ink kept {kept}, alpha kept {alpha}, not calm {sorted(set(loud)) or 'none'}; "
+                        f"the ground beside letters at {least[0]:.1f} to 1, at full strength {least[1]:.1f} ({before:.1f} without); most that changes, of 255: {seen}; 15 ms before the end {end}")
+    sys.exit(bad > 0)
+
+
+def cost():
+    plain = build(HEAD + "void mainImage(out vec4 c, in vec2 at) { c = texelFetch(iChannel0, ivec2(at), 0); }" + TAIL)
+    prog, count = build(HEAD + SHADER + TAIL), build(HEAD + COUNT + SHADER + COUNTED)
+    for scale, w, h in ((1, 1920, 1080), (2, 3840, 2160)):
+        term = Term("dark", scale, 1, 1); term.w, term.h = w, h; screen = Screen("dark", w, h)
+        ground = bytes(code(LIGHT[round(255 * v)] * .86) for v in screen.pal[256]) + bytes([219]); screen.show(ground * (w * h))
+        c = term.cursor
+        cases = {"nothing but a copy": (plain, 0.1, c(60, 20), c(59, 20)), "at rest": (prog, 9, c(60, 20), c(59, 20)), "unfocused": (prog, 0.1, c(60, 20), c(59, 20), 0),
+                 "a key": (prog, 0.05, c(60, 20), c(59, 20)), "typing fast, ribbon": (prog, 0.0, c(60, 20), c(59, 20)), "sinking": (prog, 0.5, c(60, 20), c(59, 20)), "a jump of 30": (prog, 0.1, c(60, 20), c(30, 20)), "across it all": (prog, 0.1, c(180, 44), c(3, 5))}
+        times = {n: [] for n in cases}
+        for _ in range(25):
+            for n, (p, t, now, old, *f) in cases.items():
+                s = time.perf_counter(); screen.draw(p, 5 + t, 5, now, old, focus=(f or [1])[0], times=4); times[n].append((time.perf_counter() - s) * 250)
+        print(f"{w}x{h}, llvmpipe, one frame: lowest and median of 25")
+        for n, (p, t, now, old, *f) in cases.items():
+            reads = [1]
+            if p == prog:
+                screen.draw(count, 5 + t, 5, now, old, focus=(f or [1])[0]); gl.glDisable(0x8DB9); r = screen.read(); gl.glEnable(0x8DB9)
+                reads = [min(range(256), key=lambda k: abs(code(k / 255) - v)) for v in sorted(set(r[0::4]))]
+                least = r[0::4].count(min(r[0::4])); share = 100 * (1 - least / (w * h))
+                more = f"reads a pixel {min(reads)} to {max(reads)}" + (f", {share:.2f}% of the pixels more than one" if len(reads) > 1 else "")
+            else: more = "reads a pixel 1"
+            print(f"  {n:20} {min(times[n]):6.2f} {statistics.median(times[n]):6.2f} ms   {more}")
+
+
+if len(sys.argv) < 2: sys.exit(__doc__)
+start()
+if sys.argv[1] == "--check": check(sys.argv[2:] or THEMES)
+elif sys.argv[1] == "--cost": cost()
+else: strips(sys.argv[1], sys.argv[2:] or THEMES)

@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 536" width="760" height="536">
+  <defs>
+    <linearGradient id="arch-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#11111b"/>
+      <stop offset="100%" stop-color="#171a28"/>
+    </linearGradient>
+    <linearGradient id="watari-arc" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#89b4fa"/>
+      <stop offset="50%" stop-color="#cba6f7"/>
+      <stop offset="100%" stop-color="#ec6b54"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="760" height="536" rx="18" fill="url(#arch-bg)" stroke="#313244" stroke-width="1.5"/>
+
+  <!-- Top layer: shared UI across every desktop (Onogoro + Utakata) -->
+  <rect x="28" y="24" width="478" height="128" rx="16" fill="#1e1e2e" stroke="#cba6f7" stroke-width="1.6"/>
+  <rect x="64" y="38" width="406" height="30" rx="15" fill="#11111b" stroke="#45475a" stroke-width="1"/>
+  <circle cx="84" cy="53" r="5" fill="#ec6b54"/>
+  <text x="275" y="58" text-anchor="middle" fill="#ebe3d2" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="15" font-weight="600">ONOGORO, THE ISLAND · Quickshell</text>
+  <text x="267" y="94" text-anchor="middle" fill="#cdd6f4" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">Bar · Launcher · Notices · Control centre</text>
+  <text x="267" y="117" text-anchor="middle" fill="#a6adc8" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Living wallpapers · Lock &amp; idle · Seseragi springs</text>
+  <text x="267" y="139" text-anchor="middle" fill="#a6adc8" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Shared keys/keys.toml &amp; themes/*.toml</text>
+
+  <rect x="522" y="24" width="210" height="128" rx="16" fill="#1e1e2e" stroke="#f9e2af" stroke-width="1.6"/>
+  <circle cx="543" cy="52" r="5" fill="#f9e2af"/>
+  <text x="556" y="58" fill="#ebe3d2" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="18" font-weight="600">Utakata</text>
+  <text x="716" y="57" text-anchor="end" fill="#f9e2af" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="500">M-C-n</text>
+  <text x="538" y="88" fill="#cdd6f4" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">Scratchpad (Rust)</text>
+  <text x="538" y="113" fill="#a6adc8" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Write, sum &amp; list</text>
+  <text x="538" y="137" fill="#a6adc8" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Runs on all three</text>
+
+  <!-- Shared bus from top layer to the three desktops -->
+  <g stroke="#585b70" stroke-width="1.6" stroke-dasharray="4 4">
+    <line x1="267" y1="152" x2="267" y2="170"/>
+    <line x1="140" y1="170" x2="620" y2="170"/>
+    <line x1="140" y1="170" x2="140" y2="218"/>
+    <line x1="380" y1="170" x2="380" y2="218"/>
+    <line x1="620" y1="152" x2="620" y2="218"/>
+  </g>
+  <rect x="66" y="180" width="148" height="26" rx="13" fill="#11111b" stroke="#313244" stroke-width="1"/>
+  <text x="140" y="198" text-anchor="middle" fill="#94e2d5" font-family="JetBrainsMono Nerd Font, ui-monospace, Menlo, Consolas, monospace" font-size="14">_DESK / socket</text>
+  <rect x="310" y="180" width="140" height="26" rx="13" fill="#11111b" stroke="#313244" stroke-width="1"/>
+  <text x="380" y="198" text-anchor="middle" fill="#94e2d5" font-family="JetBrainsMono Nerd Font, ui-monospace, Menlo, Consolas, monospace" font-size="14">watari bridge</text>
+  <rect x="550" y="180" width="140" height="26" rx="13" fill="#11111b" stroke="#313244" stroke-width="1"/>
+  <text x="620" y="198" text-anchor="middle" fill="#94e2d5" font-family="JetBrainsMono Nerd Font, ui-monospace, Menlo, Consolas, monospace" font-size="14">watari bridge</text>
+
+  <!-- Middle layer: the three desktops -->
+  <!-- Desktop 1: xmonad on Minato -->
+  <rect x="28" y="218" width="224" height="136" rx="14" fill="#1e1e2e" stroke="#89b4fa" stroke-width="1.6"/>
+  <circle cx="49" cy="245" r="5" fill="#89b4fa"/>
+  <text x="62" y="251" fill="#ebe3d2" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="19" font-weight="600">xmonad</text>
+  <text x="236" y="250" text-anchor="end" fill="#89b4fa" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="500">default</text>
+  <text x="44" y="280" fill="#cdd6f4" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">on Minato (Rust)</text>
+  <text x="44" y="308" fill="#a6adc8" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">7 layouts · Deep Focus</text>
+  <text x="44" y="334" fill="#a6adc8" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Springs, corners &amp; blur</text>
+
+  <!-- Desktop 2: niri -->
+  <rect x="268" y="218" width="224" height="136" rx="14" fill="#1e1e2e" stroke="#94e2d5" stroke-width="1.6"/>
+  <circle cx="289" cy="245" r="5" fill="#94e2d5"/>
+  <text x="302" y="251" fill="#ebe3d2" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="19" font-weight="600">niri</text>
+  <text x="476" y="250" text-anchor="end" fill="#94e2d5" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="500">M-C-2 · M-`</text>
+  <text x="284" y="280" fill="#cdd6f4" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">Scrollable tiling</text>
+  <text x="284" y="308" fill="#a6adc8" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Columns · Deep Focus</text>
+  <text x="284" y="334" fill="#a6adc8" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Overview · runs nested</text>
+
+  <!-- Desktop 3: Hyprland -->
+  <rect x="508" y="218" width="224" height="136" rx="14" fill="#1e1e2e" stroke="#ec6b54" stroke-width="1.6"/>
+  <circle cx="529" cy="245" r="5" fill="#ec6b54"/>
+  <text x="542" y="251" fill="#ebe3d2" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="19" font-weight="600">Hyprland</text>
+  <text x="716" y="250" text-anchor="end" fill="#ec6b54" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14" font-weight="500">M-C-3</text>
+  <text x="524" y="280" fill="#cdd6f4" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="15">Lua config (0.57)</text>
+  <text x="524" y="308" fill="#a6adc8" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Layouts · Deep Focus</text>
+  <text x="524" y="334" fill="#a6adc8" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Same springs &amp; themes</text>
+
+  <!-- Bottom layer: Watari carrying you and your windows between the desktops -->
+  <path d="M 140 368 C 140 406, 620 406, 620 368" fill="none" stroke="url(#watari-arc)" stroke-width="3"/>
+  <path d="M 132 374 L 140 363 L 148 374" fill="none" stroke="#89b4fa" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 612 374 L 620 363 L 628 374" fill="none" stroke="#ec6b54" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <line x1="380" y1="364" x2="380" y2="410" stroke="#cba6f7" stroke-width="2.6"/>
+  <path d="M 372 374 L 380 363 L 388 374" fill="none" stroke="#94e2d5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <rect x="28" y="410" width="704" height="102" rx="16" fill="#181825" stroke="#45475a" stroke-width="1.5"/>
+  <text x="380" y="442" text-anchor="middle" fill="#ebe3d2" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="17" font-weight="600">Watari (Rust) — switch desktops without logging out</text>
+  <text x="380" y="470" text-anchor="middle" fill="#cdd6f4" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Curtain while switching · carries windows, folders &amp; workspaces</text>
+  <text x="380" y="495" text-anchor="middle" fill="#a6adc8" font-family="Inter, system-ui, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="14">Bridge for niri &amp; Hyprland · Deep Focus · themes, weather &amp; tools</text>
+</svg>

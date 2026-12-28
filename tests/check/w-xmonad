@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# xmonad keeps its state over Super+Q and a crash, survives a mistake in its config, and tells the island what docs/XMONAD.md says.
+#
+# First the unit tests (xmonad/.config/xmonad/test/Unit.hs). Then, on the desktop of
+# tests/check/desk, windows are floated, put away, put in a group of tabs and sent to
+# another workspace. xmonad is built and restarted, then killed, and after both
+# everything has to be as it was. With a mistake in the config, or a part that fails,
+# the desktop has to go on working and say what is wrong.
+#
+#   tests/check/w-xmonad            start the desktop, check, stop it
+#   KEEP=1 tests/check/w-xmonad     leave it running afterwards
+set -u
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+desk=$here/desk
+PATH="${CHECK_TOOLS:-$here/.tools}/bin:$PATH"
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+told=$dir/run/xmonad/_DESK
+bad=0
+ok() { echo "ok: $1"; }
+no() { echo "FAILED: $1"; [ ! -e "$dir/pid" ] || "$desk" shot "$out/xmonad-$2.png"; bad=1; }
+
+x=$repo/xmonad/.config/xmonad
+(cd "$x" && ghc --make test/Unit.hs -ilib -outputdir "$out/unit" -o "$out/unit-tests" -O0 >"$out/unit.log" 2>&1) || { tail -30 "$out/unit.log"; exit 1; }
+"$out/unit-tests" || bad=1
+
+# xmonad keeps state over a restart by the bare name of its type, without the module: two types of one name would overwrite each other.
+twice=$(grep -rhoE "^instance ExtensionClass \w+" "$x/lib" | sort | uniq -d)
+[ -z "$twice" ] && ok "no two modules keep state under one name" || no "two modules keep state under one name: ${twice//instance ExtensionClass /}" names
+
+# A stand-in for the notifications writes them down.
+mkdir -p "$out/stub"; : >"$out/said"
+printf '#!/bin/sh\nprintf "%%s\\n" "$*" >>"%s"\n' "$out/said" >"$out/stub/notify-send"; chmod +x "$out/stub/notify-send"
+export DESK_PATH=$out/stub
+DESK_ENV="XMONAD_GHC=ghc" "$desk" start 1600x1000 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+[ -n "${KEEP:-}" ] || trap '"$desk" stop' EXIT
+
+# A copy of the config that can be broken, in place of the link to the real one.
+conf=$dir/home/.config/xmonad
+rm "$conf" && cp -r "$x" "$conf" && rm -rf "$conf/xmonad" "$conf/xmonad-contrib"
+bin=$dir/home/.cache/xmonad/xmonad-$(uname -m)-linux; mkdir -p "${bin%/*}"
+xm() { "$desk" run env XDG_STATE_HOME="$dir/home/.local/state" XDG_DATA_HOME="$dir/home/.local/share" XMONAD_GHC=ghc XMONAD_XMESSAGE="$conf/say-wrong" "$dir/xmonad-$(uname -m)-linux" "$@"; }
+key() { "$desk" key "$@"; sleep 0.35; }
+super() { key -M logo -k "$1" -m logo; }
+super_shift() { key -M logo -M shift -k "$1" -m shift -m logo; }
+super_ctrl() { key -M logo -M ctrl -k "$1" -m ctrl -m logo; }
+window() {
+  QT_QUICK_BACKEND=software WINDOW_COLOUR=$1 WINDOW_TITLE=$2 "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+  for _ in $(seq 60); do grep -q "\"title\":\"$2\"" "$told" && break; sleep 0.1; done; sleep 0.3
+}
+# The desktop described without the ids, which are new after each restart.
+now() {
+  python3 - "$told" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+print("focus", d["focus"], d["layout"])
+for w in d["ws"] + [{"name": "pads", "layout": "", "wins": d["pads"]}]:
+    print(w["name"], w["layout"], *[
+        (v["title"], [v.get(k) for k in "xywh"], sorted(k for k in v if v[k] is True)) for v in w["wins"]])
+PY
+}
+settled() { local a b=; for _ in $(seq 40); do a=$(now 2>/dev/null); [ -n "$a" ] && [ "$a" = "$b" ] && break; b=$a; sleep 0.25; done; }
+same() { # what, name of the screenshot
+  settled; now >"$out/after"
+  if diff "$out/before" "$out/after" >"$out/diff"; then ok "$1"; else no "this does not hold: $1: $(cat "$out/diff")" "$2"; fi
+}
+
+for w in "#89b4fa one" "#a6e3a1 two" "#f9e2af three" "#cba6f7 four"; do window $w; done
+super space                    # another layout than the first
+super_ctrl h                   # four into a group of tabs with its neighbour
+super j; super_shift t         # one floats
+super j; super minus           # one is put away
+window "#fab387" "fünf — 五"; super_shift 2; super 2; super space; super space; super 1
+grep -q '"title":"fünf — 五"' "$told" && ok "a title keeps its letters, whatever the script" || no "a title lost its letters: $(grep -o '"title":"f[^"]*"' "$told")" letters
+settled; now >"$out/before"; cat "$out/before"
+"$desk" shot "$out/xmonad-before.png"
+grep -q "min" "$out/before" && grep -q "float" "$out/before" || no "the windows are not as this check wants them" setup
+
+# What the island is told: every field that docs/XMONAD.md names, and nothing else.
+python3 - "$told" "$repo/docs/XMONAD.md" >"$out/fields" 2>&1 <<'PY' && ok "the island is told the fields that docs/XMONAD.md names, version 1" || no "what the island is told is not what docs/XMONAD.md says: $(tail -3 "$out/fields")" fields
+import json, re, sys
+d = json.load(open(sys.argv[1])); doc = open(sys.argv[2]).read()
+known = {t: set(re.findall(r"^\| `(\w+)`", part, re.M)) for t, part in re.findall(r"^### (\w+)\n(.*?)(?=^##)", doc, re.M | re.S)}
+always = {"desk": {"v", "since", "screens", "focus", "layout", "ws", "pads", "fronts"}, "fronts": {"n", "apps"}, "screen": set("xywh") | {"ws"}, "workspace": {"name", "layout", "wins"}, "window": {"id", "app", "title"}}
+def look(what, o):
+    assert set(o) <= known[what], (what, set(o) - known[what]); assert always[what] <= set(o), (what, always[what] - set(o))
+look("desk", d); assert d["v"] == 1
+look("fronts", d["fronts"]); assert d["fronts"]["n"] >= len(d["fronts"]["apps"]) >= 1
+assert d["fronts"]["apps"][-1] == next((v["app"] for w in d["ws"] for v in w["wins"] if v.get("focus")), "")
+for s in d["screens"]: look("screen", s)
+for w in d["ws"]:
+    look("workspace", w)
+    for v in w["wins"]: look("window", v)
+for v in d["pads"]: look("window", v)
+PY
+
+# If nothing changed, nothing is written.
+before=$(stat -c %Y.%i "$told"); xm --send _NOTHING; xm --send _ISLAND_RAIL 0; sleep 0.5
+[ "$before" = "$(stat -c %Y.%i "$told")" ] && ok "the island is told nothing while nothing changes" || no "the island was told the same again" again
+
+ms() { date +%s%3N; }
+t=$(ms); xm --recompile >"$out/recompile.log" 2>&1 || { cat "$out/recompile.log" "$dir/home/.local/share/xmonad/xmonad.errors"; no "the config was not built" build; exit 1; }
+whole=$(($(ms) - t)); t=$(ms); xm --recompile >/dev/null 2>&1; none=$(($(ms) - t))
+echo "-- " >>"$conf/lib/Custom/MyKeys.hs"; t=$(ms); xm --recompile >/dev/null 2>&1; one=$(($(ms) - t))
+echo "measured: built in $whole ms, again with nothing changed $none ms, with MyKeys changed $one ms"
+
+restored() { grep -c "note: restored" "$dir/xmonad.log"; }
+again() { # runs a command and waits until xmonad has logged once more that it restored its state
+  local n; n=$(restored); "$@"; for _ in $(seq 100); do [ "$(restored)" -gt "$n" ] && return 0; sleep 0.05; done; return 1; }
+t=$(ms); again xm --restart && back=$(($(ms) - t)) || no "xmonad did not come back: $(tail -3 "$dir/xmonad.log")" restart
+same "everything is as it was after Super+Q" restart
+echo "measured: back in ${back:-?} ms after a restart"
+"$desk" shot "$out/xmonad-after.png"
+
+# Killed, as by the kernel when memory runs out. Minato then starts it again, with a new log. As in a real
+# session, it starts the one that was built last.
+ln -sf "$bin" "$dir/xmonad-$(uname -m)-linux"
+which() { pgrep -f "^($bin|$dir/xmonad-)" || true; }
+sleep 0.5; was=$(which); kill -9 $was
+for _ in $(seq 100); do is=$(which); [ -n "$is" ] && [ "$is" != "$was" ] && [ "$(restored)" -gt 0 ] && break; sleep 0.05; done
+[ -n "$is" ] && [ "$is" != "$was" ] || no "xmonad did not come back after a crash: $(tail -3 "$dir/xmonad.log")" crash
+same "everything is as it was after a crash" crash
+
+# The window that was put away still comes back by its key.
+gone=$(sed -n "s/.*('\([a-z]*\)', [^)]*'min'.*/\1/p" "$out/before" | head -1)
+( unset XDG_RUNTIME_DIR; WAYLAND_DISPLAY=$dir/none timeout 10 "$dir/xmonad-$(uname -m)-linux" 2>&1 | grep -q "^xmonad: XDG_RUNTIME_DIR is not set" ) && ok "without a runtime folder it does not start, so nothing of it lands in /tmp" || no "without a runtime folder it starts all the same" runtime
+super equal; settled
+now | grep -q "'min'" && no "Super+= does not bring '$gone' back after that" away || ok "Super+= brings back what was put away before the crash"
+
+# A mistake is explained in plain words, and the old xmonad goes on.
+stands() { super 3; [ "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["ws"][d["screens"][0]["ws"]]["name"])' "$told")" = three ]; local r=$?; super 1; return $r; }
+sum=$(cksum <"$bin")
+wrong() { # what is broken, what the message must say
+  : >"$out/said"
+  if xm --recompile >/dev/null 2>&1; then no "$1 was accepted" wrong; return; fi
+  sleep 0.3
+  grep -q "$2" "$out/said" && [ "$sum" = "$(cksum <"$bin")" ] && stands && ok "$1 is reported, and the old xmonad goes on: $(sed -n '1s/.*mistake //p' "$out/said")" \
+    || no "$1: the message was '$(cat "$out/said")', or the old xmonad does not go on" wrong
+}
+cp "$conf/lib/Custom/MyKeys.hs" "$out/MyKeys.hs"
+echo 'broken = notThere' >>"$conf/lib/Custom/MyKeys.hs"; wrong "a mistake in a module" "MyKeys.hs, line [0-9]*: .*not in scope.*notThere"
+cp "$out/MyKeys.hs" "$conf/lib/Custom/MyKeys.hs"
+sed -i 's/("M-b", /("M-t", /' "$conf/lib/Custom/MyKeyList.hs"; wrong "a key given twice" "the key M-t is there twice"
+sed -i '0,/("M-t", /s//("M-b", /' "$conf/lib/Custom/MyKeyList.hs"
+
+# Another number for the gaps shows after Super+Q. A change elsewhere leaves each workspace the layout it had.
+edge() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); w=d["ws"][d["screens"][0]["ws"]]; print(w["layout"].split()[-1], min(v["x"] for v in w["wins"] if not v.get("float") and not v.get("min")))' "$told"; }
+sed -i 's/^screenGap = Border 10 10 30 30/screenGap = Border 10 10 30 150/' "$conf/lib/Custom/MyLayouts.hs"
+settled; was=$(edge)
+xm --recompile >"$out/recompile.log" 2>&1 && again xm --restart; settled; is=$(edge)
+[ "${is#* }" -ge $((${was#* } + 98)) ] && [ "${is% *}" = Tall ] && ok "another gap in the config shows after Super+Q" || no "another gap does not show: the layout and the left edge were $was and are $is" gap
+
+# A part that fails: the others do their work, and there is one message.
+sed -i 's/^  \[ startPart,/  [ (part "broken") {changed = error "on purpose", starts = io (ioError (userError "at the start"))},\n    startPart,/' "$conf/xmonad.hs"
+grep -q '"broken"' "$conf/xmonad.hs" || no "the list of parts does not begin as this check expects" part
+: >"$out/said"
+if xm --recompile >"$out/recompile.log" 2>&1 && again xm --restart; then
+  settled; stands && ok "a part that fails does not stop the others" || no "with a part that fails the desktop stands still" part
+  log=$dir/home/.local/state/xw/xmonad.log
+  [ "$(grep -c "broken: on purpose" "$log")" = 1 ] && grep -q "broken: .*at the start" "$log" && [ "$(grep -c "failed: broken" "$out/said")" = 1 ] \
+    && ok "the failing part is logged once and reported once" || no "the failing part: $(cat "$log" "$out/said")" part-log
+else no "the config with a failing part did not start: $(cat "$out/recompile.log")" part; fi
+exit $bad

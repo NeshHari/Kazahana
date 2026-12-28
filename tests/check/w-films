@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# A recording is never lost, however wf-recorder, ffmpeg or the disk fail; huge pictures are refused, large ones are not.
+#
+#   tests/check/w-films          no desktop, about a minute: a script stands in for wf-recorder
+#   tests/check/w-films times    only how long a 4K picture with many hidden parts takes
+set -eu
+here=$(cd "$(dirname "$0")" && pwd) repo=$(cd "$(dirname "$0")/../.." && pwd)
+out=${CHECK_OUT:-$(mktemp -d)}/films
+PATH="$here/.tools/bin:$PATH"
+rm -rf "${out:?}"; mkdir -p "$out/bin" "$out/run" "$out/home"; chmod 700 "$out/run"
+trap 'echo "FAILED at line $LINENO of ${0##*/}: $BASH_COMMAND"' ERR
+(cd "$repo/watari" && cargo build -q --release)
+watari=$(readlink -f "${CARGO_TARGET_DIR:-$repo/watari/target}/release/watari")
+real=$(command -v ffmpeg)
+export HOME=$out/home XDG_RUNTIME_DIR=$out/run XDG_CACHE_HOME=$out/home/.cache XDG_CONFIG_HOME=$out/home/.config
+bad=0
+fail() { echo "FAILED: $*"; bad=1; }
+ok() { echo "ok: $*"; }
+# Each case has its own folder for recordings.
+number=0
+fresh() { number=$((number + 1)); videos=$out/films-$number; mkdir -p "$videos" "$XDG_CONFIG_HOME"; echo "XDG_VIDEOS_DIR=\"$videos\"" >"$XDG_CONFIG_HOME/user-dirs.dirs"; }
+
+now() { date +%s%3N; }
+times() {
+  local many="" i s
+  # A page of text made of strokes, and one with as many short words as fit, each a line of its own.
+  python3 - "$out" <<'PY'
+import sys
+w, h, bare = 3840, 2160, bytes([240]) * 3840
+def page(name, ink, text): open(f"{sys.argv[1]}/{name}.pgm", "wb").write(b"P5\n%d %d\n255\n" % (w, h) + b"".join(ink if text(y) else bare for y in range(h)))
+page("page", bytes(20 if 60 < x < 2400 and x % 40 < 32 and x % 5 < 2 else 240 for x in range(w)), lambda y: y % 34 < 18)
+page("words", bytes(20 if x % 16 in (0, 1, 5, 6) else 240 for x in range(w)), lambda y: y % 5 < 3)
+PY
+  for i in $(seq 300); do many+="$((i * 3)),$((i * 2)),3000,1500;"; done
+  s=$(now); "$watari" picture see "$out/page.pgm" 1.5 >"$out/none.json"; echo "TIME 4K, nothing hidden: $(($(now) - s)) ms"
+  s=$(now); "$watari" picture see "$out/page.pgm" 1.5 "$many" >"$out/many.json"; echo "TIME 4K, 300 large hidden parts: $(($(now) - s)) ms"
+  s=$(now); "$watari" picture see "$out/words.pgm" 0.5 >"$out/words.json"; echo "TIME 4K, full of short words: $(($(now) - s)) ms"
+  echo "found: $(cat "$out/none.json" "$out/many.json" "$out/words.json" | cksum)"
+}
+if [ "${1:-}" = times ]; then times; exit; fi
+
+# A stand-in for wf-recorder: HOW says when the frames come, and how it fails.
+cat >"$out/bin/wf-recorder" <<'SH'
+#!/usr/bin/env bash
+exec 3>>film.mkv
+come() { cat "$FILM" >&3; exit "${1:-0}"; }
+case $HOW in
+  late) trap come INT ;;
+  dies) sleep 0.1; come 1 ;;
+  part) echo "Invalid region to capture"; trap come INT ;;
+  whole) echo "Invalid region to capture"; sleep 0.1; come 1 ;;
+  nothing) echo "no such thing"; exit 1 ;;
+  runs) cat "$FILM" >&3; trap 'exit 0' INT ;;
+esac
+while :; do sleep 0.02; done
+SH
+chmod +x "$out/bin/wf-recorder"
+PATH="$out/bin:$PATH"
+export FILM=$out/film.mkv HOW
+ffmpeg -nostdin -v error -f lavfi -i testsrc2=s=640x400:r=10:d=2 -c:v libx264 -preset veryfast -tune zerolatency -pix_fmt yuv420p -cluster_time_limit 500 "$FILM"
+
+record() { # HOW SECONDS: sets said and wrong (its output and errors) and kept (the file it left)
+  HOW=$1; fresh
+  (sleep "$2"; echo stop) | timeout 30 "$watari" record part "0,0 640x400" none >"$out/said" 2>"$out/wrong" || true
+  said=$(cat "$out/said") wrong=$(cat "$out/wrong")
+  kept=$(find "$videos" -type f -size +0 | head -1)
+}
+plays() { local n; n=$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of csv=p=0 "$1" 2>/dev/null) && [ "${n:-0}" -ge "$2" ]; }
+
+record late 0.5
+if [ -n "$kept" ] && plays "$kept" 20 && [[ $said == *'"saved"'* ]]; then ok "the first pictures come with Stop, and are kept"; else fail "the first pictures came with Stop and were not kept: ${kept:-gone}, $said $wrong"; fi
+lost=0; for _ in 1 2 3 4 5 6 7 8; do record dies 0.4; [ -n "$kept" ] && [[ $said == *'"saved"'* ]] || lost=$((lost + 1)); done
+if [ $lost = 0 ]; then ok "wf-recorder dies with its first pictures, and they are kept, eight times"; else fail "wf-recorder died with its first pictures: $lost of 8 are gone"; fi
+for how in part whole; do
+  record $how 0.4
+  if [ -z "$(ls -A "$videos")" ] && [[ $wrong == *"not on one screen"* ]]; then ok "an impossible part ($how) is reported, and nothing of the whole screen is kept"; else fail "an impossible part ($how): ${kept:-nothing} kept, $said $wrong"; fi
+done
+record nothing 0.4
+if [ -z "$(ls -A "$videos")" ] && [[ $wrong == *"no such thing"* ]]; then ok "without a picture nothing is left, and the reason is reported"; else fail "something was left behind without a picture, or no reason was given: $(ls -A "$videos") $wrong"; fi
+
+# ffmpeg reports success, but part of the file has not reached the disk.
+mkdir "$out/short"
+cat >"$out/short/ffmpeg" <<SH
+#!/usr/bin/env bash
+"$real" "\$@" || exit
+to=\${!#}; [[ \$to != *.mp4 ]] || truncate -s \$((\$(stat -c %s "\$to") * 2 / 3)) "\$to"
+SH
+chmod +x "$out/short/ffmpeg"
+PATH="$out/short:$PATH" record runs 0.6
+if [ -n "$kept" ] && plays "$kept" 20; then ok "a film that did not wholly reach the disk does not replace the recording"; else fail "half a film took the recording's place: ${kept:-gone}"; fi
+
+# A disk with room for the recording, and not for a second one.
+fresh; size=$(stat -c %s "$FILM")
+export watari videos out size; HOW=runs
+unshare -rm bash -eu -c '
+  mount -t tmpfs -o size=$((size * 3 / 2)) none "$videos"
+  (sleep 0.6; echo stop) | "$watari" record part "0,0 640x400" none >"$out/said" 2>"$out/wrong" || true
+  ls -lA "$videos" >"$out/full.list"; cp "$videos"/*.mkv "$out/full.mkv" 2>/dev/null || true'
+if [ -s "$out/full.mkv" ] && plays "$out/full.mkv" 20 && [[ $(cat "$out/said") == *'"seconds":1.9'* ]]; then ok "on a full disk the recording stays as it is, and its length is right"; else fail "the recording was changed or lost on a full disk: $(cat "$out/full.list" "$out/said" "$out/wrong")"; fi
+
+# A recording that cannot be played is kept, but not reported as saved.
+fresh; { head -c 700 "$FILM"; printf '\x1f\x43\xb6\x75'; head -c 90000 /dev/urandom; } >"$videos/.recording-1766498645123.mkv"
+r=0; "$watari" record mend >"$out/said" 2>"$out/wrong" || r=$?
+if [ $r != 0 ] && [ ! -s "$out/said" ] && grep -q "cannot be played" "$out/wrong" && [ "$(stat -c %s "$videos"/Recording*.mkv)" = 90704 ]; then ok "a recording that cannot be played is kept, and that is reported"; else fail "a recording that cannot be played was lost, or not reported: $(ls -lA "$videos") $(cat "$out/said" "$out/wrong")"; fi
+
+# The title the island makes of Watari's message: "No recording" only when there is none.
+over() { node --input-type=module -e 'import { pathToFileURL } from "node:url"; import { readFileSync } from "node:fs"; const { unsaved } = await import(pathToFileURL(process.argv[1])); console.log(unsaved(readFileSync(process.argv[2], "utf8").trim().split("\n").pop().replace(/^watari: /, "")))' "$repo/quickshell/.config/quickshell/island/shelf.mjs" "$out/wrong"; }
+unplayed=$(over); { head -c 700 "$FILM"; printf '\x1f\x43\xb6\x75'; head -c 90000 /dev/urandom; } >"$out/broken.mkv"
+FILM=$out/broken.mkv record runs 0.6; live=$(over) left=$kept
+record nothing 0.4; none=$(over)
+if [ "$unplayed" = "Recording cannot be played" ] && [ "$live" = "$unplayed" ] && [ -n "$left" ] && [ -z "$kept" ] && [ "$none" = "No recording" ]; then ok "the island says \"No recording\" only when there is none"; else fail "the notice has the wrong title. Over a kept film: $unplayed, $live (${left:-gone}); over none: $none (${kept:-nothing})"; fi
+
+# A folder that can be written to but not opened: the renamed file cannot be synced to the disk.
+fresh; chmod 300 "$videos"; export HOW=runs
+(sleep 0.6; echo stop) | timeout 30 "$watari" record part "0,0 640x400" none >"$out/said" 2>"$out/wrong" || true
+chmod 700 "$videos"; kept=$(ls "$videos"/Recording*.mkv 2>/dev/null || true)
+if [ -n "$kept" ] && plays "$kept" 20 && plays "$(ls "$videos"/Recording*.mp4)" 20 && grep -qF "What was recorded is kept as $kept" "$out/wrong" && [ "$(over)" = "Recording kept" ]; then ok "where the folder cannot be synced the recording stays, and that is reported"; else fail "the recording was lost where the folder cannot be synced, or that was not reported: $(ls -lA "$videos") $(cat "$out/said" "$out/wrong")"; fi
+
+# --- Pictures.
+refused() { # WHAT, then the command: it has to say so in plain words, at once, and use little memory
+  local what=$1 r=0 most; shift
+  (ulimit -v 1572864; timeout 20 python3 -c 'import resource, subprocess, sys
+of = sys.argv[1:]; read = of[1] in ("thumbnail", "smaller-image")
+r = subprocess.run(of[:-1] if read else of, stdin=open(of[-1], "rb") if read else None, stdout=subprocess.DEVNULL).returncode
+print("MOST", resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024, file=sys.stderr); sys.exit(r)' "$@") >"$out/refused" 2>&1 || r=$?
+  most=$(sed -n 's/^MOST //p' "$out/refused")
+  if [ $r = 1 ] && grep -q "too large" "$out/refused" && [ "${most:-9999}" -lt 60 ]; then ok "$what is refused, with $most MB"; else fail "$what is not refused as it should be: exit status $r, ${most:-?} MB, $(cut -c1-300 "$out/refused")"; fi
+}
+python3 - "$out" <<'PY'
+import struct, sys, zlib
+out = sys.argv[1]
+def png(name, w, h):
+    piece = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d))
+    open(f"{out}/{name}", "wb").write(b"\x89PNG\r\n\x1a\n" + piece(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + piece(b"IDAT", zlib.compress(bytes(1 << 20))) + piece(b"IEND", b""))
+png("huge.png", 60000, 60000)
+open(f"{out}/huge.ppm", "wb").write(b"P6\n60000 60000\n255\n")
+# Sparse files: as long as their header says, with almost nothing on the disk.
+with open(f"{out}/long.ppm", "wb") as f: f.write(b"P6\n30000 30000\n255\n"); f.truncate(30000 * 30000 * 3 + 30)
+with open(f"{out}/tail.ppm", "wb") as f: f.write(b"P6\n600 400\n255\n" + bytes(600 * 400 * 3)); f.truncate(3 << 30)
+with open(f"{out}/endless.jpg", "wb") as f: f.write(b"\xff\xd8\xff\xe0"); f.truncate(3 << 30)
+PY
+refused "a PNG of 60000x60000 to look through" "$watari" picture see "$out/huge.png" 1 ""
+refused "the same to trim" "$watari" trim "$out/huge.png" 100 100
+refused "the same to shrink" "$watari" smaller-image webp 0 "$out/huge.png"
+refused "the same for the clipboard" "$watari" thumbnail 900x360 "$out/huge.png"
+refused "a PPM of 30000x30000" "$watari" shot lines "$out/long.ppm"
+refused "a PPM with only a huge header" "$watari" shot lines "$out/huge.ppm"
+refused "3 GB from stdin" "$watari" thumbnail 900x360 "$out/endless.jpg"
+refused "3 GB to shrink" "$watari" smaller "$out/endless.jpg"
+refused "3 GB to trim" "$watari" trim "$out/endless.jpg" 100 100
+refused "3 GB to look through" "$watari" picture see "$out/endless.jpg" 1 ""
+if (ulimit -v 262144; "$watari" shot lines "$out/tail.ppm") >"$out/tail.json" 2>&1; then ok "of a PPM only the picture is read"; else fail "what comes after the picture is read too"; fi
+
+# 8K, and three of those side by side.
+magick -size 7680x4320 gradient:#203040-#e0d0c0 -depth 8 "$out/8k.ppm"
+magick "$out/8k.ppm" -define png:compression-level=1 "$out/8k.png"
+magick -size 23040x4320 gradient:#203040-#e0d0c0 -depth 8 -define png:compression-level=1 -define png:color-type=6 "$out/three.png"
+magick "$out/three.png" -depth 8 "$out/three.ppm"
+large=0
+for p in 8k three; do
+  w=7680; [ $p = 8k ] || w=23040
+  works() { local what=$1; shift; "$@" 2>"$out/large.log" || { fail "$p, $what: $(cut -c1-200 "$out/large.log")"; large=1; }; }
+  works lines "$watari" shot lines "$out/$p.ppm" >/dev/null
+  works seen "$watari" picture see "$out/$p.png" 2 >/dev/null
+  works "in small" "$watari" thumbnail 900x360 <"$out/$p.png" >"$out/$p.small.png"
+  cp "$out/$p.png" "$out/$p-copy.png"
+  works smaller "$watari" smaller "$out/$p-copy.png" >/dev/null
+  works trimmed "$watari" trim "$out/$p.png" $((w - 1)) 4319
+  [ "$(magick identify -format %w "$out/$p.png")" = $((w - 1)) ] || { fail "$p: not trimmed"; large=1; }
+done
+[ $large = 1 ] || ok "8K, and three of those side by side, are looked through, trimmed and made smaller"
+times
+exit $bad

@@ -1,0 +1,493 @@
+#!/usr/bin/env python3
+"""Makes something new for the desktop: its files, and its lines in the files that list it.
+
+    tests/dev/new widget NAME       a widget of the stream: stream/Name.qml, its line in Stream.qml, a key, a check
+    tests/dev/new panel NAME        a panel of the island: panels/Name.qml, its line in Panels.qml, a key, a check
+    tests/dev/new key KEYS WORDS    a key: for a widget, a panel or another word the island knows; --run for a command
+    tests/dev/new command NAME      watari NAME: watari/src/name.rs with a test, and its lines in main.rs
+    tests/dev/new check NAME        tests/check/w-NAME, which tests/check/run finds by itself
+    tests/dev/new remove widget|panel|command|check NAME      removes it all again, unless you have changed its files
+
+    tests/dev/new widget|panel NAME --own         one of your own, outside the repo: ~/.config/island/own/NAME/
+    tests/dev/new remove widget|panel NAME --own  removes it again
+
+    --title "To-dos" --symbol checklist --about "What is to be done"    its name, icon and description; the icons
+                     are at fonts.google.com/icons
+    --key M-S-x      the key (keys/KEYS.md lists the taken ones); without it, a free one is chosen
+    --after NAME     its place in the stream; without it, before the last
+
+What it writes works at once and passes its check. Then make it your own:
+docs/WIDGETS.md explains widgets, docs/ARCHITECTURE.md how the parts work together.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+from importlib.machinery import SourceFileLoader
+from importlib.util import module_from_spec, spec_from_loader
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parents[2]
+ISLAND = ROOT / "quickshell/.config/quickshell/island"
+KEYS = ROOT / "keys/keys.toml"
+MAIN = ROOT / "watari/src/main.rs"
+OWN = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "island/own"
+AGAIN = "qs ipc -c island call island again"
+
+WIDGET = '''import QtQuick
+import qs
+import qs.parts
+
+// @TITLE@: @ABOUT@.
+Widget {
+	id: root
+	insideWidth: 640; insideHeight: 360
+	keys: [["↑ ↓", "Choose"], ["Enter", "Do it"]]
+	// What the check asks: tests/check/w-@NAME@.
+	says: ({ at: at, done: done })
+
+	// Data comes from a singleton that is there before the widget; what costs
+	// something runs only while root.live.
+	readonly property var rows: ["The first", "The second", "The third"]
+	property int at: 0
+	property int done: 0
+	function act() { done++; }
+	Keys.onPressed: e => {
+		switch (e.key) {
+		case Qt.Key_Up: case Qt.Key_K: at = Math.max(0, at - 1); break;
+		case Qt.Key_Down: case Qt.Key_J: at = Math.min(rows.length - 1, at + 1); break;
+		case Qt.Key_Return: case Qt.Key_Enter: act(); break;
+		default: return;
+		}
+		e.accepted = true;
+	}
+
+	Card {
+		width: 315; height: root.insideHeight
+		title: "@TITLE@"; symbol: "@SYMBOL@"; tone: Theme.accent
+		Column {
+			width: parent.width; spacing: Theme.room.tight
+			Repeater {
+				model: root.rows
+				Press {
+					id: row
+					required property string modelData
+					required property int index
+					width: parent.width; height: 40; radius: Theme.round.inner
+					rest: root.at === index ? Theme.picked : "transparent"
+					onPressed: { root.at = index; root.act(); }
+					Label { x: 12; height: parent.height; text: row.modelData; color: root.at === row.index ? Theme.mark : Theme.text }
+				}
+			}
+		}
+	}
+	Card {
+		x: 325; width: 315; height: root.insideHeight; wave: 1
+		Column {
+			anchors.centerIn: parent
+			Figure { anchors.horizontalCenter: parent.horizontalCenter; size: Theme.type.hero; text: root.done }
+			Label { anchors.horizontalCenter: parent.horizontalCenter; text: "times done"; color: Theme.soft }
+		}
+	}
+}
+'''
+WIDGET_CHECK = '''#!/usr/bin/env bash
+# @TITLE@: it opens by name and by key, the arrows choose, Enter does, Escape closes.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+begin 1600x1000
+
+ask open @NAME@; shown @NAME@
+key -k Down; says "s['at']==1"
+key -k Return; says "s['done']==1"
+key -k Up; says "s['at']==0"
+ok "the arrows choose, Enter does"
+for t in dark light; do theme $t; shot full; done
+key -k Escape; opened ""
+@BYKEY@
+clean
+'''
+PANEL = '''import QtQuick
+import qs
+import qs.parts
+
+// @TITLE@: @ABOUT@.
+Item {
+	id: root
+	// How big it is, and who gets the keys: that is all the island asks.
+	implicitWidth: 560
+	implicitHeight: 300
+	readonly property Item wants: root
+	Keys.onEscapePressed: Desk.close()
+
+	Nothing { anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 60 } symbol: "@SYMBOL@"; title: "@TITLE@"; text: "@ABOUT@" }
+	Hints { anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: Theme.room.edge } room: root.width - 2 * Theme.room.edge; keys: [["Esc", "Close"]] }
+}
+'''
+PANEL_CHECK = '''#!/usr/bin/env bash
+# @TITLE@: the panel opens by name and by key, and Escape closes it.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+begin 1600x1000
+
+ask open @NAME@; opened @NAME@
+for t in dark light; do theme $t; shot full; done
+key -k Escape; opened ""
+ok "it opens by its name, and Escape closes it"
+@BYKEY@
+clean
+'''
+CHECK = '''#!/usr/bin/env bash
+# @NAME@: the desktop starts and the island answers.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+begin 1600x1000
+
+opened ""
+ok "the island answers"
+clean
+'''
+COMMAND = '''//! @ABOUT@: `watari @NAME@`.
+
+pub fn run(args: &[&str]) -> Result<(), String> {
+    println!("{}", answer(args)?);
+    Ok(())
+}
+
+/// What it says, apart from the saying, so that a test can ask.
+fn answer(args: &[&str]) -> Result<String, String> {
+    match args {
+        [] => Ok("@NAME@ works".into()),
+        _ => Err("watari @NAME@ takes nothing after it".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_answers_and_says_what_it_does_not_take() {
+        assert_eq!(answer(&[]).unwrap(), "@NAME@ works");
+        assert!(answer(&["more"]).is_err());
+    }
+}
+'''
+
+
+def stop(why):
+    sys.exit(f"tests/dev/new: {why}")
+
+
+def fill(text, **words):
+    for k, v in words.items():
+        text = text.replace(f"@{k.upper()}@", v)
+    return text
+
+
+def module(path):
+    """One of our programs without a file extension, loaded as a module."""
+    loader = SourceFileLoader(Path(path).name + "_", str(ROOT / path))
+    m = module_from_spec(spec_from_loader(loader.name, loader))
+    loader.exec_module(m)
+    return m
+
+
+def contracts():
+    return module("tests/check/contracts")
+
+
+def keys_build():
+    return module("keys/build")
+
+
+def taken():
+    """Every key and what it does, each key in one normal form."""
+    b = keys_build()
+    return {(tuple(m), k): e["does"] for e in b.load()[1] for m, k in [b.split(e["keys"])]}
+
+
+def free_key(name):
+    b, there = keys_build(), taken()
+    for mods in ("M-S-", "M-M1-", "M-M1-S-", "M-C-", "M-C-S-", "M-M1-C-"):
+        for c in dict.fromkeys(re.sub("[^a-z0-9]", "", name)):
+            m, k = b.split(mods + c)
+            if (tuple(m), k) not in there:
+                return mods + c
+    stop("no key with a letter of its name is free: give one with --key")
+
+
+def usable(keys):
+    b = keys_build()
+    try:
+        m, k = b.split(keys)
+    except b.Wrong as w:
+        stop(w)
+    if (tuple(m), k) in taken():
+        stop(f"{keys} is taken: {taken()[(tuple(m), k)]}")
+
+
+def add_key(keys, does, field, words):
+    q = lambda s: '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    entry = f'[[key]]\nkeys = {q(keys)}\ngroup = "Island"\ndoes = {q(does)}\n{field} = {q(words)}\n\n'
+    text = KEYS.read_text()
+    # After the last key of the island, so that the list keeps its groups together.
+    at = [m.end() for m in re.finditer(r'\[\[key\]\]\n(?:(?!\n\n).)*?group = "Island"\n.*?\n\n', text, re.S)]
+    if not at:
+        stop('keys/keys.toml has no group "Island"')
+    KEYS.write_text(text[:at[-1]] + entry + text[at[-1]:])
+    write_keys()
+    print(f"  keys/keys.toml       {keys}: {does}")
+
+
+def write_keys():
+    r = subprocess.run([sys.executable, str(ROOT / "keys/build")], capture_output=True, text=True)
+    if r.returncode:
+        stop(r.stderr.strip())
+
+
+def by_key(keys, name):
+    """The lines of a check that press the key, in wtype's words."""
+    b = keys_build()
+    mods, k = b.split(keys)
+    of = {"M": "logo", "M1": "alt", "C": "ctrl", "S": "shift"}
+    k = {"Space": "space", **{c: v[1] for c, v in b.CHARS.items()}}.get(k, k)
+    down = " ".join(f"-M {of[m]}" for m in mods)
+    up = " ".join(f"-m {of[m]}" for m in reversed(mods))
+    return " ".join(f"key {down} -k {k} {up}".split()) + f"; opened {name}; key -k Escape; opened \"\"\nok \"its key opens it\""
+
+
+def put(path, text, run=False):
+    if path.exists():
+        stop(f"{path.relative_to(ROOT)} exists already")
+    path.write_text(text)
+    if run:
+        path.chmod(0o755)
+    print(f"  {path.relative_to(ROOT)}")
+
+
+def insert(file, line, after):
+    """A line in the list of Stream.qml or Panels.qml; in the stream before the last."""
+    p = ISLAND / file
+    text = p.read_text()
+    start = text.index("property var ours: [")
+    end = text.index("\n\t]", start)
+    rows = text[start:end].split("\n")
+    if after:
+        at = next((i + 1 for i, r in enumerate(rows) if f'name: "{after}"' in r), None) or stop(f"{file} has no \"{after}\"")
+    elif file == "Stream.qml":
+        at = len(rows) - 1
+    else:
+        at = next(i for i, r in enumerate(rows) if r.strip().startswith("//"))
+    if at == len(rows):
+        rows[-1] += ","
+        line = line.rstrip(",")
+    rows.insert(at, "\t\t" + line)
+    p.write_text(text[:start] + "\n".join(rows) + text[end:])
+    print(f"  {file}{' ' * (21 - len(file))}{line}")
+
+
+def words_of(o):
+    title = o.title or o.name.capitalize()
+    about = (o.about or f"what {title} is for").rstrip(".")
+    for w in (title, about, o.symbol):
+        if '"' in w or "\\" in w or "\n" in w:
+            stop('a title, a symbol and a description cannot contain " or \\')
+    return title, about
+
+
+def named(name, pattern=r"[a-z]+"):
+    if not re.fullmatch(pattern, name):
+        stop(f"{name}: a name has only lower-case letters")
+    return name
+
+
+def own(kind, name, about):
+    """The two files of a widget or panel outside the repo, by path."""
+    text = fill(WIDGET if kind == "widget" else PANEL, name=name, title=about["title"], symbol=about["symbol"], about=about["about"])
+    text = text.replace(f"\t// What the check asks: tests/check/w-{name}.\n", "")
+    return {OWN / name / "about.json": json.dumps(about, indent=2, ensure_ascii=False) + "\n", OWN / name / f"{name.capitalize()}.qml": text}
+
+
+def make_own(o, name, title, about):
+    if o.key:
+        stop("--key is only for widgets and panels in the repo: leave it out")
+    if o.after and (o.kind == "panel" or o.after not in contracts().NAMES["widgets"]):
+        stop(f"it cannot come after \"{o.after}\": --after is only for widgets, and takes the name of one of the island's")
+    if (OWN / name).exists():
+        stop(f"{OWN / name} exists already")
+    say = {"kind": o.kind, "title": title, "symbol": o.symbol, "about": about} | ({"after": o.after} if o.after else {})
+    (OWN / name).mkdir(parents=True)
+    for p, text in own(o.kind, name, say).items():
+        p.write_text(text)
+        print(f"  {p}")
+    print(f"Now: {AGAIN}, then qs ipc -c island call island open {name}")
+
+
+def remove_own(kind, name):
+    about = OWN / name / "about.json"
+    try:
+        say = json.loads(about.read_text())
+        made = own(say["kind"], name, say)
+    except (OSError, ValueError, KeyError, TypeError):
+        stop(f"there is no {about} that this program wrote")
+    if say["kind"] != kind:
+        stop(f"{name} is a {say['kind']}")
+    there = {p: p.read_text(errors="replace") if p.is_file() else None for p in (OWN / name).iterdir()}
+    if there != made:
+        stop(f"nothing was removed: {OWN / name} has changes. Delete it yourself if you do not need them")
+    for p in made:
+        p.unlink()
+    (OWN / name).rmdir()
+    print(f"  removed: {OWN / name}\nNow: {AGAIN}")
+
+
+def make(o):
+    """A widget or a panel."""
+    name, (title, about) = named(o.name), words_of(o)
+    c = contracts()
+    if name in {n for l in c.NAMES.values() for n in l} | c.said_words():
+        stop(f"the island knows \"{name}\" already")
+    if o.own:
+        return make_own(o, name, title, about)
+    widget = o.kind == "widget"
+    file = ISLAND / ("stream" if widget else "panels") / f"{name.capitalize()}.qml"
+    check = ROOT / "tests/check" / f"w-{name}"
+    # Check for everything in the way first, so that nothing is left half made.
+    for p in (file, check):
+        if p.exists():
+            stop(f"{p.relative_to(ROOT)} exists already")
+    key = o.key or free_key(name)
+    usable(key)
+    say = dict(name=name, title=title, about=about, symbol=o.symbol)
+    list_ = "Stream.qml" if widget else "Panels.qml"
+    line = f'{{ name: "{name}", file: "{name.capitalize()}", title: "{title}", symbol: "{o.symbol}", about: "{about}" }},'
+    insert(list_, line, o.after)
+    put(file, fill(WIDGET if widget else PANEL, **say))
+    put(check, fill(WIDGET_CHECK if widget else PANEL_CHECK, bykey=by_key(key, name), **say), True)
+    add_key(key, f"{title}: {about}", "island", name)
+    print(f"Now: tests/check/contracts, then tests/check/run w-{name}{' stream' if widget else ''}")
+
+
+def places(text, name, about):
+    """What a command adds to main.rs, as (text to insert before, line). One line if
+    main.rs has a table of commands, else its mod, its help and its arm of the match."""
+    if "commands::commands! {" in text:
+        return [('        mod weather: "weather"', f'        mod {name}: "{name}", "", "{about}" => {name}::run;\n')]
+    return [("mod util;\n", f"mod {name};\n"), ("  watari parts ", f"  watari {name:<18} {about}\n"),
+            ('        ["version" | "--version"]', f'        ["{name}", rest @ ..] => {name}::run(rest),\n')]
+
+
+def command(o):
+    name, (_, about) = named(o.name), words_of(o)
+    text = MAIN.read_text()
+    if re.search(rf'(\[|^\s*(mod \w+: )?)"{name}"', text, re.M) or (ROOT / f"watari/src/{name}.rs").exists():
+        stop(f"watari has a command {name} already")
+    # If main.rs does not look as expected, nothing is changed.
+    lines = places(text, name, about)
+    for before, line in lines:
+        if text.count(before) != 1:
+            stop(f"watari/src/main.rs does not look as expected ({before.strip()!r} should be in it exactly once). Its first lines say how to add a command")
+        text = text.replace(before, line + before)
+    MAIN.write_text(text)
+    print(f"  watari/src/main.rs    {len(lines)} line{'s' * (len(lines) > 1)}")
+    put(ROOT / f"watari/src/{name}.rs", fill(COMMAND, name=name, about=about))
+    print("Now: tests/check/run watari")
+
+
+def key(o):
+    if not o.words:
+        stop("say what the key does: tests/dev/new key M-S-x today")
+    usable(o.name)
+    words = " ".join(o.words)
+    c = contracts()
+    if not o.run and words.split()[0] not in {n for l in c.NAMES.values() for n in l} | c.said_words():
+        stop(f"the island does not know \"{words}\". For a command add --run")
+    about = next((f"{w['title']}: {w['about']}" for w in c.WIDGETS + c.PANELS if w["name"] == words and w.get("about")), words)
+    add_key(o.name, o.about or about, "run" if o.run else "island", words)
+    print("Now: tests/check/run contracts keys")
+
+
+def check(o):
+    name = named(o.name, r"[a-z][a-z0-9-]*")
+    put(ROOT / "tests/check" / f"w-{name}", fill(CHECK, name=name), True)
+    print(f"Now: tests/check/run w-{name}")
+
+
+def remove(o):
+    if len(o.words) != 1 or o.name not in ("widget", "panel", "command", "check"):
+        stop("remove widget|panel|command|check NAME")
+    kind, name = o.name, named(o.words[0], r"[a-z][a-z0-9-]*")
+    if o.own:
+        return remove_own(kind, name)
+    gone, stays, keys = [], [], None
+
+    def away(path, made):
+        """Marks a file for removal if it is still as this program wrote it. One with changes stays.
+        The key that opens it may have changed, so its line is not compared."""
+        same = lambda t: re.sub(rf"\nkey [^\n]*; opened {name}; [^\n]*\n|\n@BYKEY@\n", "\n", t)
+        if path.exists():
+            (gone if same(path.read_text()) == same(made) else stays).append(path)
+    if kind in ("widget", "panel"):
+        w = kind == "widget"
+        list_ = "Stream.qml" if w else "Panels.qml"
+        text = (ISLAND / list_).read_text()
+        row = re.search(rf'\n\t\t\{{ name: "{name}", file: "(\w+)", title: "([^"]*)", symbol: "([^"]*)", about: "([^"]*)" \}},?', text)
+        if not row:
+            stop(f"{list_} has no line for {name} that this program wrote")
+        say = dict(name=name, title=row[2], symbol=row[3], about=row[4])
+        # Every key that opens it, and nothing else.
+        keys = re.findall(rf'\[\[key\]\]\n(?:(?!\n\n)[\s\S])*?\nisland = "{name}"\n\n', KEYS.read_text())
+        away(ISLAND / ("stream" if w else "panels") / f"{row[1]}.qml", fill(WIDGET if w else PANEL, **say))
+        away(ROOT / "tests/check" / f"w-{name}", fill(WIDGET_CHECK if w else PANEL_CHECK, bykey="@BYKEY@\nok \"its key opens it\"", **say))
+    elif kind == "check":
+        away(ROOT / "tests/check" / f"w-{name}", fill(CHECK, name=name))
+    else:
+        text = MAIN.read_text()
+        about = re.search(rf'(?:  watari {name} +|mod {name}: "{name}", "", ")([^"\n]*)', text) or stop(f"watari's help does not name {name}")
+        away(ROOT / f"watari/src/{name}.rs", fill(COMMAND, name=name, about=about[1]))
+    if stays:
+        stop("nothing was removed, because these have changes: " + ", ".join(str(p.relative_to(ROOT)) for p in stays) + ". Delete them yourself if you do not need them")
+    if not gone:
+        stop(f"there is no {kind} called {name}")
+    if kind in ("widget", "panel"):
+        text = text.replace(row[0], "")
+        (ISLAND / list_).write_text(re.sub(r"\},(\n\t\])", r"}\1", text, count=1))
+        if keys:
+            rest = KEYS.read_text()
+            for k in keys:
+                rest = rest.replace(k, "")
+            KEYS.write_text(rest)
+            write_keys()
+    if kind == "command":
+        for _, line in places(text, name, about[1]):
+            text = text.replace(line, "", 1)
+        MAIN.write_text(text)
+    for p in gone:
+        p.unlink()
+        print(f"  removed: {p.relative_to(ROOT)}")
+    print("  and its lines in other files")
+
+
+def main():
+    a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage=argparse.SUPPRESS)
+    a.add_argument("kind", choices=["widget", "panel", "key", "command", "check", "remove"])
+    a.add_argument("name")
+    a.add_argument("words", nargs="*")
+    a.add_argument("--title", default="")
+    a.add_argument("--symbol", default="star")
+    a.add_argument("--about", default="")
+    a.add_argument("--key", default="")
+    a.add_argument("--after", default="")
+    a.add_argument("--run", action="store_true")
+    a.add_argument("--own", action="store_true")
+    o = a.parse_args()
+    if o.own and not {o.kind, o.name} & {"widget", "panel"}:
+        stop("--own is for a widget or a panel")
+    if o.words and o.kind not in ("key", "remove"):
+        stop(f"\"{' '.join(o.words)}\" is not expected here. A title goes after --title")
+    {"widget": make, "panel": make, "key": key, "command": command, "check": check, "remove": remove}[o.kind](o)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,6 @@
+# fetched and patched by setup.sh
+xmonad/
+xmonad-contrib/
+xmonad-extras/
+.stack-work/
+*.part/

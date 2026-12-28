@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# A terminal while its size changes: the prompt stays whole, it fills a screen that has grown, and the scale follows.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+begin 1600x1000
+conf=$dir/home/.config; mkdir -p "$conf/ghostty"; cp -rL "$repo/ghostty/.config/ghostty/." "$conf/ghostty/"; rm -f "$conf/ghostty/"{theme,water}
+echo 'keybind = ctrl+alt+w=write_screen_file:copy' >"$conf/ghostty/own"
+for p in fish starship; do ln -sfn "$repo/$p/.config/$p" "$conf/$p"; done; ln -sfn "$repo/starship/.config/starship.toml" "$conf/starship.toml"
+tools=$here/.tools log=$out/ghostty.log; mkdir -p "$dir/home/a folder with quite a name of its own"
+touch "$dir/run/greeted" # no greeting above the prompt
+"$desk" run env WAYLAND_DEBUG=client XDG_CACHE_HOME="$dir/home/.cache" XDG_DATA_HOME="$dir/home/.local/share" SHELL="$(command -v fish)" __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+  ghostty --gtk-single-instance=false --working-directory="$dir/home/a folder with quite a name of its own" >"$log" 2>&1 &
+# Saves the text in the terminal, without empty lines.
+written() { "$desk" run wl-copy -c; key -M ctrl -M alt -k w -m alt -m ctrl; sleep 0.4; local f; f=$("$desk" run wl-paste -n 2>/dev/null) && [ -s "$f" ] && sed 's/[[:space:]]*$//' "$f" | sed '/^$/d' >"$out/written"; }
+arrow() { written && grep -q '❯' "$out/written"; }
+for _ in $(seq 20); do arrow && break; sleep 0.5; done; arrow || fail "there is no prompt: $(cat "$out/written")"
+whole() { # WHEN: the prompt is still two lines
+  local n; written || true; n=$(grep -o 'quite a name' "$out/written" | wc -l)
+  [ "$n" = 1 ] && [ "$(grep -c '' "$out/written")" = 2 ] || fail "$1 the terminal has pieces of old prompts: $(cat "$out/written")"
+}
+whole "at first"
+window() { QT_QUICK_BACKEND=software WINDOW_COLOUR="#89b4fa" WINDOW_TITLE="$1" "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 & }
+# The size the compositor gave the terminal, and the size it took.
+given() { grep -oE 'xdg_toplevel[#@][0-9]+\.configure\([0-9]+, [0-9]+' "$log" | tail -1 | grep -oE '[0-9]+, [0-9]+$' | tr -d ,; }
+taken() { grep -oE 'set_window_geometry\(.*' "$log" | tail -1 | grep -oE '[0-9]+, [0-9]+\)$' | tr -d ,\); }
+narrower() { [ "$(given | cut -d' ' -f1)" -lt "$1" ]; }
+wide=$(given | cut -d' ' -f1); window one; wait_ narrower "$wide" || fail "a second window does not make the terminal narrower: $(given)"
+key -M logo -k k -m logo; sleep 0.6; whole "with a second window"
+for n in 1 2 3; do key -M logo -k h -m logo; sleep 0.4; done; for n in 1 2 3 4 5; do key -M logo -k l -m logo; sleep 0.4; done; whole "after eight more sizes"
+"$desk" shot "$out/narrow.png"; ok "the prompt is whole after ten sizes"
+
+# The screen gets more pixels: the scale follows by itself, and the terminal fills its place.
+mode() { "$desk" run wlr-randr --output HEADLESS-1 --custom-mode "$1"; }
+scale() { "$desk" run wlr-randr --json | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["scale"])'; }
+is_() { [ "$(scale)" = "$1" ]; }
+"$desk" run watari screens fit; "$desk" run wlr-randr --output HEADLESS-1 --scale 1.25; sleep 1
+is_ 1.25 || fail "a scale set by hand was changed back: $(scale)"
+"$desk" run wlr-randr --output HEADLESS-1 --scale 1; sleep 0.5
+# A size that is only tried goes back when whoever asks is ended, as the island ends its children when it quits.
+tries() { rm -f "$out/ask"; mkfifo "$out/ask"; "$desk" run watari screens try HEADLESS-1 1.25 <"$out/ask" >"$out/tried" 2>&1 & exec 7>"$out/ask"; wait_ is_ 1.25 || fail "the size is not tried: $(cat "$out/tried")"; wait_ grep -q '^on' "$out/tried"; }
+asker() { local p; for p in $(pgrep -f 'watari screens try HEADLESS-1'); do ! grep -qzxF "XDG_RUNTIME_DIR=$dir/run" "/proc/$p/environ" 2>/dev/null || echo "$p"; done; } # of this desktop
+tries; kill -KILL $(asker) || fail "nobody asks"; wait_ is_ 1.0 || fail "the size that was tried stays: $(scale)"; exec 7>&-
+tries; exec 7>&-; wait_ is_ 1.0 || fail "without an answer the size stays"
+tries; echo keep >&7; sleep 1; exec 7>&-; sleep 0.5; is_ 1.25 || fail "a size that is kept goes back"
+"$desk" run watari screens HEADLESS-1 auto; wait_ is_ 1.0 || fail "auto gives $(scale)"
+ok "a size that is only tried goes back, also when the island goes, and stays once it is kept"
+mode 2560x1600; filled() { [ "$(given)" = "$(taken)" ] && [ "$(taken | cut -d' ' -f2)" -gt 1300 ]; }
+wait_ filled; sleep 1; filled || fail "on the grown screen the terminal was given $(given) and took $(taken)"
+"$desk" shot "$out/grown.png"; ok "the terminal fills its place on a screen that has grown"
+mode 3840x2160; wait_ is_ 2.0 || fail "at 4K the scale is $(scale)"; sleep 1; whole "at 4K"
+mode 1920x1080; wait_ is_ 1.0 || fail "back at 1080p the scale is $(scale)"; sleep 1; whole "back at 1080p"
+"$desk" shot "$out/back.png"; clean; ok "the scale follows the resolution, and a scale set by hand stays"

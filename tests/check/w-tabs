@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+# The tabs over a tile and the letters of Super+G wear the accent, in every theme, by pixels: the tab
+# in front and a letter's chip have exactly its colour, a tab behind has none of it, both change with
+# it while the tabs are up, and keep it over a restart. No window moves when a tab is chosen. Both have
+# round corners: outside them is what lies behind, and the curve has soft pixels.
+#   tests/check/w-tabs [WIDTHxHEIGHT[@SCALE] ...]          2560x1440@2 and 1920x1080 unless given
+#   THEMES="dark ukiyo" tests/check/w-tabs 1920x1080      only these themes
+import glob, json, os, socket, subprocess, sys, time
+from pathlib import Path
+
+here = Path(__file__).resolve().parent
+desk = here / "desk"
+home = Path(os.environ.get("DESK_DIR", "/tmp/xmonad-wayland-desk"))
+out = Path(os.environ.get("CHECK_OUT", "/tmp")) / "tabs"
+out.mkdir(parents=True, exist_ok=True)
+os.environ["PATH"] = f"{here}/.tools/bin:" + os.environ["PATH"]
+THEMES = os.environ.get("THEMES", "dark light ukiyo ukiyo-light rose-pine rose-pine-light gruvbox gruvbox-light").split()
+STRIP, ROOM = 38, 4  # decoHeight and the border in myTabConfig
+bad = 0
+
+
+def run(*words, **more):
+    return subprocess.run([str(desk), *map(str, words)], **more)
+
+
+def key(*mods_and_key):
+    *mods, k = mods_and_key
+    run("key", *[w for m in mods for w in ("-M", m)], "-k", k, *[w for m in mods for w in ("-m", m)])
+
+
+def send(text):
+    s = socket.socket(socket.AF_UNIX)
+    s.connect(glob.glob(f"{home}/run/xmonad-river-*.sock")[0])
+    s.sendall(f"command {text}\n".encode())
+    s.recv(100)
+    s.close()
+
+
+def tiles():
+    for _ in range(100):
+        try:
+            d = json.loads((home / "run/xmonad/_DESK").read_text())
+            return d["ws"][d["screens"][d["focus"]]["ws"]]["wins"]
+        except (OSError, ValueError):
+            time.sleep(0.05)
+    sys.exit("FAILED: xmonad does not say what is on the desktop")
+
+
+def front():
+    return next(w for w in tiles() if w.get("focus"))
+
+
+def say(good, what):
+    global bad
+    bad |= not good
+    print(("ok: " if good else "FAILED: ") + what, flush=True)
+
+
+def window(title):
+    had = len(tiles())
+    subprocess.Popen([str(desk), "run", "setsid", "qs", "-p", str(here / "window.qml")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     env={**os.environ, "QT_QUICK_BACKEND": "software", "WINDOW_COLOUR": "#1b2030", "WINDOW_INK": "#c8ccd8", "WINDOW_TITLE": title})
+    for _ in range(200):
+        if len(tiles()) > had:
+            return
+        time.sleep(0.05)
+    sys.exit(f"FAILED: {title} did not open")
+
+
+def share(name, scale, box, colour):
+    """How much of that part of a picture, in logical pixels, has this colour."""
+    x, y, w, h = (round(v * scale) for v in box)
+    raw = subprocess.check_output(["magick", out / f"{name}.png", "-alpha", "off", "-crop", f"{w}x{h}+{x}+{y}", "+repage", "-depth", "8", "rgb:-"])
+    want = bytes.fromhex(colour[1:])
+    return sum(max(abs(raw[i + c] - want[c]) for c in range(3)) <= 4 for i in range(0, len(raw), 3)) / (len(raw) / 3)
+
+
+def pixels(name, box):
+    """That part of a picture, in its own pixels, as rows of colours."""
+    x, y, w, h = box
+    raw = subprocess.check_output(["magick", out / f"{name}.png", "-alpha", "off", "-crop", f"{w}x{h}+{x}+{y}", "+repage", "-depth", "8", "rgb:-"])
+    return [[tuple(raw[i:i + 3]) for i in range(r * w * 3, (r + 1) * w * 3, 3)] for r in range(h)]
+
+
+def apart(a, b):
+    return max(abs(i - j) for i, j in zip(a, b))
+
+
+def round_letter(name, scale):
+    """Beside the picture without letters: which pixels the letter of the window in use covers. The rim is the
+    theme's ground, which in Rosé Pine is nearly the colour of the window."""
+    w = front()
+    half = round(60 * scale)
+    box = (round((w["x"] + w["w"] / 2) * scale) - half, round((w["y"] + w["h"] / 2) * scale) - half, 2 * half, 2 * half)
+    was, now = pixels(name + "-without", box), pixels(name, box)
+    rows = [i for i in range(2 * half) if sum(apart(a, b) > 6 for a, b in zip(was[i], now[i])) > half]
+    across = [i for i in range(2 * half) if sum(apart(was[j][i], now[j][i]) > 6 for j in range(2 * half)) > half]
+    top, bottom, left, right = rows[0], rows[-1], across[0], across[-1]
+    free = round(2 * scale)  # a corner of 12 leaves more than this square of its box free
+    spots = [(a, b) for a in (*range(top, top + free), *range(bottom + 1 - free, bottom + 1)) for b in (*range(left, left + free), *range(right + 1 - free, right + 1))]
+    say(all(was[a][b] == now[a][b] for a, b in spots), f"{name}: behind a letter's four corners nothing has changed")
+    rim = now[(top + bottom) // 2][left + 1]
+    r = round(12 * scale)
+    soft = sum(6 < apart(now[top + a][left + b], rim) and 6 < apart(now[top + a][left + b], was[top + a][left + b]) for a in range(r) for b in range(r // 2))
+    say(soft >= 3, f"{name}: its curve has {soft} soft pixels")
+
+
+def round_tab(name, scale, accent):
+    """The front tab: the wallpaper at the corners of its box, the accent between them, and soft pixels in between."""
+    w = front()
+    want = tuple(bytes.fromhex(accent[1:]))
+    y = round((w["y"] - STRIP + ROOM) * scale)
+    high = round((w["y"] - ROOM) * scale) - y
+    row = pixels(name, (round(w["x"] * scale), y + round(3 * scale), round(w["w"] * scale), 1))[0]
+    lit = [i for i, p in enumerate(row) if apart(p, want) < 5]
+    third = w["w"] * scale / 3
+    left = round(w["x"] * scale + lit[0] // third * third + ROOM * scale)
+    # One more column on the left lies in the gap to the next tab: at the same height, as the window below it glows upwards.
+    wide = pixels(name, (left - 1, y - 1, round(15 * scale) + 1, high + 1))
+    box = [r[1:] for r in wide]
+    above, corners, beside = box[0][0], [box[1][0], box[high][0]], [wide[1][0], wide[high][0]]
+    say(all(apart(a, b) <= 24 for a, b in zip(beside, corners)), f"{name}: behind the corners of the front tab is what is beside it: {beside}, {corners}")
+    soft = sum(12 < apart(p, want) and 12 < apart(p, above) for r in box[1:round(15 * scale)] for p in r)
+    say(soft >= 6, f"{name}: its curve has {soft} soft pixels")
+
+
+def tabs(name, scale, accent, what):
+    """The accent fills the front one of the three tabs but for its title, and is nowhere in the others."""
+    w = front()
+    wide = w["w"] / 3
+    for _ in range(12):  # tabs fade in
+        time.sleep(0.5)
+        run("shot", out / f"{name}.png")
+        parts = sorted(share(name, scale, (w["x"] + i * wide + ROOM + 1, w["y"] - STRIP + ROOM + 1, wide - 2 * ROOM - 2, STRIP - 2 * ROOM - 2), accent) for i in range(3))
+        if parts[2] > 0.55 and parts[1] < 0.001:
+            break
+    say(parts[2] > 0.55 and parts[1] < 0.001, f"{name}: {what}: one tab in {accent}: {[round(p, 3) for p in parts]}")
+    round_tab(name, scale, accent)
+
+
+def wear(theme):
+    run("say", "accent theme")
+    run("run", "watari", "theme", theme, stdout=subprocess.DEVNULL)
+    time.sleep(6)
+    data = json.loads((here.parent.parent / f"quickshell/.config/quickshell/island/themes/{theme}.json").read_text())
+    return data
+
+
+def letters(name, scale, accent):
+    run("shot", out / f"{name}-without.png")
+    key("logo", "g")
+    time.sleep(1.2)
+    run("shot", out / f"{name}.png")
+    key("Escape")
+    time.sleep(0.4)
+    seen = {tuple(w[k] for k in "xywh") for w in tiles()}
+    got = [share(name, scale, (x + w // 2 - 45, y + h // 2 - 45, 90, 90), accent) for x, y, w, h in seen]
+    round_letter(name, scale)
+    say(min(got) > 0.2, f"{name}: {len(got)} letters on {accent}: at least {min(got):.3f} of each place")
+
+
+def jump():
+    """S is the window furthest to the left, and F another; no Shift is needed."""
+    key("logo", "g"); time.sleep(0.8)
+    key("s"); time.sleep(0.6)
+    first = front()
+    key("logo", "g"); time.sleep(0.8)
+    key("f"); time.sleep(0.6)
+    say(first["x"] == min(w["x"] for w in tiles()) and front()["title"] != first["title"], f"Super+G, S goes to {first['title']}, and F to {front()['title']}")
+
+
+def restart():
+    """With an accent the island knows nothing of, as if its last word had been lost in the restart."""
+    send("_ISLAND_ACCENT #ff0000 #ff0000")
+    time.sleep(0.5)
+    before = (home / "run/xmonad/_DESK").stat().st_mtime
+    run("run", next(home.glob("xmonad-*-linux")), "--restart", stdout=subprocess.DEVNULL)
+    for _ in range(200):
+        if (home / "run/xmonad/_DESK").stat().st_mtime > before:
+            break
+        time.sleep(0.05)
+    time.sleep(3)
+
+
+try:
+    for size in sys.argv[1:] or ["2560x1440@2", "1920x1080"]:
+        scale = float(size.partition("@")[2] or 1)
+        if run("start", size, stdout=open(out / "desk.log", "w"), stderr=subprocess.STDOUT).returncode:
+            sys.exit("FAILED: the desktop did not start\n" + (out / "desk.log").read_text()[-3000:])
+        for title in ("Yazi: Kanazawa", "nvim places.md", "A letter to everyone who asked what this desktop is made of, and why it is made so", "~/kazahana", "Calendar", "Slow Honey", "Notes"):
+            window(title)
+        time.sleep(1)
+        for theme in THEMES:
+            letters(f"{theme}-{size}-letters", scale, wear(theme)["accent"])
+        jump()
+        key("logo", "g"); time.sleep(0.8)
+        key("a"); time.sleep(0.6)  # the seventh, in the stack
+        for _ in range(2):
+            key("logo", "ctrl", "i")
+            time.sleep(1)
+        for theme in THEMES:
+            data, name = wear(theme), f"{theme}-{size}"
+            tabs(f"{name}-tabs", scale, data["accent"], "in the theme's accent")
+            place, was = [front()[k] for k in "xywh"], front()["title"]
+            key("logo", "ctrl", "period"); time.sleep(0.5)
+            say(front()["title"] != was and [front()[k] for k in "xywh"] == place, f"{name}: another tab, in the same place")
+            run("say", "accent green")
+            time.sleep(1.5)
+            tabs(f"{name}-green", scale, data["colours"][data["wears"]["green"]], "a new accent while the tabs are up")
+            if theme == THEMES[0]:
+                restart()
+                tabs(f"{name}-again", scale, data["colours"][data["wears"]["green"]], "after a restart")
+        run("stop")
+finally:
+    run("stop")
+sys.exit(bad)

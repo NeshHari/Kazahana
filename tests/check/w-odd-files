@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Files from somewhere with names that mislead: a .desktop file is not opened from the search, the launcher or the shelf, and a line break in a name stays in its row.
+#
+# Only xdg-open and notify-send are stand-ins, which write down what they were given.
+here=$(cd "$(dirname "$0")" && pwd)
+seed=$(mktemp -d) did=$seed/did; mkdir -p "$seed/bin" "$seed/home/Downloads"; : >"$did"
+for p in xdg-open notify-send; do printf '#!/bin/sh\n{ printf "%s"; printf " [%%s]" "$@"; echo; } >>"%s"\n' $p "$did" >"$seed/bin/$p"; chmod +x "$seed/bin/$p"; done
+d=$seed/home/Downloads
+printf '[Desktop Entry]\nType=Application\nName=Invoice\nExec=touch %s/ran\n' "$seed" | tee "$d/Invoice qwy.pdf.desktop" >"$d/Bill QWZ.DESKTOP"; mkdir "$d/folder qwf.desktop"; echo a >"$d/plain qwp.txt"
+echo a >"$d/"$'odd\nsecond line\nthird qwb.txt'; echo a >"$d/odd second line third qwd.txt"; echo b >"$d/other qwb.txt"; echo b >"$d/other qwd.txt"; touch -d "3 days ago" "$d"/*qw[bd]*
+export DESK_PATH=$seed/bin DESK_HOME=$seed/home
+. "$here/common.sh"
+begin 1600x1000
+trap '"$desk" stop; rm -rf "$seed"' EXIT
+got() { grep -qF -- "$1" "$did"; }
+# Looks for a word in the search or the launcher, and presses Enter once that file is there.
+enter() { "$desk" say "$1"; "$desk" keyed "$1" || true; key "$2"; sleep 1.6; [ -z "${3:-}" ] || "$desk" shot "$out/$3.png"; key -k Return; }
+refused() { wait_ got "[$1 was not opened]" || fail "$2: it does not say that $1 was not opened: $(cat "$did")"; ! got "xdg-open" || fail "$2: it opened $1"; : >"$did"; }
+
+enter files "qwy"; refused "Invoice qwy.pdf.desktop" "the search"
+enter files "qwz"; refused "Bill QWZ.DESKTOP" "the search"
+enter launcher "invoice qwy"; refused "Invoice qwy.pdf.desktop" "the launcher"
+enter files "qwp"; wait_ got "xdg-open [$dir/home/Downloads/plain qwp.txt]" || fail "a plain file is not opened: $(cat "$did")"; : >"$did"
+shelf() { "$desk" run qs ipc -c island call shelf state | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("chosen") != sys.argv[1])' "$1"; }
+"$desk" say shelf; sleep 1; key -k 4; sleep 0.4
+for _ in $(seq 8); do ! shelf "Invoice qwy.pdf.desktop" || break; key -k Right; sleep 0.3; done; shelf "Invoice qwy.pdf.desktop" || fail "the file is not on the shelf"
+key -k Return; refused "Invoice qwy.pdf.desktop" "the shelf"
+ok "a .desktop file is not opened, whatever its letters, and it says so"
+
+# Two files twice, once with line breaks in a name and once with spaces: but for a b and a d, the rows have to look the same.
+rows() { "$desk" say files; "$desk" keyed files || true; key "$1"; sleep 1.6; rest; "$desk" shot "$out/$1.png"; key -k Escape; key -k Escape; sleep 0.6; }
+rows qwb; rows qwd
+far=$(magick "$out/qwb.png" "$out/qwd.png" -alpha off -crop 610x100+490+95 +repage -compose difference -composite -threshold 4% -format '%[fx:round(mean*w*h)]' info:); echo "$far" >"$out/far"
+[ "$far" -gt 0 ] && [ "$far" -lt 400 ] || fail "$far points of the rows differ: a line break in a name is drawn outside its row"
+ok "a name with line breaks stays in its row"
+clean

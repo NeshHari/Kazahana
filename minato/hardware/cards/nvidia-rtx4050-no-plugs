@@ -1,0 +1,23 @@
+# NVIDIA GeForce RTX 4050 for laptops, NVIDIA's own driver: a card without any plugs; Linux 6.9.9
+# from drmdb.emersion.fr, snapshot c9ea10f99358 (MIT, the contributors of drmdb)
+driver nvidia-drm|NVIDIA DRM driver|0 0 0
+cap ADDFB2_MODIFIERS 1
+cap ASYNC_PAGE_FLIP 1
+cap CRTC_IN_VBLANK_EVENT 1
+cap CURSOR_HEIGHT 64
+cap CURSOR_WIDTH 64
+cap DUMB_BUFFER 1
+cap DUMB_PREFERRED_DEPTH 24
+cap DUMB_PREFER_SHADOW 1
+cap PAGE_FLIP_TARGET 1
+cap PRIME 3
+cap SYNCOBJ 1
+cap SYNCOBJ_TIMELINE 1
+cap TIMESTAMP_MONOTONIC 1
+cap VBLANK_HIGH_CRTC 1
+client ASPECT_RATIO 1
+client ATOMIC 1
+client STEREO_3D 1
+client UNIVERSAL_PLANES 1
+client WRITEBACK_CONNECTORS 1
+

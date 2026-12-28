@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# The moon of a living wallpaper stands where the clock has it. The other checks set ISLAND_LIVING_HOUR, this one must not.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+# A zone in which it is about nine, so that the moon is well to the left of its place at noon and midnight.
+behind=$((10#$(date -u +%H) - 9)); [ $behind -ge -14 ] && [ $behind -le 12 ] || behind=$((behind - 24))
+export TZ=Etc/GMT$([ $behind -lt 0 ] && echo $behind || echo +$behind)
+DESK_ENV="TZ=$TZ" begin 1280x800
+mkdir -p "$dir/home/.local/state/xw"; echo ukiyo >"$dir/home/.local/state/xw/theme"; "$desk" say theme ukiyo
+want=$(node --input-type=module -e "import { hour, hourArc, moon } from '$repo/quickshell/.config/quickshell/island/door/place.mjs'; console.log(moon({ name: 'yoake' }, 1280, 800, hourArc(hour(null, new Date())), true).x)")
+for _ in $(seq 40); do
+  sleep 0.5; "$desk" shot "$out/moon.png"
+  # The middle of the one large bright field below the bar.
+  got=$(magick "$out/moon.png" -crop 1280x500+0+60 +repage -colorspace Gray -threshold 80% -define connected-components:verbose=true -define connected-components:area-threshold=2000 -connected-components 8 null: | awk '$5 ~ /255|white/ { print $3; exit }')
+  [ -n "$got" ] && awk -v a="${got%%,*}" -v b="$want" 'BEGIN { exit !(a - b < 6 && b - a < 6) }' && { ok "at $(date +%H:%M) the moon is at ${got%%,*} of 1280, as it should be"; clean; exit; }
+done
+fail "at $(date +%H:%M) the moon is at ${got%%,*} of 1280, not at $want"

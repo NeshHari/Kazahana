@@ -1,0 +1,57 @@
+title: Updates
+group: Every day
+order: 347
+says: `watari update` builds the new version next to the one you are using, tests it, and switches at your next login. One command goes back.
+find: signed signature key trust update upgrade version new release rollback back downgrade git pull steady newest daily check automatic
+version: yes
+---
+```sh
+watari update
+```
+
+It works from any folder. You see what is new, it builds while you keep working, and it asks for your password only once the new version is built and starts. Until you log out nothing changes.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `watari update look` | tells you what is new and installs nothing |
+| `watari update` | installs the next version, which starts with your next login |
+| `watari update back` | goes back to the version before, without building anything. Also from the next login |
+| `watari update steady` | finished, signed versions only. This is the default |
+| `watari update newest` | every change, even one made today. Not signed |
+| `watari update daily on` | looks once a day and tells you. Never installs anything by itself, and is off until you turn it on |
+
+The settings ({M-M1-,}) have the same under "Version": look, update, go back, finished versions only, look every day.
+
+## Why It Cannot Leave You Halfway
+
+A version is one folder, and `now` is a link to the one in use:
+
+```text
+/usr/local/lib/kazahana/0.1.0-1a2b3c4d/
+/usr/local/lib/kazahana/0.2.0-5e6f7a8b/
+/usr/local/lib/kazahana/now             -> 0.2.0-5e6f7a8b
+```
+
+- **The switch is one rename.** The config files follow at the next login, before a desktop starts. A session has the same version from start to end.
+- **A power cut does no harm.** Whatever was interrupted is finished at the next login. If that fails, it is undone, the old version runs, and it tells you why.
+- **Nor does a full disk.** If even the way back fails, both versions of every file are kept, `watari doctor` says what is wrong, and the next login goes on from there.
+- **It is tried first.** If the new version does not build or does not start, nothing was changed.
+
+## Your Own Changes
+
+- [Your config files](settings#user-config-files) and the parts you [left out](leave-out) are never touched.
+- If you edited a file in the cloned folder and the new version changes it too, yours stays, nothing is updated, and you get the commands to put yours aside. A file you save at the very moment of the switch counts as yours too.
+- If you changed the source, `./setup.sh again` builds and installs what is in the folder.
+- If a new version needs another package, it names it and stops.
+
+## Where Updates Come From
+
+From the address that git calls `origin` in the cloned folder: the one you cloned from, unless you changed it. `watari update look` names it. It must be https, ssh or a folder on your own disk, a version must continue the history you already have, and a finished version must be part of `main` there. A rewritten history is refused.
+
+Every finished version is signed. Watari checks that with the key that came with the version you have, before anything new is built or run. So someone who takes over the address cannot send you a version, and a changed one is refused. If you see "It was not taken", look at the repository's page before you do anything by hand.
+
+`watari update newest` brings changes that are not signed. With it, whoever can write to that address decides what runs on your computer, just as with the first clone.
+
+A fork signs with a key of its own. To switch to one, pull it by hand and run `./setup.sh again`. What an update sends is on the [privacy page](privacy).

@@ -1,0 +1,216 @@
+/* ---------------------------------------------------------------- The parts: the picture of all of them */
+/* What a drawing does when its name is chosen goes by one number, on the part's own spring. */
+@property --p { syntax: "<number>"; inherits: true; initial-value: 0; }
+.bay { position: relative; }
+.parts { container: parts / inline-size; border-radius: 1.6rem; overflow: hidden; isolation: isolate; background: linear-gradient(color-mix(in srgb, var(--ground), var(--link) 14%), var(--ground) 62%); box-shadow: 0 0 0 1px var(--rest), var(--shadow); }
+.scene { width: 100%; height: auto; }
+.scene.tall { display: none; }
+.scene .sun { fill: color-mix(in srgb, var(--ground), var(--link) 20%); }
+.scene .far { fill: color-mix(in srgb, var(--ground), var(--link) 26%); }
+.scene .sea { fill: color-mix(in srgb, var(--ground), var(--link) 17%); }
+.scene .sea.b { fill: color-mix(in srgb, var(--ground), var(--link) 11%); }
+.scene .sea.c { fill: color-mix(in srgb, var(--ground), var(--link) 6%); }
+.scene .rock { fill: color-mix(in srgb, var(--ground), var(--ink) 20%); }
+.scene .rock.near { fill: color-mix(in srgb, var(--ground), var(--ink) 13%); }
+.scene .pine { fill: color-mix(in srgb, var(--ground), var(--ink) 34%); stroke: color-mix(in srgb, var(--ground), var(--ink) 34%); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.scene .shores text { font: 400 15px var(--text); fill: color-mix(in srgb, var(--soft), var(--ink) 60%); text-anchor: middle; }
+.scene .shores text:last-child { text-anchor: start; }
+.scene .win { fill: var(--ground); stroke: var(--rest); stroke-width: 1.5; }
+.scene .win.lit { stroke: var(--lead); stroke-width: 2.5; }
+.scene .bar { fill: color-mix(in srgb, var(--ground), var(--ink) 34%); }
+.p { --p: 0; transition: --p var(--flow-t) var(--flow-way); }
+.p { cursor: pointer; } .p-kazahana { pointer-events: none; }
+.p g, .p path, .p ellipse, .p circle { transform-box: view-box; }
+
+/* Kazahana: it snows a little more. */
+.p-kazahana circle { fill: white; opacity: calc(0.55 + 0.4 * var(--p)); translate: calc(var(--p) * (10px + var(--n) * 5px)) calc(var(--p) * (30px + var(--n) * 13px)); }
+.p-kazahana { transition: --p var(--calm-t) var(--calm-way); }
+/* Onogoro: the only thing here that shines. The pill grows, and another drop falls. */
+.p-onogoro .body { fill: var(--ground); stroke: var(--lead); stroke-width: 2; }
+.p-onogoro .glow { fill: var(--lead); opacity: calc(0.4 + 0.3 * var(--p)); filter: blur(14px); }
+.p-onogoro .dot { fill: var(--lead); } .p-onogoro .bar { fill: var(--ink); } .p-onogoro .soft { fill: var(--soft); }
+.p-onogoro :is(.body, .glow) { transform: scale(calc(1 + 0.16 * var(--p)), calc(1 + 0.3 * var(--p))); }
+.p-onogoro { transition: --p var(--drop-t) var(--drop-way); }
+.p-onogoro .fell path { fill: var(--link); opacity: 0.75; translate: 0 calc(var(--p) * 26px); }
+/* Shabon: up they go. */
+.p-shabon .film { fill: color-mix(in srgb, var(--ground), transparent 30%); }
+.p-shabon .rim { fill: none; stroke: color-mix(in srgb, var(--link), white 30%); stroke-width: 2; opacity: 0.85; }
+.p-shabon .shine { fill: none; stroke: white; stroke-width: 4; stroke-linecap: round; opacity: 0.75; }
+.p-shabon .b { translate: 0 calc(var(--p) * (-10px - var(--n) * 9px)); }
+/* These are drawn by <use>, which does not see what is round it: so the class stands alone. */
+.s0 { fill: color-mix(in srgb, var(--ground), var(--link) 38%); } .s1 { fill: color-mix(in srgb, var(--lead), white 35%); } .s2 { fill: color-mix(in srgb, var(--ground), var(--link) 60%); } .s3 { fill: color-mix(in srgb, var(--ground), var(--link) 24%); }
+/* Suikin: the drop lands, and the jar rings. */
+.p-suikin .clay { fill: color-mix(in srgb, var(--ground), var(--ink) 40%); } .p-suikin .air { fill: var(--ground); }
+.p-suikin .pool { fill: color-mix(in srgb, var(--ground), var(--link) 45%); } .p-suikin .bead { fill: var(--link); translate: 0 calc(var(--p) * 38px); }
+.p-suikin .ring path { fill: none; stroke: var(--link); stroke-width: 2.4; stroke-linecap: round; opacity: calc(0.28 - var(--n) * 0.08 + var(--p) * 0.6); }
+/* Shibuki: the wave breaks harder. */
+.p-shibuki .foam { fill: color-mix(in srgb, white, var(--link) 16%); opacity: 0.85; }
+.p-shibuki .spray ellipse { fill: var(--link); translate: calc(var(--dx) * var(--p) * 0.55px) calc(var(--dy) * var(--p) * 0.55px); }
+.p-shibuki { transition: --p var(--drop-t) var(--drop-way); }
+/* Watari: over to the other shore. */
+.p-watari .hull { fill: color-mix(in srgb, var(--ground), var(--ink) 46%); }
+.p-watari .mast { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; }
+.p-watari .wake { fill: none; stroke: color-mix(in srgb, var(--ink), white 30%); stroke-width: 2; stroke-dasharray: 1 11; stroke-linecap: round; opacity: 0.55; }
+.p-watari .boat { translate: calc(var(--p) * 74px) calc(var(--p) * -14px); }
+.p-watari .birds { fill: none; stroke: var(--ink); stroke-width: 2.4; stroke-linecap: round; opacity: 0.7; translate: calc(var(--p) * 60px) calc(var(--p) * -16px); }
+.p-watari { transition: --p var(--calm-t) var(--calm-way); }
+/* Minato: the windows bob on the water. */
+.p-minato .shore { fill: color-mix(in srgb, var(--ground), var(--ink) 26%); }
+.p-minato .pier { fill: none; stroke: color-mix(in srgb, var(--ground), var(--ink) 50%); stroke-width: 6; stroke-linecap: round; }
+.p-minato .moored g { translate: 0 calc(var(--p) * (-14px + var(--n) * 5px)); }
+.p-minato { transition: --p var(--drop-t) var(--drop-way); }
+/* Uneri: a longer, higher wave. */
+.p-uneri .swell { fill: color-mix(in srgb, var(--ground), var(--link) 25%); }
+.p-uneri .crest { fill: none; stroke: var(--link); stroke-width: 2.5; opacity: 0.8; }
+.p-uneri path { transform: translateX(calc(var(--p) * -70px)) scaleY(calc(1 + 0.34 * var(--p))); }
+.p-uneri { transition: --p var(--calm-t) var(--calm-way); }
+/* Seseragi: the water runs. */
+.p-seseragi path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.p-seseragi .stream { stroke: color-mix(in srgb, var(--ground), var(--link) 62%); stroke-width: 13; }
+.p-seseragi .run { stroke: color-mix(in srgb, var(--link), white 45%); stroke-width: 4; stroke-dasharray: 0.16 0.09; stroke-dashoffset: calc(var(--p) * -1); opacity: 0.85; }
+.p-seseragi { transition: --p 0.9s var(--calm-way); }
+/* Utakata: more of them, for a moment. */
+.p-utakata .foam { fill: color-mix(in srgb, var(--link), transparent 78%); stroke: color-mix(in srgb, var(--ink), white 30%); stroke-width: 1.6; translate: 0 calc(var(--p) * (var(--n) * -2.4px)); }
+.p-utakata { transition: --p var(--drop-t) var(--drop-way); }
+/* Yutori: the tide comes in. */
+.p-yutori .pole, .p-yutori .notch { fill: none; stroke: color-mix(in srgb, var(--ground), var(--ink) 55%); stroke-width: 5; stroke-linecap: round; }
+.p-yutori .tide path { fill: none; stroke: color-mix(in srgb, var(--ink), white 30%); stroke-width: 2.4; stroke-linecap: round; }
+.p-yutori .tide circle { fill: var(--link); }
+.p-yutori .tide { translate: 0 calc(-28px - var(--p) * 60px); }
+.p-yutori { transition: --p var(--calm-t) var(--calm-way); }
+
+/* What one gives another: a run of water from here to there. */
+.flow { fill: none; stroke: var(--link); stroke-width: 3.5; stroke-linecap: round; stroke-dasharray: 1 1; stroke-dashoffset: 1; opacity: 0; transition: stroke-dashoffset var(--calm-t) var(--calm-way), opacity var(--still-t); }
+
+.parts ul { list-style: none; margin: 0; padding: 0; }
+.parts li { position: absolute; left: var(--x); top: var(--y); margin: 0; }
+.parts li a { display: block; white-space: nowrap; padding: 0.3rem 0.7rem 0.35rem; margin: -0.3rem -0.7rem; border-radius: 1rem; color: var(--ink); text-decoration: none; line-height: 1.2; transition: background var(--still-t); }
+.parts li b { font: 400 clamp(0.95rem, 2.1cqi, 1.7rem) / 1.15 var(--head); letter-spacing: var(--apart); }
+.parts li [lang=ja] { color: color-mix(in srgb, var(--link), var(--ink) 35%); font-size: clamp(0.66rem, 1.3cqi, 1.05rem); white-space: nowrap; margin-left: 0.15em; }
+.parts li small { display: block; font-size: clamp(0.76rem, 1.25cqi, 1rem); color: color-mix(in srgb, var(--soft), var(--ink) 60%); white-space: nowrap; }
+.parts li a:is(:hover, :focus-visible) { background: var(--ground); }
+.parts li a:is(:hover, :focus-visible) small { color: var(--ink); }
+.nest { position: absolute; left: 50%; top: 45.4%; width: 11.5%; aspect-ratio: 190 / 150; translate: -50% -92%; }
+.nest canvas { width: 100%; height: 100%; }
+/* Under the picture, one line for the name that is chosen. All of them lie in one place, so its height stays. */
+.tale { display: grid; background: var(--ground); border-top: 1px solid var(--rest); padding: 0.8rem 1.6rem; }
+.tale p { grid-area: 1 / 1; align-self: center; justify-self: center; text-align: center; max-width: 52rem; font-size: 0.97rem; line-height: 1.5; text-wrap: balance; opacity: 0; transition: opacity var(--still-t); }
+.tale b { font-family: var(--head); font-weight: 400; color: var(--link); }
+.tale .t- { opacity: 1; color: var(--soft); }
+.parts:is([data-at], :has(a[data-p]:is(:hover, :focus-visible))) .t- { opacity: 0; }
+@container parts (max-width: 640px) {
+	.scene.wide { display: none; } .scene.tall { display: block; }
+	.parts li { left: var(--u); top: var(--v); }
+	.parts li b { font-size: clamp(0.9rem, 5.3cqi, 1.5rem); } .parts li [lang=ja] { font-size: clamp(0.68rem, 3.6cqi, 1.1rem); } .parts li small { font-size: clamp(0.75rem, 3.9cqi, 1.05rem); }
+	.nest { top: 35.9%; width: 30%; }
+	.tale { display: none; }
+}
+
+/* ---------------------------------------------------------------- The opening of a part */
+.hero.part { display: grid; gap: clamp(1.2rem, 2.4vw, 2.4rem) clamp(1.5rem, 4vw, 4.5rem); align-content: center; align-items: center; padding: calc(var(--under) + 0.9rem) clamp(0.4rem, 3vw, 4rem) clamp(1.6rem, 4vh, 3rem); min-height: min(92vh, 62rem); grid-template: "family" auto "name" auto "alive" auto "origin" auto / minmax(0, 1fr); }
+.hero.part > * { min-width: 0; }
+.family { grid-area: family; justify-self: center; max-width: 100%; }
+.family ul { list-style: none; padding: 0.3rem; margin: 0; display: flex; gap: 0.1rem; border-radius: 1.4rem; background: var(--ground); box-shadow: 0 0 0 1px var(--rest); overflow-x: auto; scrollbar-width: none; }
+.family li { margin: 0; }
+.family a { position: relative; display: grid; place-items: center; align-content: center; height: 2.9rem; padding: 0 0.75rem; border-radius: 1.1rem; color: var(--soft); text-decoration: none; font-size: 0.86rem; white-space: nowrap; transition: color var(--still-t), background var(--still-t); }
+.family b { font-weight: var(--bold); line-height: 1.25; } .family [lang=ja] { font-size: 0.8em; line-height: 1.25; }
+.family a:hover { color: var(--ink); background: var(--over); }
+.family [aria-current] { color: var(--on); isolation: isolate; }
+.family [aria-current]:hover { color: var(--on); background: none; }
+.family [aria-current]::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--lead); }
+.part .name { grid-area: name; justify-self: center; position: relative; padding-left: calc(var(--big) * 1.32); min-height: calc(var(--big) * var(--tall, 2) * 1.04); display: flex; flex-direction: column; justify-content: center; --big: min(clamp(3.1rem, 6.4vw, 7rem), 17rem / var(--tall)); text-align: left; }
+.hero.part h1 { display: block; position: static; font-size: clamp(2.4rem, 5.4vw, 5.4rem); }
+.hero.part h1 .sign { position: absolute; left: 0; top: 50%; translate: 0 -50%; writing-mode: vertical-rl; white-space: nowrap; font-size: var(--big); line-height: 1.16; letter-spacing: 0; color: var(--link); filter: drop-shadow(0 0 0.05em var(--ground)) drop-shadow(0 0 0.2em var(--ground)); }
+.part .said { font-size: 1.05rem; color: var(--over-wall); letter-spacing: 0.04em; margin-top: 0.55rem; filter: drop-shadow(0 0 0.2em var(--ground)) drop-shadow(0 0 0.5em var(--ground)); }
+.hero.part .says { margin-top: 1rem; }
+.part .alive_ { grid-area: alive; }
+.part .try { text-align: center; font-size: 0.97rem; margin: 0.9rem auto 0; max-width: 40em; text-wrap: balance; filter: drop-shadow(0 0 0.2em var(--ground)) drop-shadow(0 0 0.5em var(--ground)) drop-shadow(0 0 1em var(--ground)); }
+:root:not(.js) [data-piece] + .try { display: none; }
+.stage:not([data-alive]) .instead { background: var(--ground); padding: 1rem 1.3rem; border-radius: 1.2rem; }
+.part .origin { grid-area: origin; display: grid; gap: 0.7rem 2.6rem; font-size: 1.05rem; }
+.part .origin p { border-left: 3px solid var(--lead); padding: 0.1rem 0 0.1rem 1rem; max-width: 34em; text-wrap: pretty; filter: drop-shadow(0 0 0.2em var(--ground)) drop-shadow(0 0 0.5em var(--ground)) drop-shadow(0 0 1em var(--ground)); }
+.part .origin p + p { border-color: var(--rest); }
+.stage .pool, .stage .pool.tall { background: none; box-shadow: none; border-radius: 0; overflow: visible; }
+
+/* Side by side where there is room; every part in its own order. */
+@media (min-width: 900px) {
+	.hero.part { grid-template: "family family" auto "name alive" 1fr "origin alive" auto / minmax(0, 5fr) minmax(0, 7fr); }
+	.part .name { align-self: end; justify-self: start; } .part .origin { align-self: start; }
+	/* On the other side: Utakata, Uneri, Enaga, Suikin. */
+	:is([data-page=utakata], [data-page=uneri], [data-page=enaga], [data-page=suikin]) .part { grid-template: "family family" auto "alive name" 1fr "alive origin" auto / minmax(0, 7fr) minmax(0, 5fr); }
+	/* What needs the whole width: the crossing, the strand, the stream, and all of them together. */
+	:is([data-page=watari], [data-page=shabon], [data-page=seseragi], [data-page=kazahana]) .part { grid-template: "family" auto "name" auto "alive" auto "origin" auto / minmax(0, 1fr); }
+	:is([data-page=watari], [data-page=shabon], [data-page=seseragi], [data-page=kazahana]) .part .origin { grid-template-columns: 1fr 1fr; justify-self: center; }
+	:is([data-page=watari], [data-page=shabon], [data-page=seseragi], [data-page=kazahana]) .part .name { align-self: center; justify-self: center; }
+	/* The island hangs at the top, and its word stands below, where the drops land. */
+	[data-page=onogoro] .part { grid-template: "family" auto "alive" auto "name" auto "origin" auto / minmax(0, 1fr); }
+	[data-page=onogoro] .part .name { justify-self: center; }
+	[data-page=onogoro] .part .origin { grid-template-columns: 1fr 1fr; justify-self: center; }
+	/* Room to spare. */
+	[data-page=yutori] .part { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); column-gap: clamp(3rem, 12vw, 15rem); }
+}
+[data-page=kazahana] .alive_ :is(.parts, .try) { margin-inline: auto; }
+[data-page=kazahana] .alive_ .parts { width: min(100%, max(40rem, (100vh - 28rem) * 1.714)); }
+
+/* All of them, one under the other */
+.roll { list-style: none; padding: 0 !important; }
+.roll > li { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); gap: 0.4rem 2rem; padding: 1.7rem 0; margin: 0 !important; }
+.roll > li::before { content: none !important; }
+.roll > li + li { border-top: 1px solid var(--rest); }
+.roll > li > a { display: grid; grid-template-columns: 3.4rem 1fr; column-gap: 0.9rem; align-content: start; color: var(--ink); text-decoration: none; }
+.roll .sign { grid-row: 1 / span 3; writing-mode: vertical-rl; font-size: 2.1rem; line-height: 1.2; color: var(--link); justify-self: center; }
+.roll b { font: 400 1.75rem / 1.2 var(--head); letter-spacing: var(--apart); }
+.roll i { font-style: normal; color: var(--soft); font-size: 0.95rem; }
+.roll > li > a:hover b { color: var(--link); }
+.roll .word { color: var(--soft); margin-top: 0.5rem; }
+.roll .for { margin-top: 0.8rem; font-weight: var(--bold); font-size: 0.95rem; }
+.roll ul { font-size: 0.97rem; }
+@media (max-width: 640px) { .roll > li { grid-template-columns: minmax(0, 1fr); } }
+
+/* Connections, and the next part */
+.between { margin-top: 4.2rem; } .between h2 { margin: 0; }
+.between > div { display: grid; gap: 1.8rem 2.4rem; margin-top: 1.2rem; }
+@media (min-width: 760px) { .between > div:has(> div + div) { grid-template-columns: 1fr 1fr; } .between > div > div:only-child ul { columns: 2; column-gap: 2.4rem; } .between li { break-inside: avoid; } }
+.between h3 { font-size: 1.1rem; margin: 0 0 0.6rem; }
+.between ul { list-style: none; padding: 0 !important; }
+.between ul > li::before { content: none !important; }
+.between li { padding-bottom: 0.7rem; margin: 0 !important; }
+.between a { color: var(--ink); text-decoration: none; } .between a:hover { color: var(--link); }
+.between a b { font-weight: var(--bold); } .between a [lang=ja] { color: var(--link); font-size: 0.85em; }
+.between li > span { display: block; color: var(--soft); font-size: 0.97rem; }
+.onward { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 0 1.4rem; margin-top: 3.4rem !important; padding: 1.3rem 1.8rem; border-radius: 1.6rem; background: var(--raised); box-shadow: inset 0 0 0 1px var(--rest); color: var(--ink); text-decoration: none; transition: background var(--still-t), transform var(--drop-t) var(--drop-way); }
+.onward small, .onward .what { color: var(--soft); font-size: 0.97rem; }
+.onward b { font: 400 1.9rem / 1.25 var(--head); letter-spacing: var(--apart); grid-column: 1; }
+.onward .what { grid-column: 1; }
+.onward .sign { grid-area: 1 / 2 / span 3; color: var(--link); font-size: 2.7rem; line-height: 1.1; white-space: nowrap; }
+.onward:hover { background: var(--over); } .onward:active { transform: scale(0.98); }
+@media (max-width: 640px) { .onward { grid-template-columns: minmax(0, 1fr); } .onward .sign { grid-area: 1 / 1; justify-self: end; font-size: 1.5rem; } }
+
+/* A name in a text: quiet, as there are many. */
+a.part { color: inherit; text-decoration-line: underline; text-decoration-style: dotted; text-decoration-color: var(--link); }
+a.part:hover { color: var(--link); }
+a.part [lang=ja] { font-size: 0.82em; color: var(--link); }
+
+/* The crossing: the sign that was pressed goes ahead and becomes the sign of the next page. */
+.goes .hero .sign, .crosses { view-transition-name: sign; }
+.goes .family [aria-current] { view-transition-name: here; }
+.leaves .hero .sign { view-transition-name: none; }
+::view-transition-old(sign), ::view-transition-new(sign) { width: 100%; height: 100%; object-fit: contain; }
+::view-transition-group(sign) { animation-duration: var(--calm-t); animation-timing-function: var(--calm-way); z-index: 3; }
+::view-transition-group(here) { animation-duration: var(--flow-t); animation-timing-function: var(--flow-way); z-index: 2; }
+
+/* Onogoro's own opening: the pill, and the drops that fall from it. --open goes from 0 to 1, and past it for a moment. */
+.drops { position: relative; height: clamp(17rem, 38vh, 26rem); touch-action: manipulation; cursor: pointer; }
+.drops canvas { position: absolute; top: 0; left: calc(50% - 50vw); width: 100vw; height: 100%; }
+.hangs { --open: 0; position: absolute; top: 0.4rem; left: 50%; overflow: hidden; padding: 0; width: calc(17rem + var(--open) * 4rem); height: calc(3.4rem + var(--open) * 12.4rem); translate: -50% var(--dip, 0); border: 0; border-radius: calc(1.7rem + var(--open) * 0.2rem); background: var(--ground); color: var(--ink); box-shadow: 0 0 0 1.5px var(--rest), var(--shadow); }
+.hangs .hour { position: absolute; inset: 0 0 auto; height: 3.4rem; display: flex; align-items: center; justify-content: center; gap: 0.8rem; white-space: nowrap; opacity: calc(1 - 2.5 * var(--open)); }
+.hangs b { font: 400 1.25rem var(--head); } .hangs .hour span { color: var(--soft); }
+.hangs i { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--lead); }
+.month { position: absolute; inset: 0.9rem 1.2rem; display: grid; grid-template-columns: repeat(7, 1fr); align-content: start; gap: 0.15rem 0; font-size: 0.86rem; line-height: 1.75rem; text-align: center; opacity: calc(2 * var(--open) - 1); }
+.month strong { grid-column: 1 / -1; font: 400 1.1rem / 1.6 var(--head); } .month small { color: var(--soft); }
+.month .now { justify-self: center; width: 1.75rem; border-radius: 50%; background: var(--lead); color: var(--on); }
+@media print { .family, .stage, .try, .onward, .scene, .nest, .tale { display: none !important; } }
+.version { color: var(--over-wall); margin-top: 0.7rem; filter: drop-shadow(0 0 0.3em var(--ground)) drop-shadow(0 0 0.6em var(--ground)); } .version a { color: inherit; }
+.when { color: var(--soft); margin-top: 0.2rem !important; }
+/* The bird's picture is wider than the bird, and wider than a phone. */
+@media (max-width: 40em) { #desk[data-page=enaga] { overflow-x: clip; } }

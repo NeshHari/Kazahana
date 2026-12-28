@@ -1,0 +1,11 @@
+-- Written by themes/build from themes/*.toml. Change that, not this.
+return {
+  ["dark"] = { focus = "rgba(89b4faff)", unfocus = "rgba(313244ff)", tab = "rgba(b4befeff)", tab_rest = "rgba(45475aff)", ground = "rgba(11111bff)", urgent = "rgba(f38ba8ff)", text = "rgba(cdd6f4ff)", shadow = { range = 30, offset = { 0, 12 }, color = "rgba(000000e6)" } },
+  ["light"] = { focus = "rgba(1e66f5ff)", unfocus = "rgba(ccd0daff)", tab = "rgba(7287fdff)", tab_rest = "rgba(bcc0ccff)", ground = "rgba(eff1f5ff)", urgent = "rgba(d20f39ff)", text = "rgba(4c4f69ff)", shadow = { range = 24, offset = { 0, 8 }, color = "rgba(4c4f6952)" } },
+  ["ukiyo"] = { focus = "rgba(ecd386ff)", unfocus = "rgba(1b3547ff)", tab = "rgba(ecd386ff)", tab_rest = "rgba(2a475bff)", ground = "rgba(07131cff)", urgent = "rgba(eea25eff)", text = "rgba(ebe3d2ff)", shadow = { range = 30, offset = { 0, 12 }, color = "rgba(000000e6)" } },
+  ["ukiyo-light"] = { focus = "rgba(b3321fff)", unfocus = "rgba(ddd5c6ff)", tab = "rgba(6c5400ff)", tab_rest = "rgba(cdc5b7ff)", ground = "rgba(f3ecdfff)", urgent = "rgba(a54e2fff)", text = "rgba(2b2830ff)", shadow = { range = 24, offset = { 0, 8 }, color = "rgba(2b283047)" } },
+  ["rose-pine"] = { focus = "rgba(ebbcbaff)", unfocus = "rgba(33304aff)", tab = "rgba(c4a7e7ff)", tab_rest = "rgba(403d52ff)", ground = "rgba(191724ff)", urgent = "rgba(eb6f92ff)", text = "rgba(e0def4ff)", shadow = { range = 30, offset = { 0, 12 }, color = "rgba(000000e6)" } },
+  ["rose-pine-light"] = { focus = "rgba(c96f6bff)", unfocus = "rgba(dfdad9ff)", tab = "rgba(907aa9ff)", tab_rest = "rgba(cecacdff)", ground = "rgba(faf4edff)", urgent = "rgba(ad546dff)", text = "rgba(464261ff)", shadow = { range = 24, offset = { 0, 8 }, color = "rgba(46426147)" } },
+  ["gruvbox"] = { focus = "rgba(e78a4eff)", unfocus = "rgba(32302fff)", tab = "rgba(d8a657ff)", tab_rest = "rgba(3c3836ff)", ground = "rgba(1d2021ff)", urgent = "rgba(ea6962ff)", text = "rgba(ddc7a1ff)", shadow = { range = 30, offset = { 0, 12 }, color = "rgba(000000e6)" } },
+  ["gruvbox-light"] = { focus = "rgba(b94c08ff)", unfocus = "rgba(e5d5adff)", tab = "rgba(9e5f04ff)", tab_rest = "rgba(ddccabff)", ground = "rgba(fbf1c7ff)", urgent = "rgba(bf4343ff)", text = "rgba(4f3829ff)", shadow = { range = 24, offset = { 0, 8 }, color = "rgba(4f382947)" } },
+}

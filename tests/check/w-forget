@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# what panels, programs and emoji are used often can be forgotten in the launcher: not by one Enter, nor by Escape, but by a second Enter
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+now=$(date +%s%3N) state=$dir/home/.local/state/island.json; mkdir -p "${CHECK_OUT:=$(mktemp -d)}"; export CHECK_OUT; out=$CHECK_OUT/${0##*/}
+printf '{"used":{"org.a.program":{"n":4,"at":%s},"e-🙂":{"n":3,"at":%s}},"opened":{"music":{"at":%s,"n":[1,2,3,4]}},"pins":["org.a.program"]}' "$now" "$now" "$now" >"$CHECK_OUT/remembered.json"
+DESK_STATE=$CHECK_OUT/remembered.json begin 1600x1000
+# Of the three: how many are there. What the check does itself (the row that is chosen) is none of them.
+has() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); u=d.get("used",{}); print(("org.a.program" in u)+("e-🙂" in u)+("music" in d.get("opened",{})))' "$state"; }
+kept() { [ "$(has)" = "$1" ]; }
+row() { "$desk" say launcher; opened launcher; "$desk" keyed launcher; sleep 0.3; key ">forget which panels"; sleep 1; }
+row; shot row; key -k Return; sleep 0.6; opened launcher; shot asked; sleep 0.6
+kept 3 || fail "one Enter forgets already: $(cat "$state")"
+key -k Escape; sleep 0.4; opened launcher; key -k Return; sleep 0.6; opened launcher
+kept 3 || fail "after Escape one Enter is enough: $(cat "$state")"
+key -k Escape; sleep 0.3; key -k Escape; opened ""; sleep 1; kept 3 || fail "Escape forgets: $(cat "$state")"
+ok "one Enter asks, and Escape leaves all as it is"
+row; key -k Return; sleep 4; key -k Return; sleep 1; kept 3 && opened launcher || fail "an Enter long after the first is taken for the second"
+ok "an Enter long after the first only asks again"
+sleep 0.6; key -k Return; opened ""; wait_ kept 0 || fail "it is not all forgotten: $(cat "$state")"
+python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(not (d["used"] == {} and d["opened"] == {} and d["pins"] == ["org.a.program"]))' "$state" || fail "something is left, or more is gone than that: $(cat "$state")"
+ok "the second Enter forgets panels, programs and emoji, and what is pinned stays"
+clean

@@ -1,0 +1,32 @@
+# A program in a sandbox such as Flatpak's (security-context-v1) gets windows, and keys and the
+# clipboard while it has the focus, but nothing that reaches beyond its own windows.
+. "$MINATO_HERE/checks/common"; . "$MINATO_HERE/heard"
+"$try" start 1200x800
+main=$("$try" log | sed -n 's/^minato: WAYLAND_DISPLAY=//p'); door=$TRY_DIR/run/door
+in_box() { "$try" run env WAYLAND_DISPLAY="$door" "$@"; }
+run python3 "$MINATO_HERE/checks/boxed.py" "$main" >"$TRY_DIR/boxed.log" 2>&1 || true
+says() { grep -q "^$1:" "$TRY_DIR/boxed.log" || echo "not said"; sed -n "s/^$1:\( \|\$\)//p" "$TRY_DIR/boxed.log"; }
+is "a program outside sees all of it" "$(says 'outside is missing')" ""
+is "every global is known to be one or the other" "$(says 'nobody has decided about')" ""
+is "one in a sandbox sees nothing beyond its windows" "$(says 'inside sees too much')" ""
+is "and all that it needs for them" "$(says 'inside sees too little')" ""
+is "nor does it get anything by guessing its number" "$(says 'inside gets by guessing')" ""
+is "data written to close_fd does not close the socket" "$(says 'something written shuts nothing')" "fine open"
+is "nor does the end of the program that made it" "$(says 'nor does the end of who made it')" open
+is "closing it does, and who is in stays" "$(says closed)" "shut and who is in stays: fine"
+is "anything but a listening socket is refused" "$(says 'a file') $(says 'a socket nobody listens at') $(says 'a socket of the network')" "thrown out thrown out thrown out"
+is "a socket that breaks ends nobody else" "$(says 'a broken door')" "still there"
+grep -A9 Traceback "$TRY_DIR/boxed.log" || true
+
+run python3 "$MINATO_HERE/checks/boxed.py" door "$door" >"$TRY_DIR/door.log" 2>&1 & until_ grep -q there "$TRY_DIR/door.log"
+rm -f "$TRY_DIR/one.n"; in_box python3 "$MINATO_HERE/checks/tell.py" one '#89b4fa' keys >"$TRY_DIR/one.log" 2>&1 & until_ windows 1; until_ seen_at 600,400 89b4fa
+is "its window is there" "$(at 600,400)" 89b4fa
+sleep 0.5; forget one; o key a; hears "and is typed into" one "key 30 1;key 30 0;"
+# some run for ever if they are allowed to: ended by timeout means it worked
+tried() { local r=0; timeout 3 "$try" run "$@" >/dev/null 2>&1 || r=$?; case $r in 0 | 124) echo works ;; *) echo refused ;; esac; }
+boxed="env WAYLAND_DISPLAY=$door"
+printf secret | run wl-copy; sleep 0.3
+is "from outside: a picture, keys, a watch on the clipboard, the screens, who is there" "$(tried grim "$TRY_DIR/out.png") $(tried wtype -k Shift_L) $(tried wl-paste --watch cat) $(tried wlr-randr) $(tried swayidle timeout 1 true)" "works works works works works"
+is "from inside: nothing of it" "$(tried $boxed grim "$TRY_DIR/in.png") $(tried $boxed wtype -k Shift_L) $(tried $boxed wl-paste --watch cat) $(tried $boxed wlr-randr) $(tried $boxed swayidle timeout 1 true)" "refused refused refused refused refused"
+# clients that guessed a global's name, or passed a bad file, were disconnected
+is "nothing went wrong on the way" "$("$try" log | grep -v 'broke the protocol' | grep -cE 'panicked|failed|could not')" 0

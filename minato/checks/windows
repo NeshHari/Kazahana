@@ -1,0 +1,49 @@
+# Windows, keys and the pointer on one screen.
+. "$MINATO_HERE/checks/common"
+"$try" start 1920x1080
+"$try" window one '#89b4fa'; "$try" window two '#a6e3a1'; rest; look
+is "two windows share the screen" "$(at 400,900) $(at 1400,900)" "89b4fa a6e3a1"
+is "corners are round" "$(at 37,63)" "000000"
+
+o key logo+shift+j; film; look
+is "they change places" "$(at 400,900) $(at 1400,900)" "a6e3a1 89b4fa"
+is "and pass each other on the way" "$(film_at 960,540 | grep -qv 000000 && echo yes)" yes
+
+ask stats >/dev/null; sleep 3
+is "at rest nothing is drawn" "$(ask stats | grep -o 'frames [0-9]* empty [0-9]*')" "frames 0 empty 0"
+
+o key logo+2; rest; look; is "the next workspace is empty" "$(at 400,900)" "000000"
+o key logo+1; rest; look; is "and the first is as it was" "$(at 400,900)" "a6e3a1"
+
+o key logo+shift+t; rest; a=$(window 1; window 2)
+o pointer 960 500; o hold logo; o press left
+for i in $(seq 1 10); do [ $i -lt 10 ] || touch "$TRY_DIR/last"; o pointer $((960 + i * 20)) $((500 + i * 10)); sleep 0.02; done
+o release left; o let logo; rest; b=$(window 1; window 2)
+is "a floating window is dragged" "$([ "$a" != "$b" ] && echo yes)" yes
+
+# it can only bring back what it had saved: the last step of the pointer, and nothing more to come
+saved() { local f was; f=$(echo "$TRY_DIR"/run/xmonad-river-*.state); [ "$f" -nt "$TRY_DIR/last" ] || return 1; was=$(stat -c %y "$f"); sleep 1; [ "$(stat -c %y "$f")" = "$was" ]; }
+until_ saved; rm "$TRY_DIR/run/xmonad/_DESK"; kill -9 "$(pgrep -P "$(cat "$TRY_DIR/pid")")"; until_ [ -s "$TRY_DIR/run/xmonad/_DESK" ]; rest
+is "a window manager that fell over is back, and the windows with it" "$(window 1; window 2)" "$b"
+
+o key logo+shift+t; rest; o key logo+c; until_ are 1; rest; look
+is "one closes and the other takes the room" "$(at 400,900)" "$(at 1400,900)"
+
+run grim -c "$TRY_DIR/grim.png"
+is "grim takes the same picture" "$(compare -metric AE "$TRY_DIR/grim.png" "$TRY_DIR/now.png" null: 2>&1 | cut -d' ' -f1)" 0
+o key logo+1; rest; run python3 "$MINATO_HERE/checks/asks.py" >"$TRY_DIR/asks.log" 2>&1 & until_ seen_at 1400,900 ff0000
+o key logo+2; rest; look
+is "a window nobody sees asks for attention" "$(at 1400,900)" "000000"
+pkill -USR1 -f "$MINATO_HERE/checks/asks.py"; until_ grep -q '"urgent": *true' "$TRY_DIR/run/xmonad/_DESK"
+is "xmonad hears of it" "$(grep -c '"urgent": *true' "$TRY_DIR/run/xmonad/_DESK")" 1
+look; is "it does not push itself to the front" "$(at 1400,900)" "000000"
+o key "logo+'"; until_ seen_at 1400,900 ff0000
+is "and M-' goes there" "$(at 1400,900)" "ff0000"
+
+# Tabs need a picture for each window, and one message to Minato carries 16
+o key logo+3; rest; mkdir -p "$TRY_DIR/many"
+echo 'import Quickshell; Scope { Variants { model: [...Array(18).keys()]; FloatingWindow { required property var modelData; title: "many " + modelData } } }' >"$TRY_DIR/many/shell.qml"
+run qs -p "$TRY_DIR/many" >"$TRY_DIR/many.log" 2>&1 & until_ are 20; rest
+manager=$(pgrep -P "$(cat "$TRY_DIR/pid")" -f xmonad); for _ in 1 2 3; do o key logo+space; rest; sleep 0.5; done
+is "18 windows go through the layouts, and the window manager stays" "$(pgrep -P "$(cat "$TRY_DIR/pid")" -f xmonad)" "$manager"
+clean

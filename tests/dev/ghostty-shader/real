@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# The shader in Ghostty itself, on the desktop of tests/check/desk. The pictures are made at a tenth
+# of its speed; the check that the finished effect leaves nothing behind runs at normal speed.
+#   real WIDTHxHEIGHT[@SCALE] [THEME...]     pictures in $CHECK_OUT; about a minute for each theme
+# SHADER=FILE for another shader; PICTURES= (empty) for only that check.
+set -eu
+repo=$(cd "$(dirname "$0")/../../.." && pwd)
+desk=$repo/tests/check/desk tools=$repo/tests/check/.tools dir=${DESK_DIR:-/tmp/xmonad-wayland-desk} out=${CHECK_OUT:-$(mktemp -d)}
+size=$1; shift; [ $# -gt 0 ] || set -- dark light ukiyo ukiyo-light rose-pine rose-pine-light gruvbox gruvbox-light
+app=; trap '[ -z "${held:-}" ] || kill -CONT $held 2>/dev/null; [ -z "$app" ] || kill "$app" 2>/dev/null; "$desk" stop' EXIT
+export GSETTINGS_BACKEND=keyfile ADW_DISABLE_PORTAL=1
+"$desk" start "$size" >"$out/real.log" 2>&1 || { tail -20 "$out/real.log"; exit 1; }
+conf=$dir/home/.config; cp -rL "$repo/ghostty/.config/." "$conf/"; rm -f "$conf/ghostty/theme"
+say=$out/say; bad=0; font=$(find -L "$tools/share/fonts" -name JetBrainsMonoNerdFont-Regular.ttf | head -1)
+[ -z "${SHADER:-}" ] || cp "$SHADER" "$conf/ghostty/shaders/fluid.glsl"
+sed 's/float t = iTime - iTimeCursorChange;/float t = (iTime - iTimeCursorChange) \/ 10.0;/' "$conf/ghostty/shaders/fluid.glsl" >"$conf/ghostty/shaders/slow.glsl"
+! cmp -s "$conf/ghostty/shaders/"{fluid,slow}.glsl
+open() { # THEME SHADER: a terminal that prints what is written to $say
+  [ -z "$app" ] || { kill "$app" 2>/dev/null || true; sleep 0.8; }
+  { echo "theme = xw-$1"; echo "background-opacity = $(sed -n '/^opacity = /{s/^opacity = \([0-9.]*\).*/\1/p;q}' "$repo/themes/$1.toml")"; [ -z "$2" ] || echo "custom-shader = shaders/$2.glsl"; } >"$conf/ghostty/own"
+  rm -f "$say" "$out/pid"; mkfifo "$say"
+  "$desk" run sh -c 'echo $$ >"$1"; shift; exec "$@"' x "$out/pid" env __EGL_VENDOR_LIBRARY_DIRS="$tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+    ghostty --gtk-single-instance=false -e bash -c 'exec 3<>"$1"; while IFS= read -r l <&3; do printf "%b" "$l"; done' x "$say" >"$out/ghostty-$1-$2.log" 2>&1 & ghost=$!
+  for _ in $(seq 40); do [ -s "$out/pid" ] && break; sleep 0.1; done; app=$(cat "$out/pid"); sleep 2.5
+  echo '\033[2J\033[H\033[34mlet left = exp(-z * w * t);\033[0m\r\n\r\nflow.rs   notes.md   water.mjs\r\n\033[32m// the pool gathers, and is gone\033[0m\r\n\r\n❯ the river ru' >"$say"; sleep 1
+}
+# The wallpaper moves and shows through the terminal, so it is paused while two pictures are compared.
+island() { local p; for p in $("$desk" run qs list --all 2>/dev/null | sed -n 's/.*Process ID: *\([0-9]*\).*/\1/p'); do kill "-$1" "$p"; held="${held:-} $p"; done; }
+write() { echo "$1" >"$say"; }
+wait_keys() { local j; for j in $(jobs -p); do [ "$j" = "$ghost" ] || wait "$j" || true; done; }
+still() { "$desk" shot "$1"; part "$1" "$1"; }
+apart() { local n; n=$(magick compare -metric AE "$out/still-.png" "$1" null: 2>&1 || true); echo "${n%% *}"; }
+s=${size#*@}; [ "$s" != "$size" ] || s=1
+part() { magick "$1" -crop "$(awk "BEGIN{printf \"%dx%d+%d+%d\", 420*$s, 225*$s, 0, 40*$s}")" +repage "$2"; }
+for t; do
+  [ -n "${PICTURES-1}" ] && scenes="key typing delete jump line" || scenes=
+  [ -z "$scenes" ] || open "$t" slow
+  for scene in $scenes; do
+    # What is written, with the seconds between; then the times of the pictures, at a tenth of the speed.
+    case $scene in
+      key) write n; at="0.3 1.2 2.2 3.2 4.5 6 7.5 9.2" ;;
+      typing) { for l in s ' ' u n d e r; do write "$l"; sleep 0.9; done; } & at="1.2 1.8 2.2 2.8 3.4 4 5.2 7.5" ;;
+      delete) { for l in 1 2 3; do write '\b \b'; sleep 1.2; done; } & at="0.3 0.8 1.3 1.8 2.3 2.8 3.5 5" ;;
+      jump) write '\033[1;12H'; at="0.6 0.9 1.1 1.4 1.8 2.3 3 5.5" ;;
+      line) write '\033[7;1H❯ '; at="0.7 1 1.3 1.7 2.5 4 5.5 7" ;;
+    esac
+    t0=$EPOCHREALTIME; made=()
+    for a in $at; do
+      sleep "$(awk "BEGIN{d=$t0+$a-$EPOCHREALTIME; print (d>0 ? d : 0)}")"; now=$(awk "BEGIN{printf \"%.0f\", ($EPOCHREALTIME-$t0)*100}")
+      "$desk" shot "$out/f.png"; part "$out/f.png" "$out/f-$a.png"; magick "$out/f-$a.png" -font "$font" -gravity NorthEast -fill gray -pointsize 14 -annotate +6+4 "$now ms" "$out/f-$a.png"; made+=("$out/f-$a.png")
+    done; wait_keys
+    magick montage -font "$font" "${made[@]}" -tile 2x -geometry +3+3 "$out/real-$scene-$t@$s.png"; rm "${made[@]}"
+  done
+  [ -z "$scenes" ] || ! grep -i "custom shader" "$out/ghostty-$t-slow.log" | grep -v "loaded custom shader" || bad=1
+  # At its own speed: at rest, and right after many moves, it is the picture without a shader.
+  held=; island STOP; [ -n "$held" ] || { echo "FAILED: no island to hold"; exit 1; }
+  for w in "" fluid; do
+    open "$t" "$w"; for l in n s ' ' '\033[1;12H' '\033[6;17H'; do write "$l"; sleep 0.03; done; [ -n "$w" ] || { sleep 4; still "$out/still-.png"; }
+  done
+  # Without a graphics card, on a busy machine, the screen lags, so this asks until it has caught
+  # up. An effect that got stuck halfway never does.
+  t0=$EPOCHREALTIME n=1
+  for _ in $(seq 24); do still "$out/still-fluid.png"; n=$(apart "$out/still-fluid.png"); [ "$n" != 0 ] || break; sleep 0.2; done
+  took=$(awk "BEGIN{printf \"%.1f\", $EPOCHREALTIME-$t0}"); sleep 1.5; still "$out/still-later.png"; m=$(apart "$out/still-later.png")
+  if [ "$n" = 0 ] && [ "$m" = 0 ]; then echo "ok: $t at $s: at rest every pixel is as without a shader (after $took s, and still so later)"
+  else echo "FAILED: $t at $s: $n pixels differ at rest, later $m"; bad=1; fi
+  # At its own speed again: output that runs through, also in half lines, leaves nothing behind it.
+  if [ -n "$scenes" ]; then
+    { for l in $(seq 60); do write "$l  the river runs\\r\\n"; sleep 0.02; write "$l half a"; sleep 0.02; write ' line\r\n'; done; } & made=()
+    for a in 1 2 3 4 5 6; do sleep 0.25; "$desk" shot "$out/f-$a.png"; made+=("$out/f-$a.png"); done; wait_keys
+    magick montage -font "$font" "${made[@]}" -tile 3x -geometry 50%x+3+3 "$out/real-output-$t@$s.png"; rm "${made[@]}"
+  fi
+  kill -CONT $held; held=
+done
+exit $bad

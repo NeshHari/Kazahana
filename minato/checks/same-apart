@@ -1,0 +1,39 @@
+# Two translucent floating windows. They share one pair of blur textures while they are apart, and
+# cannot while they are near: every frame has to be right, as in `same`.
+. "$MINATO_HERE/checks/common"
+export MINATO_SAME=$TRY_DIR/differ; rm -rf "$MINATO_SAME"; mkdir -p "$MINATO_SAME"
+"$try" start 2200x900
+there() { ask windows | grep -c '^window ' || true; }
+more() { [ "$(there)" -gt "$1" ]; }
+# a window is there before it has a place: until then the keys still go to the one before it
+newest_in_use() { [ "$(ask windows | sed -n 's/^window \([0-9]*\) .*/\1/p' | sort -n | tail -1)" = "$(ask windows | sed -n 's/^window \([0-9]*\) .*focused true.*/\1/p' | tail -1)" ]; }
+n=0; for a in "ground board 170" "beside board 0" "left glass 230 com.mitchellh.ghostty" "right glass 0 com.mitchellh.ghostty"; do run python3 "$MINATO_HERE/checks/patch.py" $a </dev/null & until_ more $n; n=$((n + 1)); until_ newest_in_use; sleep 0.5; done
+frames() { grep -c '^same: ' "$TRY_DIR/minato.log" || true; }
+bad() { "$try" log | grep '^same: ' | grep -E 'DIFFERS|failed' | head -3; }
+place() { ask windows | grep "focused true" | tail -1 | sed -E 's/^window ([0-9]+) at [^{]*\{ x: (-?[0-9]+), y: (-?[0-9]+), width: ([0-9]+), height: ([0-9]+).*/\1 \2 \3 \4 \5/'; }
+# put X Y: moves the corner of the focused window there
+put() { local i x y w h n px; read -r i x y w h < <(place); px=$((x + 80))
+  # held where the pointer stays far from the screen's edges, to which xmonad snaps windows
+  [ "$1" -ge 0 ] && [ "$x" -ge 0 ] || px=$((x + w - 80))
+  o pointer $px $((y + h / 2)); o hold logo; o press left
+  for n in $(seq 14); do o pointer $((px + n * ($1 - x) / 14)) $((y + h / 2 + n * ($2 - y) / 14)); sleep 0.04; done; o release left; o let logo; sleep 0.4; }
+other() { local i; read -r i _ < <(place); [ "$i" != "$1" ]; }
+resized() { local s; read -r _ _ _ s < <(place); [ "$s" != "$1" ]; }
+is_at() { local x; read -r _ x _ < <(place); [ "$x" = "$1" ]; }
+# waits until it is drawn in its place, or the pointer would take what is behind it
+arrived() { ask windows | grep "focused true" | tail -1 | tr -c '0-9.\n-' ' ' | awk '{ for (n = 2; n < 6; n++) { d = $n - $(n + 4); if (d > 1 || d < -1) exit 1 } }'; }
+ids=
+# most of each is off the screen: the rest is far apart
+for at in "-750 250" "1850 300"; do
+  for _ in 1 2 3 4; do read -r i _ < <(place); [[ " 1 2 $ids " == *" $i "* ]] || break; o key logo+j; until_ other $i; done
+  ids="$ids $i"; read -r _ _ _ was < <(place); o key logo+shift+t; until_ resized "$was"; until_ arrived; put $at; until_ is_at ${at% *}
+done
+is "two of them float" "$(wc -w <<<"$ids")" 2; look; cp "$TRY_DIR/now.png" "$TRY_DIR/apart.png"
+is "one at each side, for the most part over the edge" "$(ask windows | grep -cE "Logical> \{ x: (-7[0-9][0-9]|18[0-9][0-9]),")" 2
+is "far apart: nothing is left behind" "$(bad)" ""
+put 700 280; put 100 330; look; cp "$TRY_DIR/now.png" "$TRY_DIR/near.png"
+is "near, and one over the other: nothing is left behind" "$(bad)" ""
+put 1850 200
+is "apart again: nothing is left behind" "$(bad)" ""
+is "in many frames" "$([ "$(frames)" -gt 60 ] && echo yes)" yes
+clean

@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# The island's buttons, sliders and text field by a real pointer: released beside a button, double and right clicks, sliders by drag and wheel, a list that scrolls past them.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+begin 1280x800
+programs=$dir/home/.local/share/applications; mkdir -p "$programs"
+cp -rL "$repo/quickshell/.config/quickshell/island" "$out/island"; cp "$here/w-parts.qml" "$out/island/parts-table.qml"
+gl=(env __EGL_VENDOR_LIBRARY_DIRS="$here/.tools/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$here/.tools/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe)
+"$desk" run "${gl[@]}" qs -p "$out/island/parts-table.qml" --no-color >"$out/log" 2>&1 &
+call() { timeout 10 "$desk" run qs ipc -p "$out/island/parts-table.qml" call parts "$@"; }
+for _ in $(seq 200); do call state >/dev/null 2>&1 && break; sleep 0.1; done
+sleep 0.6
+# X and Y are inside the test window, which begins at 100, 100.
+hand() { # "m X Y", "down", "up", "click", and whatever else vinput knows, in this order
+  local l; for l in "$@"; do case $l in m\ *) set -- $l; echo "m $(($2 + 100)) $(($3 + 100)) 1280 800" ;; down) echo "b 272 1" ;; up) echo "b 272 0" ;; click) printf 'b 272 1\ns 25\nb 272 0\n' ;; *) echo "$l" ;; esac; done >"$dir/kin"
+}
+# Each test stands alone, so after a failure the rest still runs.
+bad=
+so() { # WHAT, a python expression with s that has to hold
+  local got; for _ in $(seq 40); do got=$(call state); python3 -c "import json,sys; s=json.loads(sys.argv[1]); g=s.get; sys.exit(0 if ($2) else 1)" "$got" 2>/dev/null && { ok "$1"; call reset; return; }; sleep 0.05; done
+  echo "FAILED: this does not hold: $1: $got"; bad=1; call reset; sleep 0.3
+}
+quiet() { sleep "${1:-0.5}"; so "${@:2}"; }
+
+hand "m 80 40" "s 60" click; so "a click presses" "g('pressed')==1"
+hand "m 80 40" down "s 60"; so "held down, it is pressed in" "s['held']"
+hand "m 80 70" "s 60"; so "moved off it, it springs back" "not s['held']"
+hand up; quiet 0.3 "released beside it, nothing happens" "not g('pressed')"
+hand "m 80 40" "b 273 1" "s 20" "b 273 0"; so "a right click is told apart" "g('other')==1 and not g('pressed')"
+hand "m 80 160" "b 273 1" "s 20" "b 273 0"; quiet 0.3 "and does nothing on a button without one" "not g('more')"
+hand "m 80 100" click "s 60" click; quiet 0.4 "a double click does not undo itself" "s['on'] and g('turned')==1"
+hand click; so "one more click does" "g('turned')==1"
+hand "m 80 160" click "s 60" click "s 60" click "s 60" click; so "four quick clicks on more are four" "g('more')==4"
+hand "m 80 220" click "s 60" click; quiet 0.4 "a double click only asks" "s['armed'] and not g('cleared')"
+hand click "s 500" click; so "the second press later does it" "g('cleared')==1"
+
+hand "m 520 40" down; so "a slider jumps to where it is pressed" "s['loud']==0.75"
+for x in 540 560 580 600 700 900; do hand "m $x 40" "s 16"; done; so "it follows beside the slider while held" "s['loud']==1 and not g('swiped')"
+hand up "m 240 40" down "m 242 41" "s 20" up; so "a slight shake on the symbol is still a click" "g('tapped')==1 and not g('moved')"
+hand "m 240 40" down "m 320 40" "s 20" up; so "a drag that begins on the symbol moves the slider" "s['loud']==0.25 and not g('tapped')"
+hand "m 420 40" "s 60" "w 0 -1" "s 8" "w 0 -1" "s 8" "w 0 -1"; so "three quick steps of the wheel are three" "s['loud']==0.65"
+sleep 0.3; hand "w 0 1"; so "and one down" "s['loud']==0.45"
+hand "w 1 0"; quiet 0.2 "a sideways wheel goes to the stream" "s['loud']==0.5 and g('sideways',0)>=1"
+hand "f -30 4" "s 10" "f -30 -4" "s 10" e; quiet 0.2 "so does a two-finger swipe over it" "s['loud']==0.5 and g('sideways',0)>=2"
+hand "f 0 -3" "s 10" "f 0 -3" "s 10" "f 0 -3" "s 10" e; quiet 0.2 "a slight touch of two fingers moves nothing" "s['loud']==0.5"
+
+# The first slider has gone by under the pointer at 39, the second at 99. Qt leaves out steps of two fingers
+# that come at the same millisecond, as they may on a busy machine, so the sum of all steps is not asked for.
+hand "m 420 95"; sleep 0.2; for _ in $(seq 12); do hand "f 0 8" "s 12"; done; hand e
+quiet 0.4 "a list scrolls past its sliders" "s['list']>39 and all(v==0.5 for v in s['many'])"
+sleep 0.5; hand "m 420 95"; sleep 0.2; for _ in $(seq 6); do hand "f 0 8" "s 12" "f 0 8" "s 12" "f 0 8"; sleep 0.25; done; hand e
+quiet 0.4 "also when the fingers rest on the way" "s['list']>99 and all(v==0.5 for v in s['many'])"
+sleep 0.5; hand "m 420 122" "s 60" "w 0 -1"; quiet 0.2 "once the list rests, the wheel moves the slider" "s['many'][0]==0.55 and s['list']==0"
+
+hand "m 235 310" click; so "a field takes the click beside its line" "s['focus']"
+key hello; so "and gets what is typed" "s['text']=='hello'"
+key "one two"; hand "m 268 310" "s 700" down "s 30" "m 300 310" "s 30" "m 340 310" "s 30" "m 420 310" "s 30" up; so "dragging in it selects text and is no swipe" "len(s['picked'])>2 and not g('swiped')"
+key "one two"; hand "s 700" "m 265 310" click "s 60" click; so "a double click selects the word" "s['picked'].strip()=='one'"
+hand "m 80 40" down "s 30" "m 60 40" "s 20" "m 40 40" "s 20" "m 0 40" "s 20" up; so "a swipe that begins on a button does not press it" "g('swiped')==1 and not g('pressed')"
+so "an unknown program has no icon" "s['late']==''"
+printf '[Desktop Entry]\nType=Application\nName=Late\nExec=true\nIcon=%s\n' "$repo/wallpapers/wallpapers/dark/nagisa.png" >"$programs/org.example.Late.desktop"
+so "its icon appears by itself once the program is installed" "s['late'].endswith('/nagisa.png')"
+
+# From the preview of one picture to that of the next it is never without one.
+looked() { # WHAT, NAME
+  local got; for _ in $(seq 60); do got=$(call looked); python3 -c "import json,sys; s=json.loads(sys.argv[1]); sys.exit(0 if s['name']==sys.argv[2] and s['wide']>0 else 1)" "$got" "$2" 2>/dev/null && break; sleep 0.05; done
+  sleep 0.3; got=$(call looked); python3 -c "import json,sys; s=json.loads(sys.argv[1]); sys.exit(0 if s['name']==sys.argv[2] and s['wide']>0 and s['empty']==0 else 1)" "$got" "$2" && ok "$1" || { echo "FAILED: this does not hold: $1: $got"; bad=1; }
+}
+for n in nagisa susuki; do cp "$(ls "$repo"/wallpapers/wallpapers/*/$n.png | head -1)" "$out/$n.png"; done
+call peek "$out/nagisa.png"; looked "a file's picture is shown" nagisa.png
+call peek "$out/susuki.png"; looked "the next one takes its place, never empty in between" susuki.png
+call peek "$out/nagisa.png"; looked "and back" nagisa.png
+if grep -Ei 'binding loop|TypeError|ReferenceError|is not a type|Cannot assign|Unable to assign' "$out/log"; then fail "errors in its log"; fi
+[ -z "$bad" ] || fail "see above"
+clean

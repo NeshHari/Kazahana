@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Drawing on a screenshot: every tool, marks changed, undone and redone, words hidden for good, and the picture saved pixel for pixel.
+#
+#   tests/check/w-shot-edit                 all parts, in about a minute
+#   tests/check/w-shot-edit draw            one part: draw, hide or keep
+#   tests/check/w-shot-edit fifty           how long a step takes with fifty marks on a 4K picture
+#   tests/check/w-shot-edit look            pictures of the editor in every theme, or in those of LOOK="dark ukiyo"
+#
+# w-shot-edit.page.qml is the page it draws on, w-shot-edit.table.qml measures.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+W=1600 H=1000 what=${1:-}
+part() { [ -z "$what" ] || [ "$what" = "$1" ]; }
+state() { "$desk" run qs ipc -c island call shots state 2>/dev/null || true; }
+_is() { state | python3 -c 'import json,sys; s=json.loads(sys.stdin.read().strip() or "{}"); m=s.get("more",[]); k=[x["kind"] for x in m]; at=m[s["active"]] if s.get("active",-1)>=0 else None; near=lambda a,b,d=1.01: abs(a-b)<=d; sys.exit(not eval(sys.argv[1]))' "$1" 2>/dev/null; }
+is() { wait_ _is "$1" || fail "this does not hold: $1. It is $(state)"; }
+num() { state | python3 -c 'import json,sys; s=json.loads(sys.stdin.read()); print(eval(sys.argv[1]))' "$1"; }
+vin() { echo "$*" >"$dir/kin"; sleep 0.025; }
+# Moves the pointer to a place in the screenshot, in logical pixels.
+at() { vin "m $((X + $1)) $((Y + $2)) $W $H"; }
+click() { at "$1" "$2"; vin "b 272 1"; vin "b 272 0"; }
+pull() { at "$1" "$2"; vin "b 272 1"; at $((($1 + $3) / 2)) $((($2 + $4) / 2)); at "$3" "$4"; vin "b 272 0"; }
+ctrl() { key -M ctrl -k "$1" -m ctrl; }
+# Chooses a tool by its letter. Without the pointer that puts a mark in the middle, which has to go by itself once the pointer draws.
+tool() { local k; k=$(case $1 in a) echo arrow ;; b) echo box ;; h) echo hide ;; l) echo lens ;; m) echo marker ;; n) echo number ;; r) echo ruler ;; s) echo light ;; t) echo text ;; esac); key "$1"; is "(at and at['kind']=='$k' or s['waits']) and s['tool']=='$k'"; }
+# Waits until there are so many marks: pointer and keys come from two programs, and one may be late.
+now() { is "len(m)==$1 and not at"; }
+page() { # WORD DARK
+  if [ -s "$dir/page" ]; then kill "$(cat "$dir/page")" 2>/dev/null || true; sleep 0.3; fi
+  rm -f "$dir/page"
+  QT_QUICK_BACKEND=software PAGE_WORD=$1 PAGE_DARK=${2:-0} "$desk" run sh -c 'echo $$ >"$0"; exec qs -p "$1"' "$dir/page" "$here/w-shot-edit.page.qml" >"$out/page.log" 2>&1 &
+  wait_ there || fail "the page did not come"; sleep 0.5
+}
+there() { python3 -c 'import json,sys; sys.exit(not any(w["w"] for s in json.load(open(sys.argv[1]))["ws"] for w in s["wins"]))' "$dir/run/xmonad/_DESK" 2>/dev/null; }
+shoot() { "$desk" say shot; is "s['choosing']"; key -k Return; is "not s['choosing'] and len(s['lines'])>5"; read -r X Y < <(num "'%d %d' % tuple(s['part'][:2])"); }
+kept() { # FILE: what Enter copies
+  key -k Return; wait_ _is "s=={}" || fail "the editor did not close"
+  for _ in $(seq 60); do "$desk" run timeout 2 wl-paste -t image/png >"$1" 2>/dev/null && [ -s "$1" ] && [ "$(cksum <"$1")" != "${was:-}" ] && { was=$(cksum <"$1"); return 0; }; sleep 0.05; done; fail "nothing was copied"
+}
+dot() { magick "$1" -alpha off -format "%[hex:p{$2,$3}]" info: | cut -c1-6 | tr A-F a-f; }
+piece() { magick "$1" -alpha off -crop "$2" +repage -depth 8 rgb:- | cksum; }
+
+if [ "$what" = fifty ]; then
+  begin 3840x2160@2
+  table=$out/table; cp -rL "$repo/quickshell/.config/quickshell/island" "$table"; cp "$here/w-shot-edit.table.qml" "$table/shell.qml"
+  magick -size 3840x2160 gradient:#203040-#e0d0c0 -fill '#222222' -pointsize 30 "$out/large.png"
+  TABLE_FILE=$out/large.png tools=$(readlink -f "$here/.tools") LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+  export TABLE_FILE __EGL_VENDOR_LIBRARY_DIRS=$tools/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$tools/lib LIBGL_ALWAYS_SOFTWARE GALLIUM_DRIVER
+  QSG_RENDER_TIMING=1 timeout 60 "$desk" run qs -p "$table" --no-color >"$out/fifty.log" 2>&1 || true
+  # What Qt adds to that: polish, sync and render. "swap" is left out: that is the graphics card's part, and
+  # there is none here.
+  python3 - "$out/fifty.log" <<'PY'
+import re, sys
+at, all_ = "", {}
+for l in open(sys.argv[1], errors="replace"):
+    if m := re.search(r"NOW (.*)", l): at = m[1].strip()
+    if m := re.search(r"polish=(\d+) ms", l): polish = int(m[1])
+    if (m := re.search(r"sync=(\d+), render=(\d+)", l)) and at: all_.setdefault(at, []).append(polish + int(m[1]) + int(m[2]))
+for k, v in all_.items(): v.sort(); print(f"FIFTY {k}: Qt {v[len(v) // 2]} ms, worst {v[-1]}, of {len(v)} frames")
+PY
+  grep -o 'FIFTY.*' "$out/fifty.log" || { tail -20 "$out/fifty.log"; fail "nothing was measured"; }
+  exit 0
+fi
+
+begin ${W}x$H
+page swordfish
+
+if [ "$what" = look ]; then
+  for t in ${LOOK:-dark light ukiyo ukiyo-light rose-pine rose-pine-light gruvbox gruvbox-light}; do
+    theme "$t"; page swordfish "$([[ $t == *light ]] && echo 0 || echo 1)"; sleep 0.5; shoot
+    tool m; pull 300 121 400 145; now 1; tool h; pull 235 160 330 184; now 2; tool b; pull 262 282 437 397; now 3; tool a; pull 640 330 470 420; now 4
+    tool n; click 40 58; now 5; click 40 340; now 6; tool l; pull 56 436 160 456; now 7; tool r; pull 60 412 238 412; now 8
+    key 3; tool t; click 490 440; is "len(m)==9"; is "at and at['kind']=='text'"; key "Low water"; is "at['text']=='Low water'"; key -k Return; is "not at"
+    key -k Tab; sleep 0.7; "$desk" shot "$out/tool-$t.png"; key -k Return; key g; is "s['ground']['style']!='none'"; sleep 0.9; "$desk" shot "$out/ground-$t.png"
+    kept "$out/kept-$t.png"; key -k Escape
+  done
+  clean; exit 0
+fi
+
+if part draw; then
+# ---- Every tool by the pointer.
+shoot
+tool b; pull 262 282 437 397; is "k==['box'] and s['active']==-1"
+is "[near(a,b) for a,b in zip((m[0]['x'],m[0]['y'],m[0]['w'],m[0]['h']),($X+260,$Y+280,180,120))]==[True]*4"
+ok "a box drawn near an edge snaps to it"
+
+# ---- A tool chosen by key while the pointer is in use: nothing flashes up in the middle.
+at 500 500; at 520 500; key a; is "s['tool']=='arrow'"; _is "len(m)==1 and not at" || fail "an arrow flashes up though the pointer is in use"
+key -k Right; is "len(m)==2 and at['kind']=='arrow'"; key l; is "s['tool']=='lens' and len(m)==2 and at['kind']=='lens'"; key -k Escape; now 1
+at 500 500; key h; is "s['tool']=='hide'"; first=$(num "s['style']"); key h; is "s['style']!='$first' and len(m)==1"; until _is "s['style']=='$first'"; do key h; sleep 0.05; done
+key t; is "at and at['kind']=='text'"; key -k Escape; now 1
+ok "with the pointer in use a key only chooses the tool, and the first arrow key puts its mark down"
+tool m; pull 300 121 400 145; is "k[-1]=='marker' and len(m[-1]['rows'])==2"
+tool h; pull 235 160 330 184; now 3; tool a; pull 700 200 450 300; now 4; tool n; click 40 58; now 5; click 40 340; now 6; pull 560 460 470 390; now 7
+tool l; pull 56 436 160 456; now 8; tool r; pull 60 412 238 412; now 9; tool s; pull 40 100 660 420; now 10
+key p; at 600 500; vin "b 272 1"; for i in $(seq 30); do at $((600 + i * 4)) $((500 + (i % 6) * 6)); done; vin "b 272 0"; now 11
+tool t; click 470 470; is "len(m)==12 and near(at['x'],$X+470)"; is "at and at['kind']=='text'"; key "Look"; key -M shift -k Return -m shift; key "here"; key -k Return
+is "k==['box','marker','hide','arrow','number','number','number','lens','ruler','light','pen','text'] and m[-1]['text']=='Look\nhere' and s['active']==-1"
+is "m[8]['w']==180 and 5<len(m[10]['points'])<31"
+ok "every tool by the pointer: twelve marks"
+sleep 0.3; "$desk" shot "$out/all.png"
+
+# ---- Everything undone, everything redone.
+all=$(num "json.dumps(s['more'])")
+for _ in $(seq 12); do ctrl z; done; is "m==[]"; ctrl z; is "'Nothing' in s['said']"
+for _ in $(seq 12); do key -M ctrl -M shift -k z -m shift -m ctrl; done; is "len(m)==12"
+[ "$(num "json.dumps(s['more'])")" = "$all" ] || fail "after undo and redo the marks differ"
+ok "everything is undone, and redone to the same"
+
+# ---- One mark changed, by the pointer and by keys. Each change is one step to undo.
+tool a; click 350 281; is "at['kind']=='box'"
+pull 300 281 320 301; is "near(at['x'],$X+280,7) and near(at['y'],$Y+300,7) and at['w']==180"
+key 2; is "at['ink']==1"; key -k plus; is "at['size']==5"; key b; is "at['style']=='oval'"; key -M alt -k Right -m alt; is "at['turn']==15"
+key -k space; is "s['grip']=='nw'"; key -k space -k space; is "s['grip']=='ne'"; key -k Escape; is "s['grip']=='' and at"
+w=$(num "s['more'][0]['w']"); key -M shift -k Right -m shift; is "at['w']==$w+10"
+for _ in 1 2 3 4 5 6; do ctrl z; done; is "m[0]==json.loads(r'''$all''')[0] and at"
+key d; is "len(m)==13 and at['id']==13 and k[-1]=='box'"; key -M alt -k Down -m alt; is "s['active']==11"; key -k Delete; is "len(m)==12 and s['active']==-1"; ctrl z; ctrl z; ctrl z; is "len(m)==12"
+key -k Tab; is "at"; key -k Return; is "s['active']==-1"
+ok "a mark is chosen again, moved, recoloured, resized, turned, stretched, duplicated, brought forward and deleted, and each is undone"
+key -k Escape; is "s['asking']"; key -k Escape; is "s=={}"
+fi
+
+if part hide; then
+# ---- A hidden word is really gone: with another word under it the saved picture is the same, also where the
+# marker, the magnifier and a second hidden part lie over it. The notice of the last screenshot has to be gone
+# first, or its last frames are in the picture.
+hangs() { "$desk" run qs ipc -c island call activities state | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin)["hangs"] != "notice")'; }
+no_card() { for _ in $(seq 40); do hangs || { rest; return; }; "$desk" say dismiss; sleep 0.15; done; fail "the notice of the last screenshot does not go"; }
+hidden() { no_card; shoot; key h; is "s['tool']=='hide'"; until _is "s['style']=='$2'"; do key h; sleep 0.05; done; pull 230 159 332 186; now 1; pull 325 165 400 190; now 2; is "any(l[0]<$X+100 and l[1]<=$Y+172<=l[1]+l[3] for l in s['lines'])"; tool m; pull 200 172 420 172; now 3; tool l; pull 228 158 340 188; is "k==['hide','hide','marker','lens']"; num "json.dumps(s['more'])" >"${1%.png}.marks"; kept "$1"; }
+for how in dots blur solid; do hidden "$out/one-$how.png" $how; done
+"$desk" run grim "$out/screen-one.png"
+page nightingale; "$desk" run grim "$out/screen-two.png"
+for how in dots blur solid; do hidden "$out/two-$how.png" $how; done
+# The living wallpaper shows at the window's round corners. There, and only there, the pictures may differ.
+corners=(); for x in 0 1524; do for y in 0 908; do corners+=(-draw "rectangle $x,$y $((x + 11)),$((y + 11))"); done; done
+same() { magick "$1" "$2" -alpha off -compose difference -composite -fill black "${corners[@]}" -alpha off -format '%[fx:maxima]' info:; }
+where() { magick "$1" "$2" -alpha off -compose difference -composite -fill black "${corners[@]}" -alpha off -threshold 0 -trim -format 'by %[fx:maxima] they differ in %wx%h%O' info:; }
+[ "$(magick "$out/screen-one.png" "$out/screen-two.png" -alpha off -compose difference -composite -crop 170x27+$((X + 230))+$((Y + 159)) -format '%[fx:maxima]' info:)" != 0 ] || fail "both pages have the same word, so this proves nothing"
+for how in dots blur solid; do cmp -s "$out/one-$how.marks" "$out/two-$how.marks" || fail "hidden with $how, the places of the marks still tell which word it was"; [ "$(same "$out/one-$how.png" "$out/two-$how.png")" = 0 ] || fail "hidden with $how, the saved picture still tells which word it was: $(where "$out/one-$how.png" "$out/two-$how.png")"; done
+ok "hidden in any of three ways, the saved picture is the same whatever was under it"
+fi
+
+if part keep; then
+# ---- The pixels of the screen, the ground, the colour and the words.
+"$desk" run grim "$out/screen.png"
+shoot; read -r w h < <(num "'%d %d' % tuple(s['part'][2:])")
+key i; at 300 330; sleep 0.2; click 300 330; is "s['mine']=='#a6e3a1'"
+for _ in $(seq 30); do [ "$("$desk" run wl-paste -n | tr -d '\0')" != "#a6e3a1" ] || break; sleep 0.1; done; [ "$("$desk" run wl-paste -n | tr -d '\0')" = "#a6e3a1" ] || fail "the colour was not copied"
+ok "a colour is picked from the picture, copied and drawn with"
+tool b; pull 60 520 200 600; is "m[-1]['ink']=='#a6e3a1'"
+if command -v tesseract >/dev/null; then
+  key w; pull 50 100 660 130; is "'words are copied' in s['said']"; "$desk" run wl-paste -n | grep -q "Boats come in with the last of the wind" || fail "the words were read as: $("$desk" run wl-paste -n)"
+  ok "the words in a part are copied"
+else echo "note: tesseract is not installed, so no words were read"; fi
+key g; is "s['ground']['style']=='theme'"; key -k minus; is "s['ground']['room']==40"; sleep 0.3
+was=; kept "$out/laid.png"
+[ "$(magick identify -format '%w %h' "$out/laid.png")" = "$((w + 80)) $((h + 80))" ] || fail "on a ground the picture is $(magick identify -format '%w %h' "$out/laid.png")"
+[ "$(piece "$out/laid.png" "600x380+$((40 + 50))+$((40 + 90))")" = "$(piece "$out/screen.png" "600x380+$((X + 50))+$((Y + 90))")" ] || fail "on a ground its pixels are not those of the screen"
+[ "$(dot "$out/laid.png" $((40 + 61)) $((40 + 560)))" = a6e3a1 ] || fail "the box is not where it was drawn, there is $(dot "$out/laid.png" $((40 + 61)) $((40 + 560)))"
+ok "on a ground, every pixel of the screen is as it was"
+shoot; is "s['tool']=='box' and s['ground']['style']=='none'"; key -k Escape -k Escape
+ok "the next screenshot starts with the last tool, but without a ground"
+fi
+clean

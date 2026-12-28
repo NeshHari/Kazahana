@@ -1,0 +1,257 @@
+#!/usr/bin/env bash
+# The island's sounds: which one plays for a button, a switch, a panel, a key, a workspace, a choice, a splash, a bubble and a notice, when none does, how soon, and that nothing runs at rest.
+#
+# `qs ipc call sounds state` tells which sounds the island asked for. w-sounds.py ear listens to
+# what really comes out, in a real PipeWire with a virtual speaker (tests/check/sound-server).
+# What each sound is like, the melody and how it tires are for the tests of the engine: cargo test in suikin.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+
+pw=$dir-sound listens=
+end() { kill $listens 2>/dev/null || true; "$desk" stop; "$here/sound-server" stop "$pw"; }
+trap end EXIT
+"$here/sound-server" start "$pw" one || exit 1
+export PIPEWIRE_RUNTIME_DIR=$pw
+export DESK_ENV="PIPEWIRE_RUNTIME_DIR=$pw"; begin 1600x1000; trap end EXIT
+heard=$out/heard; python3 "$here/w-sounds.py" ear "$heard" & listens=$!
+
+ipc() { timeout 10 "$desk" run qs ipc -c island call sounds "$@"; }
+_state() { ipc state | python3 -c 'import json,sys; s=json.load(sys.stdin); k=[p["kind"] for p in s["past"]]; sys.exit(0 if eval(sys.argv[1]) else 1)' "$1" 2>/dev/null; }
+is() { wait_ _state "$1" || fail "this does not hold: $1. It is $(ipc state)"; }
+count() { ipc state | python3 -c 'import json,sys; print(json.load(sys.stdin)["count"])'; }
+# since COUNT [tone]: the sounds asked for after that count, in one line: their kinds, or the sounds these get.
+since() { ipc state | python3 -c 'import json,sys; s=json.load(sys.stdin); d=s["count"]-int(sys.argv[1]); print(*[p[sys.argv[2]] for p in s["past"][-d:]] if d else [])' "$1" "${2:-kind}"; }
+# apart COUNT: how many of the sounds after that count began at least half a second after the one before.
+apart() { ipc state | python3 -c 'import json,sys; s=json.load(sys.stdin); t=[p["at"] for p in s["past"][-(s["count"]-int(sys.argv[1])):]]; print(1 + sum(b - a >= 500 for a, b in zip(t, t[1:])))' "$1"; }
+did() { # NAME WANTED COMMAND…: the command makes exactly these sounds
+  local name=$1 want=$2 n got; shift 2; n=$(count); "$@"
+  # The engine tells what was heard, which a busy machine passes on late. Then no other may follow.
+  for _ in $(seq 30); do [ "$(since "$n")" != "$want" ] || break; sleep 0.1; done
+  sleep 0.5; got=$(since "$n")
+  [ "$got" = "$want" ] || fail "$name: '$got' was asked for, not '$want'"
+  sleep 0.15
+}
+plays() { # NAME KINDS TONES COMMAND…: the same, with these sounds, and as many come out of the speaker
+  local name=$1 kinds=$2 want=$3 n m got; shift 3; n=$(count) m=$(heard_); did "$name" "$kinds" "$@"; got=$(since "$n" tone)
+  [ "$got" = "$want" ] || fail "$name: it played '$got', not '$want'"
+  # A splash may be heard as more than one, as its drops fall apart.
+  # And two within half a second as one, as the first still sounds: a click, and the bubble that bursts at once.
+  want=$(apart "$n"); got=$(($(heard_) - m)); [ $got -ge "$want" ] || fail "$name: $want were to be heard one by one, but $got came out: $(tail -5 "$heard")"
+}
+vin() { printf "$1\n" >"$dir/kin"; }
+click() { vin "m $1 $2 1600 1000"; sleep 0.2; vin "b 272 1"; sleep 0.12; vin "b 272 0"; }
+# Opens a panel and waits until it has the keyboard: it is visible a little earlier, and a key in between is lost.
+hears() { ask open "$1"; if [ "$1" = control ]; then shown control; else opened "$1"; fi; "$desk" keyed "$1"; }
+heard_() { wc -l <"$heard"; }
+# The pid of this island's own Watari: other desktops may run on this machine.
+watari_() { ipc state | python3 -c 'import json,sys; print(json.load(sys.stdin)["pid"])'; }
+# The streams of the engine: one, or none.
+players() { pw-cli ls Node | grep -c 'node.name = "suikin"' || true; }
+quiet() { [ "$(players)" = 0 ]; }
+
+is "s['set']=='dew' and s['volume']==0.6 and s['waits']=='' and s['running']"
+ok "it starts with dew, at 60 %"
+
+n=$(heard_)
+did "a panel opens" open ask open power; opened power; "$desk" keyed power
+did "an arrow key moves the highlight" up key -k Right
+did "a panel closes" close key -k Escape; opened ""
+[ $(($(heard_) - n)) = 3 ] || fail "three were asked for, and $(($(heard_) - n)) came out: $(cat "$heard")"
+ok "a panel opens and closes, a key moves the highlight, and each is heard in the speaker"
+
+# A place in the control centre, given as shares of its width and height.
+place() { "$desk" run qs ipc -c island call activities state | python3 -c '
+import json, sys
+p = json.load(sys.stdin)["panel"]; print(int(p[0] + p[2] * float(sys.argv[1])), int(p[1] + p[3] * float(sys.argv[2])))' "$@"; }
+hears control; rest; shot control
+did "a key that moves nothing" "" key x
+calm=$(place 0.85 0.677) # the switch "Less motion"
+did "a click turns a switch on" "press on" click $calm
+says "s['calm']"
+is "all(0 < p['side'] < 0.35 for p in s['past'][-2:])"
+did "and off again" "press off" click $calm
+did "its letter turns it on" on key r
+did "and off again" off key r
+did "the pointer moves about" "" vin "m 500 500 1600 1000\ns 200\nm 700 400 1600 1000\ns 200\nm $calm 1600 1000"
+key -k Escape; opened ""; sleep 0.4
+ok "a switch sounds on and off by click and by letter; moving the pointer is silent"
+
+hears launcher; sleep 0.6
+did "typing" "" key -d 60 themejkl
+key -k Escape; opened ""; sleep 0.4
+ok "typing is silent"
+
+# --- A list. The keys come from the keyboard that stays connected, so that their rhythm is known: after a pause the melody begins anew.
+steps() { vin "$(for k in "$@"; do printf 'd %s\\ns 40\\nu %s\\ns 300\\n' "$k" "$k"; done)"; sleep $((($# * 340 + 300) / 1000 + 1)); }
+hears launcher; key -d 40 ">theme"; sleep 1.5; rest
+n=$(count) m=$(heard_); did "Down three times and Up once in a list" "down down down up" steps 108 108 108 103
+tones=$(since "$n" tone)
+python3 - $tones <<'PY' || fail "Down, Down, Down, Up in a list should fall three times and rise once: $tones"
+import re, sys
+a, b, c, d = [int(re.fullmatch("step([1-8])", t)[1]) for t in sys.argv[1:]]
+sys.exit(not a > b > c < d)
+PY
+[ $(($(heard_) - m)) -ge 4 ] || fail "four steps were asked for, and $(($(heard_) - m)) came out: $(tail -5 "$heard")"
+key -k Escape; opened ""; sleep 0.8
+ok "going down a list falls and going up rises: $tones"
+
+# --- To-dos ticked off one after the other: each is heard, however soon, and the last of today has a sound of its own.
+key -k Escape; opened ""; rest
+for name in One Two Three; do "$desk" run qs ipc -c island call todo add "$name" >/dev/null; done
+hears tasks; key -k Up -k Up -k Up; rest; sleep 1
+ticks() { key -k space; sleep 0.25; key -k Down; sleep 0.25; key -k space; sleep 0.25; key -k Down; sleep 0.25; key -k space; }
+did "three to-dos ticked off" "on down on down done" ticks
+rest; key -k Down -k Down -k Down; rest; sleep 1; did "one of them opened again" off key -k space; rest; sleep 1
+did "and ticked off again" done key -k space
+key -k Escape; opened ""; rest; sleep 1
+ok "each to-do that is ticked off is heard, and the last of today has a sound of its own"
+
+# --- Workspaces, and choosing.
+place_() { [ "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["screens"][d["focus"]]["ws"] + 1)' "$dir/run/xmonad/_DESK")" = "$1" ]; }
+to() { key -M logo -k "$1" -m logo; wait_ place_ "$1" || fail "Super+$1 does not go to workspace $1"; }
+place_ 1 || fail "it does not start on the first workspace"
+plays "a workspace further on" next next to 3; sleep 0.6
+plays "a workspace before it" previous previous to 2; sleep 0.6
+plays "and the first" previous previous to 1; sleep 0.6
+ok "going to another workspace is one sound, one way on and another way back"
+# As niri tells them: each has an id, and an empty one that is left goes away, so that the numbers of those after it change.
+numbered() { # IDS HERE: the workspaces with these ids, and which of them is on the screen, from 0
+  python3 - "$dir/run/xmonad/_DESK" "$1" "$2" <<'PY'
+import json, os, sys
+path, ids, here = sys.argv[1], sys.argv[2].split(), int(sys.argv[3])
+d = json.load(open(path)); d["ws"] = [{**d["ws"][0], "id": int(i), "name": i, "wins": []} for i in ids]; d["screens"][d["focus"]]["ws"] = here
+json.dump(d, open(path + ".t", "w")); os.rename(path + ".t", path)
+PY
+}
+numbered "10 20 30" 1; sleep 0.8
+did "a workspace before this one goes away" "" numbered "20 30" 0; sleep 0.6
+plays "on to the next" next next numbered "20 30" 1; sleep 0.6
+plays "back, and the one that is left goes away" previous previous numbered "20" 0; sleep 0.6
+plays "on, and the one that is left goes away" next next numbered "40" 0; sleep 0.6
+to 2; to 1; sleep 0.8
+ok "workspaces are known by what they are: when only their numbers change it is silent"
+plays "the overview opens" overview overview ask open overview; opened overview; "$desk" keyed overview; rest
+did "an arrow key in the overview" up key -k Right; sleep 0.6
+enter() { key -k Return; opened ""; wait_ place_ 2 || fail "Enter in the overview does not go to the second workspace"; }
+plays "Enter in the overview" choose choose enter; sleep 0.6
+plays "back to the first" previous previous to 1; sleep 0.6
+plays "the overview opens again" overview overview ask open overview; opened overview; "$desk" keyed overview; rest
+did "Escape in the overview" close key -k Escape; opened ""; sleep 0.6
+ok "the overview has its own sound, Enter in it is one for choosing, without one for closing or for the workspace, and Escape closes"
+
+# --- The splash of a new accent, and a wallpaper out of its bubble.
+_splash() { timeout 10 "$desk" run qs ipc -c island call splash state | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$1" 2>/dev/null; }
+wait_ _splash "s['may'] and s['times']==0" || fail "no splash may play"
+accent() { "$desk" say accent "$1"; wait_ _splash "s['times']==1 and not s['plays']" || wait_ _splash "s['times']==1 and not s['plays']" || fail "the splash does not play once and end"; }
+plays "a new accent" splash splash accent green; rest
+did "the same accent again" "" accent green
+hears launcher; key -d 40 "accent: peach"; sleep 1; rest
+by_enter() { key -k Return; opened ""; wait_ _splash "s['times']==2 and not s['plays']" || wait_ _splash "s['times']==2 and not s['plays']" || fail "the accent chosen in the launcher makes no splash"; }
+plays "an accent chosen in the launcher" splash splash by_enter; rest
+ok "the splash of a new accent is one sound, by command and from the launcher, and the same accent again is silent"
+_wall() { timeout 10 "$desk" run qs ipc -c island call wallpaper state | python3 -c 'import json,sys; d=json.load(sys.stdin); c=d["current"].split("/")[-1]; sys.exit(0 if not d["pouring"] and eval(sys.argv[1]) else 1)' "$1" 2>/dev/null; }
+wait_ _wall "c=='nagisa.png'" || fail "it does not start with nagisa on the wall"
+hears wallpapers; rest; key -k Left; rest; sleep 1
+# Space puts it up and leaves the bubbles open. The bubble bursts once its picture has loaded, or after a second and a half.
+burst() { key -k space; wait_ _wall "c=='garyu.png' and d['opening']==1" || wait_ _wall "c=='garyu.png' and d['opening']==1" || fail "the wallpaper does not come out of its bubble"; sleep 1.5; }
+plays "a wallpaper comes out of its bubble" burst burst burst
+key -k Escape; opened ""; wait_ _wall "c=='nagisa.png'" || wait_ _wall "c=='nagisa.png'" || fail "Escape does not bring the old wallpaper back"
+rest; sleep 1.5
+hears wallpapers; rest; key -k Left; rest; sleep 1
+by_click() { click 800 440; opened ""; wait_ _wall "c=='garyu.png' and d['opening']==1" || wait_ _wall "c=='garyu.png' and d['opening']==1" || fail "a click on the bubble does not choose the wallpaper"; sleep 1.5; }
+plays "a click on a bubble" "press burst" "press burst" by_click; rest
+ok "a wallpaper that bursts out of its bubble is one sound, and after a click there is none for closing"
+
+send() { "$desk" run busctl --user call org.freedesktop.Notifications /org/freedesktop/Notifications org.freedesktop.Notifications Notify susssasa{sv}i Post 0 "" "$1" "" 0 0 1500 >/dev/null; }
+three() { send one; send two; send three; }
+did "three notices at once" notice three
+ok "three notices at once are one sound"
+
+# As from a held key: wtype sends one every 25 ms.
+hears control; rest; sleep 1; n=$(count)
+key -d 25 $(printf -- '-k Down -k Up %.0s' $(seq 50)); sleep 0.3
+ipc state >"$out/fast.json"; n=$(($(count) - n))
+[ $n -ge 5 ] || fail "a hundred steps made only $n sounds"
+python3 - "$out/fast.json" $n <<'PY' || fail "too many sounds at once, or too loud: $(cat "$out/fast.json")"
+import json, sys
+past = [p for p in json.load(open(sys.argv[1]))["past"][-int(sys.argv[2]):] if p["kind"] in ("up", "down")]
+if any(sum(p["at"] <= q["at"] < p["at"] + 1000 for q in past) > 12 for p in past): sys.exit("more than twelve in a second")
+at_end = sum(p["at"] > past[-1]["at"] - 1000 for p in past)
+if at_end > 6: sys.exit(f"{at_end} in the last second")
+notes = [int(p["tone"][4:]) for p in past]
+if any(abs(a - b) != 1 for a, b in zip(notes, notes[1:])): sys.exit(f"a step that is no neighbour of the one before: {notes}")
+if past[-1]["loud"] >= 0.45: sys.exit(f"the last is still at {past[-1]['loud']}")
+PY
+ok "a hundred quick steps make $n sounds, never more than twelve a second, at the end no more than six, softer and softer, and each the neighbour of the one before"
+key -k Escape; opened ""
+
+# --- When it is silent.
+silent() { # WHY WORD: the state gives this word as the reason, and no sound is asked for or heard
+  local n m; is "'$2' in s['waits']"; sleep 0.8; n=$(count) m=$(heard_)
+  hears power; sleep 0.3; key -k Right; sleep 0.2; key -k Escape; opened ""; sleep 0.6
+  [ "$(count)" = "$n" ] && [ "$(heard_)" = "$m" ] || fail "$1, but there was a sound: $(ipc state)"
+}
+quieten() { hears control; key d; key -k Escape; opened ""; }
+quieten; silent "do not disturb is on" disturb; quieten; is "s['waits']==''"
+wpctl set-mute @DEFAULT_AUDIO_SINK@ 1; silent "the sound is muted" muted; wpctl set-mute @DEFAULT_AUDIO_SINK@ 0; is "s['waits']==''"
+echo locked >"$dir/run/island/locked"; is "'lock' in s['waits']"; n=$(count); ipc play press; sleep 0.4
+[ "$(count)" = "$n" ] || fail "there was a sound on the lock screen"
+echo >"$dir/run/island/locked"; is "s['waits']==''"
+ok "silent with Do not disturb, with the speaker muted, and on the lock screen"
+
+# --- The settings.
+kept() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit(0 if eval(sys.argv[2]) else 1)' "$dir/home/.local/state/island.json" "$1" 2>/dev/null; }
+did "choosing another set plays one sound" on "$desk" say sounds drop
+is "s['set']=='drop'"; wait_ kept "s['sounds']=='drop'" || fail "it is not remembered"
+"$desk" say sounds 35; is "s['volume']==0.35"; wait_ kept "s['soundsVolume']==0.35" || fail "the volume is not remembered"
+"$desk" say sounds 60; is "s['volume']==0.6"
+pid=$(watari_); kill -0 "$pid" || fail "watari does not run"
+# The key goes from dew to drop to cream to off, and to dew again.
+following() { key -M logo -M ctrl -M shift -k s -m shift -m ctrl -m logo; }
+following; is "s['set']=='cream'"; following; is "s['set']=='off' and not s['running']"
+n=$(count) m=$(heard_); hears power; sleep 0.3; key -k Escape; opened ""; sleep 0.6
+[ "$(count)" = "$n" ] && [ "$(heard_)" = "$m" ] || fail "sounds are off, but there was one"
+gone() { ! kill -0 "$pid" 2>/dev/null; }
+wait_ gone || fail "sounds are off, but Watari still runs"
+did "the key after off" on following; is "s['set']=='dew' and s['running']"
+did "the key after dew" on following; is "s['set']=='drop' and s['running']"
+did "the key after drop" on following; is "s['set']=='cream' and s['running']"
+hears launcher; key -d 40 ">sounds: dew"; sleep 0.6; did "a set chosen in the launcher" choose key -k Return
+opened ""; is "s['set']=='dew' and s['running']"; wait_ kept "s['sounds']=='dew'" || fail "it is not remembered"
+ok "dew, drop, cream and off are set by command, by key and in the launcher, and remembered; off stops Watari too"
+
+# --- Other notes, for a piece of music. A press is a G; where there is only C it is the C above it.
+notes() { python3 - "$dir/home/.local/state/island.json" "$1" <<'PY'
+import json, os, sys
+path, scale = sys.argv[1:]; s = json.load(open(path)); s.pop("soundsScale", None)
+if scale: s["soundsScale"] = scale
+json.dump(s, open(path + ".t", "w")); os.rename(path + ".t", path)
+PY
+}
+pressed() { python3 "$here/w-sounds.py" pitch bash -c '"$1" run qs ipc -c island call sounds play press; sleep 0.7' sh "$desk"; }
+sleep 1; notes C; sleep 1.5
+high=$(pressed) || fail "with soundsScale C a press is not at 523 Hz: $high"
+notes ""; sleep 1.5
+! high=$(pressed) && [ "$high" != "nothing was heard" ] || fail "without soundsScale a press is not at its own G: $high"
+ok "soundsScale in island.json gives the sounds other notes, and without it they are the usual ones again"
+
+# --- With a speaker of another kind: 44100 samples a second, for which no sound may be higher or lower.
+for rate in 44100 48000; do
+  pw-metadata -n settings 0 clock.force-rate $rate >/dev/null; sleep 0.5
+  high=$(python3 "$here/w-sounds.py" pitch "$desk" run env LD_LIBRARY_PATH="$here/.tools/lib" watari sounds bell 1) || fail "the bell is not at 523 Hz with a speaker of $rate Hz: $high"
+done
+pw-metadata -n settings 0 clock.force-rate 0 >/dev/null
+ok "a note is as high with a speaker of 44.1 as of 48 kHz: $high"
+
+# --- How soon. The measured time includes the recorder's own delay.
+hears control; rest; sleep 0.5
+python3 "$here/w-sounds.py" late "$dir/kin" "$heard" $calm || fail "the sound comes too late, or not at all"
+key -k Escape; opened ""
+
+# --- At rest.
+pid=$(watari_); [ "$(players)" = 1 ] || fail "right after a sound there is not exactly one stream"
+for _ in $(seq 100); do quiet && break; sleep 0.1; done; quiet || fail "a stream is still open after ten seconds of silence"
+spent() { awk '{print $14 + $15}' "/proc/$pid/stat"; }
+woke() { awk '/ctxt_switches/ {n += $2} END {print n}' "/proc/$pid/task/"*/status; }
+a=$(spent) b=$(woke); sleep 3; [ "$(spent)" = "$a" ] && [ "$(woke)" = "$b" ] || fail "at rest Watari does something: $a $b, then $(spent) $(woke)"
+ok "after some seconds of silence the stream is closed, and Watari does not wake once"
+clean

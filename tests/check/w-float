@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# A floating window under the pointer: moving it asks its program for no new size, resizing it asks once a step, and it keeps the size it was given.
+#
+# WAYLAND_DEBUG logs every size the program is asked for, and Minato counts its rounds with xmonad,
+# each of which can end in a frame. A window asked for two sizes in turn at every step looks right in
+# a still, but its program redraws each time and it follows the pointer in jerks.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+begin 1600x1000
+
+place() { python3 -c 'import json,sys; print(*next((w["x"], w["y"], w["w"], w["h"]) for s in json.load(open(sys.argv[1]))["ws"] for w in s["wins"] if w["title"] == sys.argv[2]))' "$dir/run/xmonad/_DESK" "$1" 2>/dev/null; }
+is_there() { [ -n "$(place "$1")" ]; }
+opens() { # title, fixed size
+  QT_QUICK_BACKEND=software WAYLAND_DEBUG=client "$desk" run env TITLE="$1" SIZE="${2:-}" setsid qs -p "$here/w-moves.qml" >"$out/$1.log" 2>&1 &
+  wait_ is_there "$1" || fail "$1 does not open"; sleep 0.8
+}
+asked() { grep -cE 'xdg_toplevel[#@][0-9]+\.configure\(' "$out/$1.log" || true; }
+sizes() { grep -oE 'xdg_toplevel[#@][0-9]+\.configure\([0-9]+, [0-9]+' "$out/$1.log" | tail -n "$2" | sed 's/.*(//' | sort | uniq -c | tr '\n' ';'; }
+# How many rounds there were since the last call.
+rounds() {
+  local end=end-$RANDOM$RANDOM
+  printf 'rounds\necho %s\n' "$end" >"$dir/run/minato"
+  wait_ grep -aqx "$end" "$dir/minato.log" || fail "Minato does not say how many rounds there were"
+  grep -a '^rounds ' "$dir/minato.log" | tail -1 | cut -d' ' -f2
+}
+# Waits until vinput has done everything written to it: it waits for Minato after every
+# line, so on a busy machine 200 steps of 8 ms take several times as long.
+done_() {
+  local word=done-$RANDOM$RANDOM
+  echo "t $word" >"$dir/kin"
+  for _ in $(seq 1200); do ! grep -q "^$word " "$dir/vinput.log" || return 0; sleep 0.05; done
+  fail "vinput is not done after a minute"
+}
+# Presses at X,Y, moves STEPS times by DX,DY, one step every 8 ms, and lets go.
+drag() { # window, button, modifiers, x, y, dx, dy, steps
+  local w=$1 b=$2 x=$4 y=$5 k a t
+  { echo "m $x $y 1600 1000"; echo "s 60"; for k in $3; do echo "d $k"; done; echo "s 60"; echo "b $b 1"; echo "s 60"; echo "m $((x + 1)) $((y + 1)) 1600 1000"; } >"$dir/kin"
+  done_; sleep 0.5; a=$(asked "$w"); rounds >/dev/null; t=$(date +%s%3N)
+  for ((k = 1; k <= $8; k++)); do echo "m $((x + 1 + $6 * k)) $((y + 1 + $7 * k)) 1600 1000"; echo "s 8"; done >"$dir/kin"
+  done_
+  t=$(($(date +%s%3N) - t)); pictures=$(rounds); rate=$((pictures * 1000 / t))
+  sleep 0.4; configures=$(($(asked "$w") - a))
+  { echo "b $b 0"; echo "s 60"; for k in $3; do echo "u $k"; done; } >"$dir/kin"; done_
+}
+# comes WINDOW PLACE: it gets to that place and stays there.
+ends() { now=$(place "$1"); [ "$now" = "$2" ]; }
+comes() { wait_ ends "$1" "$2" && sleep 0.6 && ends "$1" "$2"; }
+super=125 shift=42 left=272 right=273
+
+moves() { # window
+  local x y w h now
+  read -r x y w h < <(place "$1")
+  drag "$1" $left "$super" $((x + w / 2)) $((y + h / 2)) 1 0 200
+  echo "moved $1: 200 reports of the pointer, $configures sizes asked for ($(sizes "$1" "$configures")), $pictures rounds, $rate a second"
+  comes "$1" "$((x + 201)) $((y + 1)) $w $h" || fail "$1 was at $x $y $w $h, was moved by 201,1 and is at $now"
+  # One round of xmonad and Minato for each report and one for its result, with some to spare; not as many as they can.
+  [ "$pictures" -le 450 ] || fail "there were $pictures rounds for 200 reports: xmonad and Minato never pause"
+  [ "$configures" = 0 ] || fail "moving $1 asks its program for a size $configures times"
+}
+
+opens plain; key -M logo -M shift -k t -m shift -m logo; sleep 0.8
+moves plain
+opens small 300x200; moves small
+ok "a window that is moved is asked for no new size, and keeps the one it has"
+
+read -r x y w h < <(place plain)
+drag plain $right "$super $shift" $((x + w - 4)) $((y + h - 4)) -1 -1 100
+echo "resized plain: 100 reports of the pointer, $configures sizes asked for, $pictures rounds, $rate a second"
+[ "$configures" -gt 5 ] && [ "$configures" -le "$((pictures + 1))" ] || fail "$configures sizes were asked for in $pictures rounds"
+comes plain "$x $y $((w - 99)) $((h - 99))" || fail "plain was $w x $h, its corner went in by 99, and it is at $now"
+ok "a window that is resized is asked once a step, and ends where the pointer let it go"

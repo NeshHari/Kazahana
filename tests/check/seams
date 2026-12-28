@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# A wallpaper change at an hour when the moon is not where the still picture has
+# it: the moon must not jump when the ripple ends. And the wind of the chosen
+# place reaches the scenes without the weather panel being opened.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+desk=$here/desk
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}/seams
+rm -rf "$out"; mkdir -p "$out/bin"
+trap '"$desk" stop' EXIT
+fail() { echo "FAILED: $*"; exit 1; }
+
+# The real Watari, except for the weather, which would need the network.
+real=${CARGO_TARGET_DIR:-$here/../../watari/target}/release/watari
+cat >"$out/bin/watari" <<SH
+#!/bin/sh
+[ "\$1" = weather ] || exec "$real" "\$@"
+echo "\$@" >>"$out/asked"
+echo '{"time":"","zone":"","temperature":20,"feels":20,"wind":32,"code":1,"night":false,"days":[]}'
+SH
+chmod +x "$out/bin/watari"
+
+DESK_PATH=$out/bin DESK_ENV="ISLAND_LIVING_HOUR=6" "$desk" start 1280x800 >"$out/desk.log" 2>&1 || { tail -25 "$out/desk.log"; exit 1; }
+ask() { "$desk" run qs ipc -c island call island "$@"; }
+rest() { for _ in $(seq 80); do [ "$(ask moving)" = 0 ] && { sleep 0.3; return; }; sleep 0.1; done; fail "it does not come to rest"; }
+state() { ask backdropState | python3 -c "import json,sys; print(json.load(sys.stdin)['$1'])"; }
+
+rest
+[ ! -e "$out/asked" ] || fail "asked for the weather without a chosen place"
+[ "$(state wind)" = 0 ] || fail "there is wind without a chosen place: $(state wind)"
+# Restart the island with a place already chosen.
+mkdir -p "$dir/home/.local/state"
+echo '{"weather":{"label":"Paris","lat":48.85,"lon":2.35}}' >"$dir/home/.local/state/island.json"
+echo ukiyo >"$dir/home/.local/state/xw/theme"
+kill "$(cat "$dir/run/island/pid")"
+sleep 3; for _ in $(seq 60); do [ "$(ask moving 2>/dev/null)" = 0 ] && break; sleep 0.2; done
+rest
+[ "$(state wind)" = 32 ] || fail "the wind did not reach the scene: $(state wind)"
+[ "$(state scene)" = yoake ] || fail "expected yoake, got $(state scene)"
+for _ in 1 2 3; do ask livingEvent workspace 1 0.5 0.5; sleep 0.2; done; rest
+[ "$(wc -l <"$out/asked")" = 1 ] || fail "asked for the weather $(wc -l <"$out/asked") times"
+echo "ok: the wind of the chosen place reaches the scene, asked for once"
+
+"$desk" shot "$out/rest.png"
+"$desk" run watari wallpaper "$dir/home/wallpapers/ukiyo/susuki.png" >/dev/null; sleep 1; rest
+"$desk" run watari wallpaper "$dir/home/wallpapers/ukiyo/yoake.png" >/dev/null
+for i in $(seq 10 27); do "$desk" shot "$out/change$i.png"; done; rest
+# Switched off and on, the moon glides between its hour and the still picture, and never shows twice.
+"$desk" say living; for i in $(seq 10 21); do "$desk" shot "$out/off$i.png"; done; rest; "$desk" shot "$out/still.png"
+"$desk" say living; for i in $(seq 10 21); do "$desk" shot "$out/on$i.png"; done; rest; "$desk" shot "$out/again.png"
+python3 - "$out" <<'PY'
+import glob, subprocess, sys
+out = sys.argv[1]
+def moon(f):
+    "How many pixels are as bright as the moon, and where their middle is."
+    b = subprocess.run(["magick", f, "-crop", "1280x420+0+60", "+repage", "-colorspace", "Gray", "-depth", "8", "gray:-"], capture_output=True, check=True).stdout
+    at = [i for i, v in enumerate(b) if v > 205]
+    return len(at), sum(i % 1280 for i in at) / max(1, len(at)), (max(i % 1280 for i in at) - min(i % 1280 for i in at)) if at else 0
+size, x, whole = moon(out + "/rest.png")
+assert size > 5000, f"no moon at rest ({size})"
+seen = 0
+for f in sorted(glob.glob(out + "/change*.png")):
+    n, at, wide = moon(f)
+    # Only once the ripple has passed the moon, and nothing of the previous picture's moon is left.
+    if abs(n - size) < 0.03 * size and abs(wide - whole) < 5:
+        seen += 1
+        assert abs(at - x) < 4, f"the moon jumps: at {at:.0f} in {f}, {x:.0f} at rest"
+assert seen >= 4, f"the moon was whole in only {seen} pictures"
+_, home, _ = moon(out + "/still.png")
+assert abs(home - x) > 40, "the hour does not move the moon, so this proves nothing"
+last = None
+for f in sorted(glob.glob(out + "/off*.png")) + sorted(glob.glob(out + "/on*.png")):
+    n, at, wide = moon(f)
+    assert abs(n - size) < 0.05 * size, f"not one whole moon in {f} ({n}, {size} at rest)"
+PY
+echo "ok: the moon stays where it is when one wallpaper takes over from another, and glides when switched"
+if grep -Ei 'binding loop|TypeError|ReferenceError|spring was dropped|not assigned a valid texture provider' "$dir/island.log"; then fail "errors in island.log"; fi

@@ -1,0 +1,17 @@
+# A driver may keep something for every picture until Minato lets go of it, which it does when nobody is
+# there. Everything on the card has to stay: windows, blurs, the lock, and what is drawn next.
+. "$MINATO_HERE/checks/common"; . "$MINATO_HERE/heard"
+"$try" start 1280x800
+tell a '#89b4fa'; until_ windows 1; tell b '#a6e3a1'; until_ windows 2; rest
+read -r x y w h <<<"$(box 1)"; read -r x2 y2 w2 h2 <<<"$(box 2)"
+one=$((x + w / 2)),$((y + h / 2)) two=$((x2 + w2 / 2)),$((y2 + h2 / 2))
+before="$(look; at $one) $(at $two)"
+for _ in $(seq 10); do o let-go; done; rest
+is "both windows are there after it let go" "$(look; at $one) $(at $two)" "$before"
+for n in 3 1 4 1; do o key logo+$n; o let-go; done; rest
+is "and after it let go between changes of workspace" "$(look; at $one) $(at $two)" "$before"
+tell c '#f38ba8'; o let-go; until_ windows 3; o let-go; rest; look
+read -r x y w h <<<"$(box "$(ask windows | grep "^window " | tail -1 | cut -d" " -f2)")"
+is "a window opened meanwhile is there too" "$(at $((x + w / 2)),$((y + h / 2)))" f38ba8
+is "nothing in Minato failed" "$("$try" log | grep -cE 'panicked at|graphics were lost')" 0
+"$try" stop

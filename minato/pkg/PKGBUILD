@@ -1,0 +1,67 @@
+# Builds Minato from the repository this file lies in: makepkg -si, in this folder.
+# Not in the folder above: makepkg works in "src" beside this file and may empty it, and
+# up there "src" is Minato's source.
+pkgname=minato
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="The compositor of this desktop: speaks River's window management protocols, and draws the window effects"
+arch=(x86_64 aarch64)
+# SPDX names. The first is this repository's own licence. The rest are those of the libraries that
+# are built in, and ./notices stops the build when one is missing.
+license=(
+	'GPL-3.0-or-later'
+	'MIT' 'Apache-2.0' 'ISC' 'HPND-sell-variant'
+)
+# mesa: libgbm. libglvnd: libEGL, which is loaded only at the start. seatd: libseat, which asks logind
+# for the screen; the seatd service is not needed. systemd-libs: libudev. Without xwayland-satellite
+# Minato runs, but X11 programs do not. Arch has a separate package libgcc, which would do in place of
+# gcc-libs; whether Arch Linux ARM has it too was not checked.
+depends=(glibc gcc-libs libglvnd libinput libxkbcommon mesa seatd systemd-libs xwayland-satellite)
+makedepends=(jq pkgconf rust)
+# Not stripped: the backtrace in the log after a crash needs the symbols.
+options=(!lto !strip !debug)
+# No source: it builds the repository this file lies in. A package for others would need an address
+# and a version there, and "url" above, which has to wait until the repository is public.
+source=()
+# for those whose Rust comes from rustup
+export RUSTUP_TOOLCHAIN=stable
+
+# Source paths in the log are relative to this repository, so the home folder of whoever built it does
+# not show. makepkg itself still writes the folder into the package's .BUILDINFO: a package that is to
+# be passed on is best built in a clean chroot.
+_paths() {
+	local flags
+	read -ra flags <<<"${RUSTFLAGS:-}"
+	flags+=("--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=cargo" "--remap-path-prefix=$(realpath ..)=.")
+	CARGO_ENCODED_RUSTFLAGS=$(IFS=$'\x1f'; echo "${flags[*]}")
+	export CARGO_ENCODED_RUSTFLAGS CARGO_TARGET_DIR="$srcdir/target"
+}
+prepare() {
+	cd "$startdir/.."
+	cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+build() {
+	cd "$startdir/.."
+	_paths
+	cargo build --frozen --release
+	pkg/notices "$srcdir/target/release/minato" "${license[@]:1}" >"$srcdir/NOTICES.txt"
+}
+check() {
+	cd "$startdir/.."
+	_paths
+	cargo test --frozen --release
+}
+package() {
+	cd "$startdir/.."
+	install -Dm755 "$srcdir/target/release/minato" "$pkgdir/usr/bin/minato"
+	install -Dm644 README.md "$pkgdir/usr/share/doc/minato/README.md"
+	install -Dm644 vendor/MINATO.md "$pkgdir/usr/share/doc/minato/vendor/MINATO.md"
+	# The licences of others. NOTICES.txt covers all that is in the program.
+	local to="$pkgdir/usr/share/licenses/minato" of
+	install -Dm644 "$srcdir/NOTICES.txt" ../THIRD-PARTY.md -t "$to"
+	for of in smithay wayland-backend; do install -Dm644 "vendor/$of/LICENSE.txt" "$to/$of.txt"; done
+	of=$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html
+	[[ ! -e $of ]] || install -Dm644 "$of" "$to/rust.html"
+	# this repository's own
+	install -Dm644 ../LICENSE -t "$to"
+}

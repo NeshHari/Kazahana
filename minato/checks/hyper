@@ -1,0 +1,96 @@
+# Caps Lock as Hyper (src/hyper.rs): held, tapped, with other layouts and options, and whatever could leave it stuck.
+. "$MINATO_HERE/checks/common"; . "$MINATO_HERE/heard"
+HEARS='key |error|Traceback'; NOMODS='/key \(29\|42\|56\|58\|125\) /d'
+export XKB_DEFAULT_LAYOUT=us
+held() { ask held | grep ^held; }
+# As watari/src/hyper.rs writes them, before the desktop starts.
+export TRY_HOME=$TRY_DIR/before; conf=$TRY_HOME/.config; rm -rf "$TRY_HOME"; mkdir -p "$conf/minato" "$conf"/xkb/{rules,types,symbols}
+for p in types symbols; do cp "$MINATO_HERE/../watari/src/hyper/$p" "$conf/xkb/$p/kazahana"; done
+printf '! include %%S/evdev\n\n! option = symbols\n  kazahana:hyper = +kazahana(hyper)\n\n! option = types\n  kazahana:hyper = +kazahana(hyper)\n' >"$conf/xkb/rules/kazahana"
+"$try" start 1280x720; conf=$TRY_DIR/home/.config
+# Minato looks at its settings once a second.
+hyper() { echo "keyboard hyper $1" >"$conf/minato/hyper"; sleep 1.3; }
+printf '#!/bin/sh\necho t >>"%s/went"\n' "$TRY_DIR" >"$TRY_DIR/home/scripts/terminal.sh"
+went() { grep -c . "$TRY_DIR/went" 2>/dev/null || true; }
+none="held [] caps false num false focus true" locked="held [] caps true num false focus true"
+: >"$TRY_DIR/went"
+tell one '#89b4fa' keys; until_ windows 1; sleep 1.2; forget one
+
+o key '#58'; comes "without the setting it is Caps Lock" "$locked" held; o key '#58'; comes "and off again" "$none" held
+hyper caps; forget one
+o hold '#58'; o key t; o let '#58'; comes "held, with t: the desktop's key for it" 1 went
+NOT=$NOMODS hears "of which the window hears no t" one ""; comes "nothing stays held" "$none" held
+o hold '#58'; sleep 0.6; o let '#58'; comes "held alone for longer it is no Caps Lock" "$none" held
+o key '#58'; comes "tapped it is Caps Lock" "$locked" held
+o hold '#58'; o key t; o let '#58'; comes "which does not keep Hyper from its letters" 2 went
+o key '#58'; comes "tapped again, or used, it is off" "$none" held
+forget one; o key t; NOT=$NOMODS hears "and t is a letter" one "key 20 1;key 20 0;"
+o hold a; o hold '#58'; o let a; o let '#58'; comes "a letter that comes up only now, as in fast typing, does not take the tap away" "$locked" held
+o key '#58'; comes "off once more" "$none" held
+o hold logo; o hold '#58'; o let '#58'; o let logo; comes "with Super held it is no tap" "$none" held
+
+hyper escape; forget one
+o key '#58'; NOT=$NOMODS hears "a tap can be Escape instead" one "key 1 1;key 1 0;"; is "and no Caps Lock" "$(held)" "$none"
+o hold '#58'; o key t; o let '#58'; comes "held it is Hyper as before" 3 went
+is "without an Escape" "$(heard one | tr ';' '\n' | grep -c 'key 1 1')" 0
+
+# What could leave it stuck: each ends with t as a plain letter.
+free() { forget one; o key t; NOT=$NOMODS hears "$1" one "key 20 1;key 20 0;"; comes "  and nothing is held" "$none" held; }
+hyper caps
+o hold '#58'; hyper escape; o let '#58'; free "the setting changes while it is held"
+hyper caps
+o hold '#58'; echo 'keyboard layout de' >"$conf/minato/input"; sleep 1.3; o let '#58'; free "the layout changes while it is held"
+is "  and it is German now" "$(ask devices | grep -c 'layout "de"')" 1
+o hold '#58'; o key t; o let '#58'; comes "it is Hyper on that layout too" 4 went
+echo 'keyboard layout fr' >"$conf/minato/input"; sleep 1.3; asked() { sed -n '$s/ @.*//p' "$TRY_DIR/run/xmonad/_ISLAND"; }
+o hold '#58'; o key '#16'; o let '#58'; comes "on a French keyboard Hyper and A is the key that says A" calendar asked; free "that layout, too, leaves nothing held"
+o hold '#58'; o lost; free "another console takes the keyboard"
+# libinput reports the keys of a keyboard that is pulled out as let go, just before it is gone
+o device add keyboard other board; o device type other board; o hold '#58'; sleep 0.5; o let '#58'; o device remove other board; o device type keyboard; free "its keyboard is pulled out"
+o hold '#58'; o key 2; sleep 0.6; o let '#58'; free "a letter that means nothing with it"
+
+hyper caps
+# What the island was last told of the letters: "held" while they show.
+letters() { sed -n 's/^hyper \([a-z]*\) @.*/\1/p' "$TRY_DIR/run/xmonad/_ISLAND" 2>/dev/null | tail -1; }
+o hold '#58'; comes "held alone, the letters show" held letters; o hold shift; sleep 0.3; o let shift; o let '#58'
+comes "and go, also with Shift pressed meanwhile" let letters; free "Shift comes and goes while it is held"
+o hold '#58'; o hold shift; sleep 0.5; o let '#58'; o let shift; free "it is let go before a Shift that came after it"
+o hold shift; o hold '#58'; o let shift; o let '#58'; comes "Shift first, and let go first: that is Caps Lock" "$locked" held; o key '#58'; free "a tap ends it"
+
+# Two keyboards: the hold lasts until both let go, whichever was first.
+o device add keyboard other board; two() { o device type "$1"; o "$2" '#58'; }
+two keyboard hold; two "other board" hold; two keyboard let; w=$(went); o key t; comes "two keyboards hold it and one lets go: still Hyper" $((w + 1)) went
+two "other board" let; free "the second lets go too"
+two keyboard hold; two "other board" hold; sleep 0.5; two "other board" let; two keyboard let; free "in the other order"
+echo 'keyboard "other board" layout fr' >>"$conf/minato/input"; sleep 1.3
+two keyboard hold; sleep 0.5; o device type other board; o key t; o device type keyboard; o let '#58'; free "a key on a keyboard with another layout meanwhile"
+o device remove other board; o device type keyboard
+
+# Typed so fast that the keys overlap.
+w=$(went); at_once "hold #58" "hold t" "let #58" "let t"; comes "a letter that comes up after it" $((w + 1)) went; free "is only the desktop's"
+forget one; at_once "hold a" "hold #58" "let a" "hold t" "let t" "let #58" "hold b" "let b"; NOT=$NOMODS hears "a word round it loses and gains no letter" one "key 30 1;key 30 0;key 48 1;key 48 0;"
+comes "and nothing is held" "$none" held
+
+# The lock comes while it is held, and it is pressed there.
+lock() { run setsid python3 "$MINATO_HERE/checks/locker.py" cba6f7 >"$TRY_DIR/lock.log" 2>&1 <"$TRY_DIR/words" & exec 7>"$TRY_DIR/words"; until_ grep -q '^locked' "$TRY_DIR/lock.log"; }
+opens() { echo open >&7; exec 7>&-; until_ sh -c '! pgrep -f "$1"' x "[l]ocker.py cba6f7"; sleep 0.5; }
+rm -f "$TRY_DIR/words"; mkfifo "$TRY_DIR/words"; w=$(went)
+o hold '#58'; comes "the letters show" held letters; lock; comes "locked while it is held, they are gone" let letters; o let '#58'; comes "let go there: nothing is held" "$none" held
+o hold '#58'; o key t; o let '#58'; o key '#58'; comes "a tap there is Caps Lock" "$locked" held; o key '#58'; comes "and off" "$none" held
+o hold '#58'; opens; o let '#58'; free "opened while it is held"; is "  its letters did nothing on the lock" "$(went)" "$w"
+comes "  and none show" let letters
+
+# A program that wants every key, as a virtual machine or a remote desktop.
+tell greedy '#f9e2af' keys all; until_ windows 2; sleep 1; forget greedy
+o hold '#58'; o key t; o let '#58'; NOT=$NOMODS hears "a program that takes every key gets the letter" greedy "key 20 1;key 20 0;"
+is "  and the desktop does not" "$(went)" "$w"; comes "  nothing is held" "$none" held
+o hold '#58'; sleep 0.8; o let '#58'; comes "  nor do the letters stay" let letters
+o hold '#58'; o key logo+j; o let '#58'; o key logo+shift+escape; o key '#58'; o key '#58'; comes "  nor after the way out" "$none" held
+pkill -f "tell.py greedy" || true; until_ windows 1; sleep 0.5; free "that program is gone"
+
+# What the user has set wins.
+echo 'keyboard options caps:escape' >"$conf/minato/input"; sleep 1.3; forget one; w=$(went)
+o key '#58'; NOT=$NOMODS hears "caps:escape stays what it is" one ""; o hold '#58'; o key t; o let '#58'; sleep 0.3; is "and is no Hyper" "$(went)" "$w"
+echo 'keyboard hyper off' >"$conf/minato/input"; sleep 1.3
+o key '#58'; comes "off means Caps Lock as it always was" "$locked" held; o key '#58'; comes "on and off" "$none" held
+clean

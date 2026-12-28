@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# The clipboard names the right program for each copy, and keeps none from a private one.
+#   WHAT="edge stall private" picks the cases, N=5 tries each five times, LOADED=12 runs twelve busy programs beside it
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+unset XDG_CACHE_HOME; export DESK_ENV="XDG_DATA_DIRS=$(readlink -f "$here/.tools")/share"
+begin 1280x800; mkdir -p "$out"; set -o pipefail; run() { "$desk" run "$@"; }
+run watari clipboard follow >>"$out/watari.log" 2>&1 &
+run wl-paste --no-newline --type text --watch watari remember >>"$out/watari.log" 2>&1 &
+sleep 0.5
+for w in org.example.Notes org.example.Bank; do QT_QUICK_BACKEND=software QS_APP_ID=$w WINDOW_TITLE=$w run setsid qs -p "$here/window.qml" >/dev/null 2>&1 & sleep 2.5; done
+burn=(); if [ "${LOADED:-0}" -gt 0 ]; then for _ in $(seq "$LOADED"); do timeout 100 sh -c 'while :; do :; done' & burn+=($!); done; sleep 2; fi
+one() { # WHAT, and more
+  run env DESK_FILE="$dir/run/xmonad/_DESK" N="${N:-2}" WHAT="$1" LATE="${LATE:-0 15 45}" python3 "$here/w-front.py" >"$out/front-$1.txt" && right=0 || right=1
+  cat "$out/front-$1.txt"; [ "$right" = 0 ] && ok "$2" || fail "this does not hold: $2: $(tail -1 "$out/front-$1.txt")"
+}
+for w in ${WHAT:-edge stall}; do case $w in
+  edge) one edge "a copy made right after a window came to the front belongs to that window, and is forgotten with its others" ;;
+  stall) one stall "a visit to a private window that is noticed too late: its copy is not kept" ;;
+  private) one private "however quick the visit, no private copy is kept" ;;
+esac; done
+[ ${#burn[@]} = 0 ] || kill "${burn[@]}" 2>/dev/null || true

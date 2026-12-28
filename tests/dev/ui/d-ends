@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Pictures of the ends of the bar beside the island, in every look: at rest, and the pointer on the desktop's name and on the island.
+here=$(cd "$(dirname "$0")/../../check" && pwd); . "$here/common.sh"
+two=$(mktemp -d); for p in niri Hyprland hyprland; do printf '#!/bin/sh\nexit 0\n' >"$two/$p"; chmod +x "$two/$p"; done
+echo '{"side":"top","living":false}' >"$two/seed.json"; export DESK_PATH=$two DESK_STATE=$two/seed.json
+begin 1600x1000; trap '"$desk" stop; rm -rf "$two"' EXIT
+bar() { timeout 10 "$desk" run qs ipc -c island call activities state; }
+name() { bar | python3 -c 'import json,sys; n=json.load(sys.stdin)["name"]; sys.exit(0 if n and eval(sys.argv[1]) else 1)' "$1"; }
+until_() { for _ in $(seq 120); do name "$1" && return; sleep 0.05; done; "$desk" shot "$out/failed.png"; fail "this does not hold: $1. The name is $(bar | python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])')"; }
+to() { echo "m $1 $2 1600 1000" >"$dir/kin"; }
+spot() { bar | python3 -c 'import json,sys; s=json.load(sys.stdin); a=s["name"]["at"] if sys.argv[1]=="name" else s["island"]; print(a[0]+a[2]//2, a[1]+a[3]//2)' "$1"; }
+QT_QUICK_BACKEND=software WINDOW_COLOUR="#89b4fa" WINDOW_TITLE="How water moves" "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+sleep 2
+for side in top left; do
+  for t in dark light ukiyo ukiyo-light rose-pine rose-pine-light gruvbox gruvbox-light; do
+    theme "$t"
+    for w in rest name island; do
+      if [ $w = rest ]; then to 900 600; else read -r x y <<<"$(spot $w)"; to $((x + 1)) "$y"; fi
+      sleep 0.7; rest; [ $w != rest ] || sleep 2
+      if [ $side = top ]; then g=1600x50+0+0; else g=200x1000+0+0; fi
+      "$desk" shot "$out/now.png"; magick "$out/now.png" -crop $g +repage "$out/$side-$t-$w.png"
+    done
+  done
+  [ $side = left ] || { "$desk" say side; sleep 1; rest; }
+done
+magick "$out"/top-*.png -append "$out/all-top.png"; magick "$out"/left-*.png +append "$out/all-left.png"
+clean

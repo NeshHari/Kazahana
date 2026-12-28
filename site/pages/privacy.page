@@ -1,0 +1,94 @@
+title: Privacy and network access
+short: Privacy
+group: Further in
+order: 420
+says: No account and no telemetry. This page lists what the desktop asks the network for, by itself and when you say so, and what it stores.
+find: update signed signature trust privacy telemetry tracking network data kept history password secret weather online offline security
+---
+This list was compiled from the source and covers only the code in the repository. Firefox and anything else you run have their own policies. How the lock, the installer and the updates were tested against attacks is in `docs/security.md` in the repository.
+
+## Automatic Requests
+
+| What | Server | Data sent | How to disable |
+| --- | --- | --- | --- |
+| **Weather** | `api.open-meteo.com`, `air-quality-api.open-meteo.com`, every half hour at most, every quarter while it is open | coordinates of the place you chose, rounded to about 1 km. No name and no API key | off until you choose a place. Remove your places to turn it off again |
+| **A new version** | the one you cloned from | which version you have, and your git version. At most once a day, not on a low battery, and it installs nothing | off until you run `watari update daily on`. `daily off` ends it |
+| **Album art** | whichever server the player or web page specifies. From Spotify, `i.scdn.co`; for a YouTube video without a picture of its own, `i.ytimg.com` | the image URL, which reveals the song | not possible yet |
+
+Every server you connect to sees your IP address. NetworkManager, which the setup installs, also asks `ping.archlinux.org` now and then whether you are online. `man NetworkManager.conf` says how to turn that off, under "connectivity".
+
+*Note: a web page that plays media can specify an image too, and the desktop fetches it directly, outside the browser. A system-wide VPN covers that request, a browser extension does not. URLs pointing at your own machine or local network are never fetched.*
+
+## Requests You Trigger
+
+| What | Server | Data sent |
+| --- | --- | --- |
+| **Place search** for the weather | `geocoding-api.open-meteo.com` | the name you typed |
+| **Exchange rates** | European Central Bank, `www.ecb.europa.eu` | a request for the daily rates, at most once a day. Neither the amount nor the currency |
+| **An update**, or Look in the settings | the one you cloned from. To build it, also those of the setup, below | which version you have, and your git version |
+| **Web search** | DuckDuckGo, or the site you picked with {M-s} | your query, opened in the browser |
+| **A link** in a copy, a note, an event or the weather | the site it leads to | what your browser sends |
+
+The setup, and an update that has to build something, fetch from Arch's mirrors, GitHub, crates.io, Stackage and Hackage. Stack gets the Haskell compiler from `downloads.haskell.org`. Where Quickshell or Ghostty has to be built, `gitlab.archlinux.org`, `git.outfoxxed.me` and `ziglang.org` come on top. `./setup.sh rex` asks first, then fetches Rex's installer from `pkgs.superlogical.com`.
+
+File search is local, and calendars are read from files already on disk. The desktop never looks up your location.
+
+## Why You Can Trust an Update
+
+It only comes from the address you cloned from, over https or ssh or from a folder on your own disk, and only if it continues the history you already have. Git checks every file against that history, and a rewritten one is refused.
+
+Every finished version is signed, and the key that checks it is in the Watari you already have. A new version cannot bring its own key, so whoever takes over the repository could hide a version from you, but not send you a bad one.
+
+Two things you take on trust: the first clone, and the changes between versions if you turn on `watari update newest`. Those are not signed.
+
+## Clipboard History
+
+| Where | Retention |
+| --- | --- |
+| `~/.cache/cliphist/db`: text and images | the last 750 entries, regardless of age. Survives a reboot |
+| `~/.local/state/watari/copied-from`: the program each entry came from | as long as the entry |
+
+Both are only readable by your user. Entries marked as secret by their program are **never stored**, nor is anything copied in a password manager Watari recognises (e.g. KeePassXC, Bitwarden, 1Password, Proton Pass). `watari clipboard` prints the full list.
+
+**Passwords from a browser's built-in manager, a browser extension or a terminal cannot be detected.** Exclude the program if you copy passwords there:
+
+```sh
+watari clipboard never firefox
+watari clipboard forget everything
+```
+
+*Note: Ghostty copies on select. Set `copy-on-select = false` in `~/.config/ghostty/own` to change that.*
+
+## Sound and the Microphone
+
+The waves that move with the music listen to what goes to the speaker, never to the microphone. The level meters in the sound widget listen to the speaker and the microphone, only while you have the widget open. Both only draw how loud it is, and keep nothing.
+
+## Other Local Data
+
+| What | Where |
+| --- | --- |
+| Notes | `~/.local/share/utakata/notes`, as plain Markdown |
+| To-dos, alarms, habits, places, and launch counts per program | `~/.local/state/island.json` |
+| Events created in the calendar widget | `~/.local/share/xw/agenda.ics` |
+| Album art of the last 40 songs | `~/.cache/xw/covers` |
+| Logs | `~/.local/state`. Almost all are truncated on startup |
+
+Notifications are only held in memory, and the lock screen does not log input. Nothing is encrypted by the desktop, so use disk encryption if that matters to you.
+
+Any program on this desktop can capture the screen without asking, which is common for small Wayland compositors. While the session is locked, it gets nothing from behind the lock.
+
+## Programs from the Demo Step {#the-programs-of-demo}
+
+These are only installed by `./setup.sh demo`. **Neovim** downloads plugins and language servers, mostly from GitHub, some from Codeberg and npm, and **Copilot** in it only starts if you are already signed in on this machine. **lazygit** fetches the open repository about once a minute, and newer versions look for a new lazygit once a day. **Atuin** does not send anything.
+
+## What the Lock Screen Shows
+
+Anyone in front of it can see the time. While there is mouse or keyboard input it also shows the weather, the time of your next event, a running timer, a low battery, the number of notifications and the current song. The content of a notification is never shown, nor the program it came from.
+
+## This Site
+
+No cookies, no analytics, and nothing loaded from other servers. What you pick in Options is stored in your browser, and so is whether Enaga has asked for a star.
+
+## Deleting Everything
+
+`./setup.sh remove` uninstalls the desktop, then lists what is left, starting with the clipboard history, and the command to delete each.

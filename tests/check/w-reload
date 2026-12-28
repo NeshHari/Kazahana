@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# The island survives a reload of its files, and a screen that goes and comes back, while a key is held down.
+#
+# This guards against a crash. Whatever has the keyboard passes its keys to Sounds.qml first. If the
+# window's background did that while nothing is open, a key released after a reload would go to an object
+# that is gone: Quickshell keeps the window over a reload, but creates Sounds again.
+#   w-reload [files] [screens]
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+DESK_SECOND=1280x800@1 DESK_OWN_ISLAND=1 begin 1600x1000
+isle=$(readlink -f "$dir/home/.config/quickshell/island") log=$dir/island.log
+pid=$(cat "$dir/run/island/pid"); kill -0 "$pid" || fail "the island's process is not known"
+loads() { grep -c "Configuration Loaded" "$log" || true; }
+more() { [ "$(loads)" -gt "$1" ]; }
+stands() { kill -0 "$pid" 2>/dev/null && [ "$(cat "$dir/run/island/pid")" = "$pid" ] || fail "the island crashed: $1"; }
+down() { echo "d 15" >"$dir/kin"; sleep 0.1; }
+up() { echo "u 15" >"$dir/kin"; sleep 0.1; printf 'd 42\nu 42\n' >"$dir/kin"; sleep 0.4; }
+# Without "keyed": for a while after a screen has gone it is not clear which bar it would ask.
+up_() { ask open today; opened today; rest; sleep 0.4; }
+# The background has the keys only for a moment, as something opens or closes, so Shift is tapped the whole time.
+hears() {
+  for _ in $(seq 90); do printf 'd 42\ns 6\nu 42\ns 6\n'; done >"$dir/kin"
+  for _ in 1 2; do ask open today; wait_ is_open today || stands "$1"; sleep 0.2; ask close; wait_ is_open "" || stands "$1"; sleep 0.1; done
+  ask open today; wait_ is_open today || stands "$1"; opened today; sleep 0.5; stands "$1"; key -k Escape; opened ""; rest; stands "$1"
+}
+hears "at the start"
+# The cause itself, because whether it crashes depends on the moment of the key.
+"$desk" run qs ipc -c island call activities keys | grep -q '"ground":0' || fail "the window's background passes its keys on, after a reload to an object that is gone"
+ok "the window's background keeps its keys"
+what=" ${*:-files screens} "
+if [[ $what = *" files "* ]]; then
+changed=$isle/bar/Rest.qml; cp "$changed" "$out/Rest.qml"
+trap 'cp "$out/Rest.qml" "$changed"; "$desk" stop' EXIT
+for held in open closed closed; do
+  n=$(loads); up_; down
+  [ $held = open ] || { ask close; opened ""; }
+  echo "// $held" >>"$changed"; wait_ more "$n" || fail "the island does not reload"
+  sleep 0.5; up; stands "a key held over a reload, the island $held"; ask close; hears "a key held over a reload, the island $held"
+done
+ok "a key held down over a reload does no harm"
+# A notice from before is still there, and the next one comes.
+"$desk" run notify-send -a Before "From before" "It stays"
+wait_ answers "Before:1" notices || fail "the notice does not come: '$(ask notices)'"
+n=$(loads); echo "// notices" >>"$changed"; wait_ more "$n" || fail "the island does not reload"
+wait_ answers "Before:1" notices || fail "the notice is gone after a reload: '$(ask notices)'"
+"$desk" run notify-send -a After "After it" "It comes"
+wait_ answers "After:1 Before:1" notices || fail "after a reload no notice comes any more: '$(ask notices)'"
+ok "notices stay over a reload, and new ones come after it"
+fi
+if [[ $what = *" screens "* ]]; then
+for way in 1 2; do
+  up_; down
+  "$desk" run wlr-randr --output HEADLESS-$way --off; sleep 0.8; up; stands "screen $way goes with a key held"
+  "$desk" run wlr-randr --output HEADLESS-$way --on; sleep 1; ask close; hears "screen $way goes and comes back with a key held"
+done
+ok "a key held down while a screen goes and comes back does no harm"
+fi
+clean

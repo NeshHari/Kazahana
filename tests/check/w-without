@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# What somebody does without: a widget, a desktop and Utakata go at once from a running island, by the settings' page and by command, and come back.
+#
+#   LOOK=dark,light SIZE=1920x1080 w-without     only takes pictures of the page, in these themes
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"; . "$here/pointer.sh"
+rm -rf "$out"; mkdir -p "$out"
+bin=$(mktemp -d); trap 'rm -rf "$bin"' EXIT
+# Only whether they are there matters here, and that one of them runs.
+for p in niri Hyprland cliphist wl-paste; do printf '#!/bin/sh\nexit 0\n' >"$bin/$p"; done
+printf '#!/bin/sh\n[ "$1" = stay ] || exit 1\necho "$$" >"$XDG_RUNTIME_DIR/stays"\nexec sleep 1000\n' >"$bin/utakata"
+chmod +x "$bin"/*
+printf '{"living":true,"weather":{"lat":35.0211,"lon":135.7538,"label":"Kyoto, Japan","name":"Kyoto"},"tasks":[{"name":"Water the plants","done":false}]}' >"$bin/seed.json"
+export DESK_PATH=$bin DESK_STATE=$bin/seed.json DESK_ENV="ISLAND_LIVING_HOUR=12"
+size=${SIZE:-1600x1000}; screen="${size%@*}"; screen="${screen/x/ }"; begin "$size"; trap '"$desk" stop; rm -rf "$bin"' EXIT
+file=$dir/home/.config/watari/without
+
+ipc() { timeout 10 "$desk" run qs ipc -c island call "$@"; }
+w() { "$desk" run env XDG_STATE_HOME="$dir/home/.local/state" watari "$@"; }
+_has() { ipc without state | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$1" 2>/dev/null; }
+has() { for _ in $(seq 200); do _has "$1" && return; sleep 0.1; done; fail "this does not hold: $1. It is $(ipc without state)"; }
+_is() { ipc settings state | python3 -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if eval(sys.argv[1]) else 1)' "$1" 2>/dev/null; }
+is() { wait_ _is "$1" || fail "this does not hold: $1. It is $(ipc settings state)"; }
+refuses() { local said; if said=$(w "${@:2}" 2>&1); then fail "watari ${*:2} did it: $said"; fi; [[ $said == *"$1"* ]] || fail "watari ${*:2} says: $said"; }
+_there() { local p; read -ra p <<<"$(ipc click spot "$1" 0)"; [ ${#p[@]} = 4 ] && echo "${p[0]} ${p[1]}"; }
+press() { rest; click $(place _there "$1"); }
+part() { for _ in $(seq 40); do _is "s['part']=='$1'" && return; key -k Down; sleep 0.05; done; fail "Down does not get to $1"; }
+page() { ask open settings; opened settings; "$desk" keyed settings; for _ in $(seq 14); do _is "s['at']=='parts'" && break; key -k Down; sleep 0.08; done; is "s['at']=='parts'"; }
+into() { page; key -k Return; is "s['list']=='parts' and s['part']"; }
+away() { ask close; opened ""; }
+# picture NAME PANEL: the panel, for comparing.
+picture() { ask open "$2"; opened "$2"; go 5 $((${screen#* } - 5)); shot "$1"; away; }
+differ() { magick compare -metric AE -fuzz 6% "$out/$1-$themed.png" "$out/$2-$themed.png" null: 2>&1 | awk '{print int($1)}'; }
+
+if [ -n "${LOOK:-}" ]; then
+  w without hyprland widget-convert utakata login-screen >/dev/null
+  for t in ${LOOK//,/ }; do
+    theme "$t"; page; shot line; key -k Return; is "s['list']=='parts'"; shot page; part widget-convert; shot middle; part login-screen; shot end; key -k End; away
+    picture desktops desktops
+  done
+  clean; exit
+fi
+
+# --- Without a file, everything.
+[ ! -e "$file" ] || fail "somebody wrote $file"
+made
+has "s['out']==[] and len(s['widgets'])==14 and s['desks']==['xmonad','niri','hyprland'] and 'weather' in s['made'] and 'clipboard' in s['panels']"
+picture all today; picture three desktops; ask open weather; shown weather; away
+ok "without a file everything is there"
+
+# --- A widget, by the page.
+into; shot page; part widget-weather; key -k space
+has "s['out']==['widget-weather'] and 'weather' not in s['widgets']+s['read']+s['made'] and len(s['widgets'])==13"
+grep -qx widget-weather "$file" || fail "the file does not name it"
+shot weather; key -k Escape; is "s['list']=='' and s['at']=='parts'"; key -k Escape; opened ""
+picture less today; [ "$(differ all less)" -gt 100 ] || fail "the stream looks as before"
+ask open weather; sleep 0.4; opened ""; "$desk" say weather; sleep 0.4; opened ""
+ask open keys; opened keys; "$desk" keyed keys; key weather; sleep 0.5; shot keys; away
+rm -f "$out/none"; ask open launcher; opened launcher; "$desk" keyed; key weather; sleep 0.5; shot launcher; away
+ok "a widget that is left out is unloaded, out of the row, the keys and the launcher, and its key opens nothing"
+
+# --- And back, by the pointer.
+into; part widget-weather; press "part widget-weather"
+has "s['out']==[] and 'weather' in s['widgets']"; ! grep -qx widget-weather "$file" || fail "the file still names it"; away
+has "'weather' in s['made']"
+picture again today; [ "$(differ all again)" -lt "$(($(differ all less) / 4))" ] || fail "the stream is not as it was: $(differ all again) of $(differ all less)"
+ask open weather; shown weather; away
+ok "it is back, made anew, and the stream looks as before"
+
+# --- A desktop, by command.
+refuses "you are on xmonad" without xmonad; refuses "no part called" without tides; refuses "cannot be left out" without island
+w without niri >"$out/said"; has "s['desks']==['xmonad','hyprland']"
+! w list | grep -q niri || fail "watari list has it"
+refuses "is left out" to niri; refuses "is left out" show niri
+picture two desktops; [ "$(differ three two)" -gt 1000 ] || fail "the switcher looks as before"
+refuses "you are on xmonad" without xmonad; w without hyprland >>"$out/said"; has "s['desks']==['xmonad'] and not s['switches']"; picture one desktops
+ask open keys; opened keys; "$desk" keyed keys; key "move to"; sleep 0.5; shot keys-one; away
+w with niri hyprland >>"$out/said"; has "s['desks']==['xmonad','niri','hyprland'] and s['switches']"; w list | grep -q niri || fail "watari list has not got it back"
+picture back desktops; [ "$(differ three back)" -lt "$(($(differ three two) / 4))" ] || fail "the switcher is not as it was"
+ok "a desktop goes from the switcher and from watari, the one in use stays, and it comes back"
+
+# --- Programs: what runs ends, and starts again.
+printf 'xmonad =\nisland =\nscreens =\nidle =\n' >"$dir/home/.config/watari/parts"
+"$desk" run env XDG_STATE_HOME="$dir/home/.local/state" setsid watari parts >"$out/parts.log" 2>&1 &
+stays() { local p; p=$(cat "$dir/run/stays" 2>/dev/null) && kill -0 "$p" 2>/dev/null; }
+gone() { ! stays; }
+wait_ stays || fail "watari parts did not start the scratchpad: $(cat "$out/parts.log")"
+w without utakata clipboard-history living-wallpapers >>"$out/said"; wait_ gone || fail "the scratchpad still runs"
+has "not s['utakata'] and not s['living'] and 'clipboard' not in s['panels'] and 'private' not in s['panels']"
+"$desk" say clipboard; sleep 0.4; opened ""
+w with utakata clipboard-history living-wallpapers >>"$out/said"; wait_ stays || fail "the scratchpad does not start again"
+has "s['utakata'] and s['living'] and 'clipboard' in s['panels']"; ask open clipboard; opened clipboard; away
+ok "Utakata ends and starts again, and the clipboard and the living wallpapers go and come back"
+
+# --- An editor, with remarks, blank lines and nonsense; and the island starts without it.
+printf '# mine\n\nwidget-music  # never\ntides\nisland\nwidget-control\n' >"$file"
+has "'music' not in s['widgets'] and 'control' in s['widgets'] and s['out'].count('widget-music')==1"
+w without >"$out/list"; grep -q 'no part called "tides"' "$out/list" || fail "it does not say that tides is nothing"
+"$desk" say clipboard; sleep 2.5; away; was=$(cat "$dir/run/island/pid"); ask again || true
+for _ in $(seq 100); do [ "$(cat "$dir/run/island/pid" 2>/dev/null)" = "$was" ] || break; sleep 0.1; done
+[ "$(cat "$dir/run/island/pid")" != "$was" ] || fail "the island did not start again"
+risen; opened ""  # not the clipboard, whose key is older than this island
+has "'music' not in s['widgets']"; "$desk" say living
+# Once it is up it makes the widgets ahead one by one, at its leisure.
+for _ in $(seq 400); do _has "len(s['made'])==13" && break; sleep 0.2; done
+has "'music' not in s['widgets'] and len(s['made'])==13 and 'music' not in s['read']"
+printf 'xmonad\nniri\nhyprland\n' >"$file"; has "len(s['desks'])==3 and len(s['widgets'])==14"
+rm "$file"; has "s['out']==[]"
+ok "an editor does as well, a start of the island never makes what is left out, and no file means everything"
+clean

@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+# Finds files and switches windows by typing, among made-up files and windows.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"; . "$here/own-pids.sh"
+# A program that is put in here stands in for the real one.
+export DESK_PATH=$out/instead
+begin 1600x1000
+home=$dir/home
+mkdir -p "$home"/{Projects,Archive,Downloads}
+printf 'Budget for January\n' >"$home/Projects/Annual Budget Notes.md"
+printf 'Planning\n' >"$home/Archive/Autumn Book Notes.md"
+printf 'Check calendar\n' >"$home/Downloads/April Brief.txt"
+printf 'Personal\n' >"$home/Projects/Address book.txt"
+for title in "Travel plans" "Studio notes" "Research"; do
+  QT_QUICK_BACKEND=software WINDOW_TITLE="$title" "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+  sleep 0.7
+done
+focused() {
+  python3 - "$dir/run/xmonad/_DESK" <<'PY'
+import json,sys
+print(next((w['title'] for s in json.load(open(sys.argv[1]))['ws'] for w in s['wins'] if w.get('focus')), ''))
+PY
+}
+is_focused() { [ "$(focused)" = "$1" ]; }
+in_front() { wait_ is_focused "$1" || fail "'$1' is not in front, but '$(focused)'"; }
+copied() { timeout 5 "$desk" run wl-paste --no-newline 2>&1 || true; }
+is_copied() { [ "$(copied)" = "$1" ]; }
+# Opens a panel by its key and waits until it has the keyboard: anything typed earlier goes to
+# the window below, and the first opening after the start is slow.
+opens() { # panel, keys
+  local panel=$1; shift
+  key "$@"; opened "$panel"; "$desk" keyed "$panel" || fail "'$panel' is open and does not get the keyboard"
+}
+in_front Research
+for theme in dark light; do
+  theme "$theme"
+  opens files -M logo -k v -m logo
+  key ab
+  sleep 0.5
+  "$desk" shot "$out/files-$theme.png"
+  # Typed without a pause: Ctrl+C has to copy what these words find, not what was selected before.
+  "$desk" run wl-copy "something else"
+  key "n in:prj ext:md" -M ctrl -k c -m ctrl
+  wait_ is_copied "$home/Projects/Annual Budget Notes.md" || fail "the path is not copied, but: $(copied). Open is '$(ask panel)'"
+  ok "initials, folder, extension and exact copied path in $theme"
+  wait_ answers "Island:1" notices || fail "it does not say that it is copied, but '$(ask notices)'"
+  wait_ answers "" notices || fail "that it is copied does not go by itself: '$(ask notices)'"
+  ok "it says so, and that goes by itself"
+  opened ""
+  opens windows -M alt -k Tab -m alt
+  sleep 0.4
+  "$desk" shot "$out/windows-$theme.png"
+  if [[ $theme == dark ]]; then
+    key -k Return
+    in_front "Studio notes"
+    ok "Alt Tab selects the previous window"
+  else
+    key "trv @one" -k Return
+    in_front "Travel plans"
+    ok "fuzzy title and workspace change actual focus"
+  fi
+  opened ""
+done
+# Both lists are kept from one opening to the next. If their search dies, it is started again.
+opens files -M logo -k v -m logo
+"$desk" run wl-copy "something else"; sleep 0.5
+dies=$(own_pids "$dir/run" "watari search"); [ -n "$dies" ] || fail "nothing searches while the files are open"
+kill -9 $dies
+key "n in:prj ext:md" -M ctrl -k c -m ctrl
+wait_ is_copied "$home/Projects/Annual Budget Notes.md" || fail "nothing is found any more after the search has died: $(copied)"
+opened ""
+ok "a search that dies is started again"
+# Select a window of the same app by its initial, send it to another workspace
+# without focusing it, filter by that workspace, then switch to it by number.
+opens windows -M alt -k Tab -m alt; sleep 0.4
+key -M alt -k q -m alt; sleep 0.25
+key -M alt -k 2 -m alt
+sent() {
+  python3 - "$dir/run/xmonad/_DESK" <<'PY'
+import sys,json
+d=json.load(open(sys.argv[1]))
+sys.exit(0 if d["screens"][0]["ws"]==0 and [w["title"] for w in d["ws"][1]["wins"]]==["Research"] else 1)
+PY
+}
+wait_ sent || fail "Research alone should be on workspace two, and the first one in front: $(cat "$dir/run/xmonad/_DESK")"
+sleep 0.3
+key -M ctrl -k 2 -m ctrl; sleep 0.45
+"$desk" shot "$out/workspace-filter.png"
+key -k 2
+in_front Research
+ok "cycle by app, send to workspace two and visit it"
+# Opened again while it still closes, it is a fresh one: all windows, and not only those of the workspace looked at last.
+key -M alt -k Tab -m alt; opened windows; "$desk" keyed windows || fail "'windows' does not get the keyboard"
+key -M ctrl -k 1 -m ctrl; sleep 0.3; key -k Escape; opened ""
+key -M alt -k Tab -m alt; opened windows; "$desk" keyed windows || fail "'windows' does not get the keyboard"
+sleep 0.3; "$desk" shot "$out/windows-again.png"; key -k Return
+in_front "Travel plans"
+key -M logo -k 2 -m logo; in_front Research
+ok "the list opened again shows all windows"
+# Both are made ahead and kept: made as they open they took 16 to 19 and 10 to 12.
+light 8 "windows open" 'ask open windows' 'ask close; opened ""'
+light 8 "files open" 'ask open files' 'ask close; opened ""'
+# The next key acts on the selected window, whatever opens, closes or changes its title meanwhile.
+key -k Escape; opened ""
+titles() { python3 -c 'import json,sys; print("|".join(sorted(w["title"] for s in json.load(open(sys.argv[1]))["ws"] for w in s["wins"])))' "$dir/run/xmonad/_DESK"; }
+there() { [[ "|$(titles)|" == *"|$1|"* ]]; }
+gone() { ! there "$1"; }
+cat >"$out/ticks.qml" <<'QML'
+import Quickshell
+import QtQuick
+ShellRoot { FloatingWindow { id: it; property int n: 0; title: "Ticks " + n; implicitWidth: 300; implicitHeight: 200; Timer { interval: 900; running: true; repeat: true; onTriggered: it.n++ } } }
+QML
+QT_QUICK_BACKEND=software "$desk" run setsid qs -p "$out/ticks.qml" >/dev/null 2>&1 &
+ticks() { [[ $(focused) == Ticks* ]]; }
+wait_ ticks || fail "the window whose title changes did not open: $(titles)"
+# Most recent first: Ticks, Research, Travel plans, Studio notes. The second is selected at first.
+opens windows -M alt -k Tab -m alt; sleep 0.4
+was=$(titles); key -k Down; sleep 2.2; [ "$(titles)" != "$was" ] || fail "no title changed: $was"; "$desk" shot "$out/windows-stays.png"
+key -M ctrl -k w -m ctrl
+wait_ gone "Travel plans" || fail "Ctrl W did not close the selected window after another changed its title: $(titles)"
+there Research && there "Studio notes" || fail "Ctrl W closed another one: $(titles)"
+# Its neighbour is selected now, and stays selected while another window opens.
+QT_QUICK_BACKEND=software WINDOW_TITLE="Shopping" "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+wait_ there Shopping || fail "the new window did not open: $(titles)"
+sleep 1; key -M ctrl -k w -m ctrl
+wait_ gone "Studio notes" || fail "the neighbour of the closed window was not selected: $(titles)"
+there Research && there Shopping || fail "Ctrl W closed another one: $(titles)"
+key -k Escape; opened ""
+ok "Ctrl W closes the selected window, then its neighbour, whatever else opens or changes its title"
+# The clipboard cannot be reached: then it does not say "Copied", but why, and that stays.
+mkdir "$out/instead"; printf '#!/bin/sh\nexit 1\n' >"$out/instead/wl-copy"; chmod +x "$out/instead/wl-copy"
+opens files -M logo -k v -m logo
+key "n in:prj ext:md" -M ctrl -k c -m ctrl
+wait_ answers "Island:1" notices || fail "it does not say that nothing is copied, but '$(ask notices)'"
+sleep 2.2; "$desk" shot "$out/not-copied.png"; rm "$out/instead/wl-copy"
+answers "Island:1" notices || fail "why nothing is copied has gone already"
+ok "what could not be copied says why"

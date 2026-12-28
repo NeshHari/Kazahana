@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# what Watari says of the room to spare follows the machine, the windows and the crossings
+#
+# With a folder in place of /proc and /sys (WATARI_PROC), where time goes ten times as fast.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+crossing_ready
+p=$out/machine; mkdir -p "$p/pressure" "$p/class/power_supply/AC"; export WATARI_PROC=$p
+put() { printf "$2" >"$p/$1.new"; mv "$p/$1.new" "$p/$1"; }
+free() { put meminfo "MemTotal: $((${2:-7800} * 1024)) kB\nMemAvailable: $(($1 * 1024)) kB\n"; }
+waits() { put "pressure/$1" "some avg10=$2 avg60=0 avg300=0 total=0\nfull avg10=$3 avg60=0 avg300=0 total=0\n"; }
+free 3000; waits memory 0 0; waits cpu 0 0; put class/power_supply/AC/type "Mains\n"; put class/power_supply/AC/online "1\n"
+crossing_begin xmonad
+file=$rt/watari/yutori
+is() { [ "$(python3 -c 'import json, sys; v = json.load(open(sys.argv[1])); print(v["room"], v["work"], v["power"], v["full"])' "$file" 2>/dev/null)" = "$1" ]; }
+soon() { until_ "$2" is "$1" || { _desk; fail "$3: not \"$1\" but $(cat "$file" 2>&1)"; }; }
+soon "usual free mains False" 5 "with 3 GB free"
+free 900; soon "tight free mains False" 2 "short of memory"
+free 3000; sleep 2; is "tight free mains False" || fail "it is back too soon"; soon "usual free mains False" 9 "a minute later"
+waits memory 20 15; soon "none free mains False" 2 "all wait"; waits memory 0 0; soon "usual free mains False" 25 "calm again"
+waits cpu 50 0; soon "usual none mains False" 2 "busy"; waits cpu 0 0; soon "usual free mains False" 5 "no more busy"
+# A machine with one processor, all of it in use, as much as this process has used and as much again as the second number says.
+worker() { for ((;;)); do read -r _ _ _ _ _ _ _ _ _ _ _ _ _ u k _ <"/proc/$1/stat"; put stat "cpu $((u + k + $2 * SECONDS * 1000)) 0 0 1000 0 0 0 0\n"; sleep 0.1; done; }
+busy() { "$out/$1" -c 'for ((;;)); do :; done' & burner=$!; worker $burner "$2" & said_=$!; }
+calm() { kill $said_ $burner; wait $said_ $burner 2>/dev/null || true; }
+cp "$(readlink -f "$BASH")" "$out/quickshell"
+rm "$p/pressure/cpu"; busy quickshell 0; sleep 6; is "usual free mains False" || fail "the desktop's own work counts: $(cat "$file")"; calm
+busy quickshell 1; soon "usual none mains False" 6 "others are busy beside it"; calm; put stat "cpu 0 0 0 0 0 0 0 0\n"; waits cpu 0 0; soon "usual free mains False" 8 "no more busy"
+ok "the desktop's own work is not others' work"
+rm "$p/meminfo"; until_ 2 test ! -e "$file" || fail "it says something that it does not know"
+free 3000; soon "usual free mains False" 2 "it is known again"
+ok "every step down and up, and nothing where nothing is known"
+pane film 3a5a8a
+inside wtype -M logo -M shift -k f -m shift -m logo
+soon "usual none mains True" 4 "a window over the whole screen"
+inside wtype -M logo -M shift -k f -m shift -m logo
+soon "usual free mains False" 4 "and no more"
+go niri; soon "usual free mains False" 4 "on niri"
+WAYLAND_DISPLAY=$(_door) NIRI_SOCKET=$(ls -t "$rt"/niri.*.sock | head -1) niri msg action fullscreen-window
+soon "usual none mains True" 6 "a window over niri's whole screen"
+ok "a window over the whole screen, on xmonad and on niri"
+watari yutori | tee "$out/words" | grep -q "^Done ahead: nothing" || fail "watari yutori says: $(cat "$out/words")"
+watari doctor >"$out/doctor" 2>&1 || true; grep -q "room to spare: enough" "$out/doctor" || fail "the doctor says: $(grep spare "$out/doctor")"
+ok "in words, and by the doctor"
+kill "$session"; until_ 10 test ! -e "$file" || fail "it is still said when the session is over"
+ok "nothing is said when the session is over"
+n=$(said "^watari: xmonad is ready, "); watari run xmonad >>"$log" 2>&1 & session=$!; now=xmonad
+until_ 20 _said_more "^watari: xmonad is ready, " "$n" || fail "no second session"
+free 900; soon "tight free mains False" 5 "short of memory again"
+# The session itself, below the process that the login has started.
+crashed() { local was; was=$(watari status); kill -KILL "$(pgrep -P "$session" -f '^watari run')"; until_ 5 _same "$was" || fail "$1: \"$(watari status 2>&1)\" and not \"$was\""
+  [ "$(said "^watari: back with ")" -gt "${2:-0}" ] || fail "$1: another session answers"; }
+_same() { [ "$(watari status 2>/dev/null)" = "$1" ]; }
+pane along 3a5a8a; crashed "Watari crashed on xmonad"; until_ 5 test -e "$file" || fail "it says nothing of the room any more"
+go niri; crashed "and on niri" 1
+ok "after a crash Watari is back with the same desktop, and crosses with its windows"
+kill "$session"; until_ 10 eval '! kill -0 "$session" 2>/dev/null' || fail "a session that has crashed does not end"
+n=$(said "^watari: xmonad is ready, "); watari run xmonad >>"$log" 2>&1 & session=$!; now=xmonad
+until_ 20 _said_more "^watari: xmonad is ready, " "$n" || fail "no third session"
+until_ 9 test -e "$file" || fail "the third session says nothing"
+kill -9 "$session"; until_ 5 test ! -e "$file" || fail "it is said for ever once Watari was killed"
+ok "nor when Watari was killed"

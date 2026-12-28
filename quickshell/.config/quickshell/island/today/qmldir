@@ -1,0 +1,11 @@
+# The parts of Today. stream/Today.qml imports this folder by path, and then Qt finds only the files listed here.
+DayLine 1.0 DayLine.qml
+DueCard 1.0 DueCard.qml
+HabitsCard 1.0 HabitsCard.qml
+NoticesCard 1.0 NoticesCard.qml
+Place 1.0 Place.qml
+RunCard 1.0 RunCard.qml
+SkyCard 1.0 SkyCard.qml
+SongCard 1.0 SongCard.qml
+Edge 1.0 Edge.qml
+FieldEnd 1.0 FieldEnd.qml

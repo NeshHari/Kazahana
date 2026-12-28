@@ -1,0 +1,85 @@
+title: The first hour
+short: First hour
+group: Begin
+order: 115
+says: Eight keys to get around, how to change the look, and what to do when something hangs.
+find: beginner start help stuck frozen escape password leave keyboard wrong
+first: yes
+---
+**Super** is the Windows key, or Cmd on a Mac keyboard. {M-p} means: hold Super, press P.
+
+## What You See
+
+A wallpaper, and at the top a bar with the clock in it. That is the island: bar, launcher, notifications and settings in one. There are no desktop icons and no start menu.
+
+On the very first login a card names two keys: {M-p} opens anything, {M-S-/} lists all bindings. Escape closes it, and it does not come back.
+
+There are five workspaces, and all of them start empty. Windows are tiled as you open them.
+
+## Eight Keys
+
+::keys M-p M-<Return> M-c M-<Tab> M-f M-1 M-S-1 M-S-/
+
+To try them: press {M-<Return>} twice, and two terminals share the screen. {M-<Tab>} moves the focus, {M-c} closes one, and the other takes the full screen again.
+
+{M-p} is the one to remember. It launches programs, evaluates `12*7` or `5 km in miles`, and finds settings by name (e.g. "wallpaper" or "theme").
+
+## Escape
+
+**Escape closes whatever the island has open** without applying anything. In a list with a search field, the first press may only clear the text.
+
+It does not close windows. If a window covers the whole screen, {M-f} or {M-S-f} restores it. If the bar is hidden, {M-C-<Space>} brings it back.
+
+## Look and Feel
+
+- **Wallpaper:** {M-S-w}. Left and right browse, up and down switch the theme, Space previews, Enter applies, Escape reverts.
+- **Dark or light:** {M-C-t}.
+- **Accent colour:** {M-C-a} cycles through them.
+- **Cursor:** {M-C-S-p}.
+- **Too much of it?** {M-M1-,}, "What is here" turns off the widgets and programs you do not need. [Leaving parts out](leave-out)
+- **Too small, or too large?** {M-p}, "size". Left and right change the size of everything on this monitor. It reverts by itself after 12 seconds unless you keep it.
+- The control centre, {M-i}, has all of these along with sound, brightness, Wi-Fi and Bluetooth.
+
+## Troubleshooting
+
+In this order:
+
+1. **Escape,** twice.
+2. **A program hangs:** focus it with {M-<Tab>}, then {M-c}.
+3. **The bar hangs or is gone:** it restarts by itself a few seconds after a crash. If it is visible but does not respond, restart it from a terminal. Your windows are not affected.
+
+   ```sh
+   pkill -f 'qs -c island'
+   ```
+4. **No key works:** switch to a TTY with {=Ctrl+Alt+F3}, log in and run `watari doctor`, which prints what is wrong and how to fix it. Ctrl+Alt+F1 takes you back, or Ctrl+Alt+F2 if you started the desktop from a TTY.
+5. **Nothing helps:** `systemctl reboot` from that TTY. Unsaved work is lost.
+
+If it happens again, [report it](tested#report-a-bug).
+
+## One Key for the Programs
+
+Hold Caps Lock and press {=B} for the browser, {=T} for the terminal, {=E} for the editor, {=F} for your files or {=N} for your notes. [Hyper](keys#caps-lock) has the rest, and says how to turn it off.
+
+## Dual-Function Keys
+
+If you turned on the two-in-one keys during setup, some keys do two things. Caps Lock and left Ctrl act as Escape when tapped and Ctrl when held. Tab and backslash type as usual when tapped and act as Super when held. With them, Caps Lock is not the Hyper key any more. This keeps your hands on the home row, but it takes some getting used to. To disable it:
+
+```sh
+sudo systemctl disable --now keyd
+```
+
+*Note: if the letters themselves are wrong, it is the layout. `sudo localectl set-x11-keymap de` sets a German one; log out and back in afterwards.*
+
+## Password
+
+The lock screen and the login screen use the password of your Linux account, i.e., the one for `sudo`. Kazahana does not store it. After too many failed attempts PAM enforces a delay, and the lock screen shows how long it is. If your account has no password, set one with `passwd` first, or you may not be able to unlock the screen.
+
+## Logging Out
+
+{M-<Escape>} opens the power menu: lock, sleep, log out, restart, shut down. The options that close your programs ask for a second Enter.
+
+## Next
+
+{M-<Space>} switches [layouts](windows). {M-/} opens the day view, {M-y} the clipboard history, and {M-o} the workspace overview.
+
+*Note: this page assumes xmonad, which is the default. On [niri and Hyprland](desktops) these keys do the same or nearly the same.*

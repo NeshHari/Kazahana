@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Typing right after M-p: every letter goes to the launcher and none to the window below, or all to the window if the island does not answer.
+#
+# The island needs a frame, or longer on a busy machine, before it has the keyboard. So xmonad says that
+# the launcher is about to open (Custom/MyIsland.hs), and Minato holds back the keys until then
+# (holding.rs), for a second at most.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"; . "$here/pointer.sh"
+begin 1600x1000
+title() { python3 -c 'import json,sys; print(next((w["title"] for s in json.load(open(sys.argv[1]))["ws"] for w in s["wins"] if w["title"].startswith("below")), ""))' "$dir/run/xmonad/_DESK" 2>/dev/null; }
+is_title() { [ "$(title)" = "$1" ]; }
+QT_QUICK_BACKEND=software WINDOW_TITLE=below WINDOW_HEARS=1 "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
+wait_ is_title below || wait_ is_title below || fail "the window did not come"
+made; rest; key x; wait_ is_title belowx || fail "the window does not get its keys: $(title)"
+
+# M-p and "Test" with its capital, in one go without a pause.
+launch='d 125\nd 25\nu 25\nu 125' word='d 42\nd 20\nu 20\nu 42\nd 18\nu 18\nd 31\nu 31\nd 20\nu 20'
+for n in 1 2 3; do
+  vin "$launch\n$word"; opened launcher; "$desk" keyed launcher
+  sleep 0.5; "$desk" run wl-copy nothing; with ctrl vin 'd 30\nu 30'; sleep 0.1; with ctrl vin 'd 46\nu 46'
+  wait_ copied Test || fail "round $n: the field has '$(clip)', the window '$(title)'"
+  is_title belowx || fail "round $n: the window below got keys: '$(title)'"
+  key -k Escape; is_open "" || key -k Escape; opened ""; sleep 0.7
+done
+ok "M-p and four letters at once, three times: all are in the field, and none in the window"
+
+# The island does not answer: no key is lost, and none stays held back.
+island=$(cat "$dir/run/island/pid"); kill -STOP "$island"
+vin "$launch\n$word"; wait_ is_title belowxTest || fail "without an island the window has '$(title)'"
+vin "$word"; wait_ is_title belowxTestTest || fail "a second time the window has '$(title)'"
+ok "if the island does not answer, the typed letters go to the window, in order"
+# Our own keys do not wait: M-2 works at once, and the letter typed before it is dropped.
+seen() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); s=d["screens"][d["focus"]]; sys.exit(s["ws"] != 1)' "$dir/run/xmonad/_DESK"; }
+vin "$launch\nd 45\nu 45\nd 125\nd 3\nu 3\nu 125"; wait_ seen || fail "M-2 did nothing"
+sleep 0.7; is_title belowxTestTest || fail "the letter before M-2 reached the window: '$(title)'"
+kill -CONT "$island"
+ok "our own keys work in the meantime"

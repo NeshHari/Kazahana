@@ -1,0 +1,76 @@
+title: Moving over from the X11 kit
+seek: From the X11 Starter Kit to xmonad on Wayland
+short: From the X11 kit
+group: XMonad Starter Kit
+order: 175
+says: What stays, what changed and what replaces what, if you are coming from the kit of 2023.
+find: x11 picom rofi dunst polybar eww feh starter kit migrate old xorg
+---
+! The old kit is not going anywhere. It stays complete on the branch `x11`, and an existing setup is not touched.
+
+This is the first release, so I suggest trying it in a VM or on a spare computer before you change over. [What was tested](tested)
+
+## What Stays the Same
+
+- Nearly all key bindings, and the notation used to define them.
+- xmonad and xmonad-contrib, configured in Haskell. {M-q} recompiles and restarts.
+- Five workspaces named `one` to `five`, and no focus-follows-mouse.
+- Tall, BSP and Tabs, along with sublayouts.
+- Window swallowing, search prompts ({M-s}), EasyMotion to focus ({M-g}) or kill ({M-x}) a window, and the quick commands scratchpad ({M-t}).
+- Catppuccin Mocha as the default theme.
+
+## Changed Key Bindings
+
+These will trip you up:
+
+| Keys | 2023 | Now |
+| --- | --- | --- |
+| {M-h} {M-l} | shrink, expand | focus left, right. Resizing is on {M-S-h} {M-S-l} |
+| {M-f} | the layout Full | toggle maximise. {M-S-f} is fullscreen |
+| {M-p} {M-y} {M1-<Tab>} | rofi: programs, clipboard, windows | the same three, in the island |
+| {M-S-q} | prompt, then quit | the island asks, then quits |
+| {M-C-g} | glava | jump to a program. The visualiser is on {M-C-r} |
+| {M-S-w} | send the window to screen 1 | wallpaper chooser |
+| {C-<Print>} | full screenshot, saved | window or region, saved directly |
+| Super and right-click | jgmenu | the island's menu |
+| Super and left-drag | float and move the window | drag the tile to another position |
+
+## Replaced Tools
+
+| 2023 | Now |
+| --- | --- |
+| picom | Minato: blur, corners, shadows, animations |
+| rofi, greenclip, jgmenu | the island: launcher, clipboard, menu |
+| eww, polybar, dunst | the island |
+| betterlockscreen | the island's lock screen |
+| feh, feh-blur | the island's wallpapers, static or live |
+| flameshot, scrot | the island: {<Print>} |
+| polkit-gnome | the island's polkit prompt |
+| autorandr | kanshi and `watari screens` |
+| xcape, xmodmap | keyd, through `./setup.sh keys` |
+| glava | Uneri |
+| kitty, alacritty | Ghostty |
+| lf | yazi, or the island's file search |
+| startx and `.xinitrc` | the login screen, or `watari run` |
+
+Dropped: easyeffects, cava, Thunar, lxappearance, nightTab, and the Spotify and Discord themes. The programs themselves still work, and xmonad still starts easyeffects if it is installed.
+
+## Porting Your xmonad.hs
+
+1. **Key bindings** go into `~/.config/keys/own.toml`. [Custom bindings](keys#custom-key-bindings)
+2. **Custom code** becomes a part, i.e., one module and two lines. [Adding a part](config#adding-a-part)
+3. **Manage hooks** need a review. A Wayland window only has an app ID, so `className`, `appName` and `resource` all return the same value. `wlrctl toplevel list` prints it. Window roles and types do not exist.
+4. **Startup applications** go into `~/.config/watari/parts`.
+5. **xmonad-contrib** works almost entirely. [Look up the modules you import](modules). xmobar, dzen2 and trayer do not work, as they are X11 programs.
+
+If your config does not compile, {M-q} prints the error with its line, and the old binary keeps running.
+
+## Running Both
+
+**They cannot share an account.** Both need `~/.config/xmonad` as well as the configs of fish, Neovim and others. `setup.sh` names the ones in the way and offers to put them aside, but then the kit no longer works in that account. Your options:
+
+- **A virtual machine,** which I recommend to begin with.
+- **A second user account** on the same machine. This is untested, so have a way back.
+- **Replacing the kit.** Run `stow -D` with the names of its folders inside `starter_kit_dots` to remove its symlinks, or let `setup.sh` put them aside.
+
+*Note: an existing clone of the kit keeps working. Do not run `git pull` on its `main`, since `main` will contain Kazahana from now on. Use `git switch x11` instead.*

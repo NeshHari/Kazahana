@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# The wallpapers' bubbles and the accent's splash on niri and on Hyprland: opened, walked through, tried on, taken, and nothing drawn at rest.
+#
+#   tests/check/w-guests [niri hyprland]      without a name both, side by side: a minute for niri, some five for
+#                                             Hyprland, which is skipped where 5 GB of memory are not free
+#
+# niri runs in a window of Minato, Hyprland in a virtual machine with a graphics card (tests/guest), where
+# everything is drawn some twenty times slower. So this waits for what shows on the screen, and does not judge
+# how long that takes; it asks the island only what no picture shows, as an answer takes seconds there.
+# The user's own pictures are one colour each, so one point of the screen tells which of them is there.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../.." && pwd)
+all=${CHECK_OUT:-$(mktemp -d)}/w-guests
+
+# --- For both. Each desktop defines: there COMMANDS (runs them on it), grab PICTURE, key NAME..., go X Y, click X Y ---
+hand() { python3 "$here/w-guests.py" "$@"; }
+fail() { echo "FAILED: $on: $*"; there 'cat ~/.local/state/island.log' >"$out/island.log" || true; keep failed || true; tail -n 5 "$out/island.log"; exit 1; }
+ok() { echo "ok: $on: $1, after $SECONDS s"; }
+until_() { local begun=$SECONDS; while [ $((SECONDS - begun)) -lt "$patience" ]; do "$@" && return; sleep 0.1; done; return 1; }
+look() { grab "$see/now.ppm"; }
+keep() { look; magick "$see/now.ppm" "$out/$1.png"; }
+_sees() { look; seen=$(hand sees "$see/now.ppm" "$@"); }
+sees() { local what=$1; shift; until_ _sees "$@" || fail "$what: $seen"; }
+# At rest: two pictures some time apart are the same.
+_still() { look; cp "$see/now.ppm" "$see/then.ppm"; sleep "$pause"; look; hand same "$see/then.ppm" "$see/now.ppm"; }
+still() { until_ _still || fail "it does not come to rest"; }
+mark() { look; cp "$see/now.ppm" "$see/before.ppm"; }
+_other() { look; ! hand same "$see/before.ppm" "$see/now.ppm"; }
+other() { until_ _other || fail "$1: it does not show"; }
+isle() { echo "timeout 40 qs ipc -c island call $* | tail -1"; }
+holds() { python3 -c 'import json,sys; s=json.loads(sys.argv[1]); sys.exit(0 if eval(sys.argv[2]) else 1)' "$1" "$2" 2>/dev/null || fail "this does not hold: $2: $1"; }
+# The wall shows this colour at the sides, below and in the middle, where the bubbles would be.
+wall() { sees "$1" "3 30 $2" "97 30 $2" "3 90 $2" "97 90 $2" "50 50 $2"; }
+# The colours of the bubble before, the chosen one (below its mark while it is tried on), the next one, and the wall behind them.
+strand() { sees "$1" "21 40 $2" "50 54 $3" "79 40 $4" "25 12 $5"; still; }
+
+bubbles() {
+  local a n; n=$("$here/contracts" --names widgets | wc -w)
+  _made() { a=$(there "$(isle island stream)"); python3 -c 'import json,sys; s=json.loads(sys.argv[1]); sys.exit(not (s["ready"] and s["times"] >= int(sys.argv[2])))' "$a" "$n" 2>/dev/null; }
+  # Hyprland's pictures show the pointer, which starts in the middle.
+  go 1 97; wall "the desktop as it starts" grey
+  # The island loads its widgets ahead. In the guest that blocks it for seconds, and it drops a key that is ten seconds old.
+  until_ _made || fail "the widgets are not made ahead: $a"; still; echo "   $on: ready after $SECONDS s"
+  there 'watari ui wallpapers'; strand "opened" yellow grey green grey; keep open
+  # rest.log says what still moves. Once nothing does, only the frames already on their way may still come.
+  local done_=
+  _rests() {
+    a=$(there "$(isle shabon frames); sleep 2; $(isle shabon frames); $(isle island moving); $(isle island movers)"); echo "$SECONDS s: ${a//$'\n'/ }" >>"$out/rest.log"
+    [ -n "$done_" ] || [ "$(sed -n 3p <<<"$a")" != 0 ] || done_=$(sed -n 2p <<<"$a")
+    a=$(head -2 <<<"$a"); [ "$(sort -u <<<"$a" | wc -l)" = 1 ] && [ "${a%%$'\n'*}" -gt 0 ]
+  }
+  until_ _rests || fail "open, it never stops drawing: $(tail -1 "$out/rest.log")"
+  [ $((${a%%$'\n'*} - ${done_:-0})) -lt 9 ] || fail "nothing moves, and still it drew on from frame $done_ to ${a%%$'\n'*}: see rest.log"
+  ok "the bubbles open on the current wallpaper, its neighbours beside it, and at rest nothing is drawn"
+  key right; strand "one to the right" grey green cyan grey
+  key left left; strand "two to the left" red yellow grey grey
+  key right right; strand "two to the right" grey green cyan grey
+  key spc; strand "Space" grey green cyan green; keep tried
+  key esc; wall "Escape" grey; still
+  ok "arrows move along and set no wallpaper, Space tries one on, Escape brings back the wallpaper before"
+  there 'watari ui wallpapers'; strand "opened again" yellow grey green grey
+  key left; strand "to the left" red yellow grey grey; key ret; wall "Enter" yellow; still; keep taken
+  a=$(there "cat ~/.cache/wallpaper/current; $(isle shabon state)"); [[ $a == */2-yellow.png*'"there":false'* ]] || fail "it is not set, or the bubbles are still there: $a"
+  ok "Enter sets it, the wall shows it, and the bubbles are gone"
+}
+
+splash() {
+  local a given="timeout 40 qs ipc -p $checks/w-accent-splash.qml call given state | tail -1"
+  _given() { a=$(there "$given; $(isle splash state)"); [ "${a%%$'\n'*}" = "$1" ]; }
+  mark; there "QT_QUICK_BACKEND=software setsid qs -p $checks/w-accent-splash.qml >/dev/null 2>&1 </dev/null &"; other "the window"; still
+  a=$(there "$(isle splash state); $(isle island speed "$slow")"); holds "${a%%$'\n'*}" "s['may'] and not s['plays'] and s['times'] == 0"
+  mark; there 'watari ui accent green'; other "the splash"
+  key a b; click 45 50; click 45 60
+  until_ _given "2 ab" || fail "under the splash the window was given \"${a%%$'\n'*}\" and not two clicks and ab"
+  holds "${a#*$'\n'}" "s['plays'] and s['times'] == 1 and s['screens'] == 1"; keep splash
+  # The ring has passed the island and is still running outward.
+  _rings() { a=$(there "$(isle splash state)"); [[ $a == *'"plays":true'*'"worn":"#a6e3a1"'* ]]; }
+  until_ _rings || fail "the ring does not bring the colour: $a"; keep splash-ring
+  there "$(isle island speed 1)" >/dev/null; still; keep green
+  holds "$(there "$(isle splash state)")" "not s['plays'] and s['screens'] == 0 and s['aim'] == s['worn'] == '#a6e3a1' and s['drawn'] > 3"
+  ok "the splash plays with the island closed, and clicks and keys go through it"
+  # C is the control centre's own key for the next accent.
+  mark; there 'watari ui control'; other "the control centre"; still; keep control
+  there "$(isle island speed "$slow")" >/dev/null; mark; key c; other "the splash over the open island"; keep splash-open; key esc
+  _closed() { a=$(there "$(isle island panel); $(isle splash state)"); [ -z "${a%%$'\n'*}" ]; }
+  until_ _closed || fail "Escape did not reach the island under the splash: ${a%%$'\n'*} is open"
+  holds "${a#*$'\n'}" "s['plays'] and s['times'] == 2"; there "$(isle island speed 1)" >/dev/null; still; keep end
+  ok "it plays over the open island too, Escape reaches the island under it, and it plays to its end"
+  a=$(there "$(isle splash state); sleep 2; $(isle splash state)"); [ "$(sort -u <<<"$a" | wc -l)" = 1 ] || fail "the splash still draws at rest: $a"
+  holds "${a%%$'\n'*}" "not s['plays'] and s['aim'] == s['worn'] != '#a6e3a1'"
+  # Without a graphics card the last of it may take a while.
+  _rests() { a=$(there "$(isle island moving); $(isle island movers)"); [ "${a%%$'\n'*}" = 0 ]; }
+  until_ _rests || fail "something still moves at rest: $a"
+  there 'cat ~/.local/state/island.log' >"$out/island.log"
+  if grep -Ei 'binding loop|TypeError|ReferenceError|failed to load|is not a type|Cannot assign|Unable to assign|was dropped' "$out/island.log"; then fail "errors in the island's log"; fi
+  ok "nothing of it is drawn at rest, and the island's log has no error"
+}
+# Hyprland's own: the first press shows the small terminal and gives it the keyboard, the next hides it; a browser's
+# small film takes no keyboard; and a swap leaves a floating window alone.
+rules() {
+  local a
+  hypr() { there "hyprctl $1 -j"; }
+  _in() { a=$(hypr activewindow); [[ $a == *"\"title\": \"$1\""* ]]; }
+  there 'mkdir -p ~/.local/bin; printf "#!/bin/sh\nPANE_APP=quick.commands exec pane quick 445566\n" >~/.local/bin/ghostty; chmod +x ~/.local/bin/ghostty'
+  there 'setsid pane left 3a5a8a >/dev/null 2>&1 </dev/null &'; until_ _in left || fail "no window: $a"
+  there 'watari scratch quick.commands'; until_ _in quick || fail "the first press does not show the small terminal: $a"
+  there 'watari scratch quick.commands'; until_ _in left || fail "the second press does not hide it: $a"
+  there 'setsid pane Picture-in-Picture ffffff >/dev/null 2>&1 </dev/null &'
+  _film() { a=$(hypr clients); [[ $a == *'"title": "Picture-in-Picture"'* ]]; }
+  until_ _film || fail "no film: $a"
+  holds "$a" "[(w['floating'], w['pinned']) for w in s if w['title'] == 'Picture-in-Picture'] == [(True, True)]"
+  _in left || fail "the film took the keyboard: $a"
+  key meta_l+shift+j; sleep "$pause"; holds "$(hypr clients)" "[w['title'] for w in s if w['floating'] and w['title'] == 'left'] == []"
+  ok "the small terminal comes at the first press, a film floats without the keyboard, and a swap leaves it floating"
+}
+# Puts the user's own pictures into a home, with the grey one as the wallpaper.
+own() { # HOME, and its path as the desktop sees it
+  local n; mkdir -p "$1/Pictures/Wallpapers" "$1/.cache/wallpaper"; echo "$2/Pictures/Wallpapers/3-grey.png" >"$1/.cache/wallpaper/current"
+  for n in '1-red #e01010' '2-yellow #e0e010' '3-grey #808080' '4-green #10e010' '5-cyan #10e0e0'; do magick -size "$size" "xc:${n#* }" "$1/Pictures/Wallpapers/${n% *}.png"; done
+}
+
+# --- niri, in a window of Minato that fills its screen ---
+niri_() {
+  on=niri out=$all/niri patience=30 pause=0.4 slow=0.06 size=1280x800 around= fp=
+  tools=$(readlink -f "$here/.tools") dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}-niri h=$out/home rt=$out/run
+  rm -rf "${dir:?}"; mkdir -p "$dir/run" "$built" "$h/.config/watari" "$h/.local/state/xw" "$h/.local/share" "$rt/see"; chmod 700 "$dir/run" "$rt"
+  see=$rt/see checks=$here
+  trap 'for p in "$fp" ${around:+"-$around"}; do kill -- "$p" 2>/dev/null || true; sleep 0.5; done; rm -rf "${rt:?}" "${dir:?}"' EXIT
+  printf 'import XMonad\nmain = xmonad def {borderWidth = 0, layoutHook = Full}\n' >"$dir/around.hs"
+  cmp -s "$dir/around.hs" "$built/around.hs" || cp "$dir/around.hs" "$built/"
+  ghc --make "$built/around.hs" -outputdir "$built/around.o" -o "$built/around" -O0 >"$out/ghc.log" 2>&1 || { tail -20 "$out/ghc.log"; exit 1; }
+  printf '#!/bin/sh\necho "$WAYLAND_DISPLAY" >"%s"\nHOME=%s exec "%s"\n' "$dir/display" "$dir" "$built/around" >"$dir/init"; chmod +x "$dir/init"
+  export __EGL_VENDOR_LIBRARY_DIRS=$tools/share/glvnd/egl_vendor.d LD_LIBRARY_PATH=$tools/lib LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe
+  XDG_RUNTIME_DIR=$dir/run MINATO_SIZE=$size setsid "$minato" --headless -c "exec '$dir/init'" >"$out/around.log" 2>&1 & around=$!
+  until_ test -s "$dir/display" || { echo "FAILED: Minato did not start"; tail -5 "$out/around.log"; exit 1; }; sleep 0.5
+  for p in quickshell fontconfig ghostty; do ln -s "$repo/$p/.config/$p" "$h/.config/$p"; done
+  # A copy, as the accent is written there.
+  cp -rL "$repo/niri/.config/niri" "$h/.config/niri"
+  ln -s "$repo/wallpapers/wallpapers" "$h/wallpapers"; ln -s "$repo/scripts/scripts" "$h/scripts"; ln -s "$tools/share/fonts" "$h/.local/share/fonts"
+  echo dark >"$h/.local/state/xw/theme"; echo '{}' >"$h/.local/state/island.json"; echo 'winit = 1' >"$h/.config/watari/screens"; own "$h" "$h"
+  ln -s "$dir/run/$(cat "$dir/display")" "$rt/host"
+  export HOME=$h XDG_CONFIG_HOME=$h/.config XDG_STATE_HOME=$h/.local/state XDG_DATA_HOME=$h/.local/share XDG_RUNTIME_DIR=$rt WAYLAND_DISPLAY=host WATARI_SLOW=3
+  # As in tests/check/desk: on a busy machine not everything would be made ahead.
+  export ISLAND_YUTORI=0
+  export PATH=$release:$PATH
+  watari run niri >"$out/watari.log" 2>&1 & fp=$!
+  until_ grep -aq "^watari: niri is ready, " "$out/watari.log" || { echo "FAILED: niri was not ready in time"; tail -5 "$out/watari.log"; exit 1; }
+  inner=$(for s in "$rt"/wayland-*; do [ -S "$s" ] && echo "${s##*/}"; done | head -1) NIRI_SOCKET=$(echo "$rt"/niri.*.sock); export NIRI_SOCKET
+  there() { WAYLAND_DISPLAY=$inner bash -c "$1"; }
+  mkfifo "$rt/kin"; WAYLAND_DISPLAY=$inner setsid sh -c 'exec 3<>"$1"; exec vinput <&3' x "$rt/kin" >/dev/null 2>&1 </dev/null &
+  grab() { WAYLAND_DISPLAY=$inner grim -t ppm "$1"; }
+  declare -A codes=([right]=106 [left]=105 [spc]=57 [esc]=1 [ret]=28 [a]=30 [b]=48 [c]=46)
+  key() { local k; for k in "$@"; do printf 'd %s\ns 60\nu %s\ns 60\n' "${codes[$k]}" "${codes[$k]}"; done >"$rt/kin"; }
+  go() { printf 'm %s %s 100 100\n' "$1" "$2" >"$rt/kin"; }
+  click() { printf 'm %s %s 100 100\ns 60\nm %s %s 100 100\ns 200\nb 272 1\ns 60\nb 272 0\ns 60\n' $(($1 - 1)) "$2" "$1" "$2" >"$rt/kin"; }
+  bubbles; splash
+}
+
+# --- Hyprland, in the guest, by that machine's own keyboard and pointer ---
+hyprland_() {
+  on=Hyprland out=$all/hyprland patience=180 pause=1.5 slow=0.03 size=800x500
+  . "$repo/tests/guest/start.sh"
+  trap stop_guest EXIT
+  ready_guest; own "$h" /home/me; cp "$here/w-accent-splash.qml" "$w/"; see=$out checks=/work
+  # With the guest's usual 2 GB less is free than the island wants for making anything ahead, as in w-ready.
+  SIZE=$size MEMORY=${MEMORY:-3072} start_guest
+  # QT_QUICK= because Qt's software renderer leaves out shaders, and the bubbles are drawn by them. LAYOUT=us because the keys are sent by their US names.
+  in_guest 'QT_QUICK= LAYOUT=us; . /work/session hyprland; echo dark >/home/me/.local/state/xw/theme' >/dev/null
+  there() { printf 'export HYPRLAND_INSTANCE_SIGNATURE=$(ls -t /run/user/501/hypr | head -1)\n%s\n' "$1" >"$w/do"; in_guest 'me ". /work/do"'; }
+  grab() { hand grab "$out/qmp" "$1"; }
+  key() { hand keys "$out/qmp" "$@"; }
+  go() { hand go "$out/qmp" "$@"; }
+  click() { hand click "$out/qmp" "$@"; }
+  hypr_ready() { [ "$(in_guest "grep -ac 'hyprland is ready' /tmp/watari.log")" = 1 ]; }
+  until_ hypr_ready || { in_guest "tail -n 5 /tmp/watari.log"; guest_failed "Hyprland was not ready in time"; }
+  bubbles; splash; rules; keep_made; rm -f "$out/now.ppm" "$out/then.ppm" "$out/before.ppm"
+}
+
+parts=("$@"); [ $# -gt 0 ] || parts=(niri hyprland)
+rm -rf "${all:?}"; for p in "${parts[@]}"; do mkdir -p "$all/$p"; done
+built=${DESK_BUILT:-${DESK_DIR:-/tmp/xmonad-wayland-desk}-built} release=${CARGO_TARGET_DIR:-$repo/watari/target}/release
+PATH=$(readlink -f "$here/.tools")/bin:$PATH
+# Built once here, before both need it.
+(cd "$repo/watari" && cargo build -q --release --bins --example pane --example point); minato=$("$here/build-minato")
+SECONDS=0 wrong=0 at=()
+for p in "${parts[@]}"; do ("${p}_") >"$all/$p.said" 2>&1 & at+=($!); done
+for i in "${!parts[@]}"; do wait "${at[i]}" || wrong=1; cat "$all/${parts[i]}.said"; done
+exit $wrong

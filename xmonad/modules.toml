@@ -1,0 +1,2745 @@
+# Every module of xmonad, xmonad-contrib and xmonad-extras, and those that our port adds, and whether it works on Minato.
+# The website and docs/XMONAD.md are made from it, and tests/check/contracts holds it to the trials in tests/contrib.
+#
+# package   core, contrib, extras, or port: what our patches add
+# state     works     it does what its documentation says
+#           differs   it works, with the difference that "note" names
+#           nothing   it compiles, but Wayland has no such thing; "note" says why
+#           part      only used by other modules, and tried through them
+#           config    one person's config, or a draft of one
+#           text      documentation
+#           not-built it isn't installed
+# tried     the day on which it was last run by itself on Minato, by tests/contrib/run or, for the core and
+#           what the port adds, by the checks of the desktop. The others were tried through the modules that use
+#           them; a config and a text were not run
+
+[[module]]
+name = "XMonad"
+package = "core"
+state = "differs"
+about = "What a config imports: it exports the other modules of the core again"
+note = "Graphics.X11 isn't exported again, because there is no X11. The names of keys, buttons, colours and events that a config needs are there"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Config"
+package = "core"
+state = "works"
+about = "The default config: `def`, with xmonad's own keys, layouts and colours"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Core"
+package = "core"
+state = "works"
+about = "The X monad, the state, and the classes of layouts, messages and stored state"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout"
+package = "core"
+state = "works"
+about = "Full, Tall, Mirror and the choice between layouts"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Main"
+package = "core"
+state = "works"
+about = "`xmonad`, `launch` and the program's own options, such as --recompile and --restart"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.ManageHook"
+package = "core"
+state = "differs"
+about = "The little language of rules for new windows"
+note = "A window has an app id in place of a class, so `className` and `resource` both give that. A property that only X11 has is empty, except those that the port keeps itself"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Operations"
+package = "core"
+state = "works"
+about = "What everything else is made of: windows, focus, floating, screens, messages, restart"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.StackSet"
+package = "core"
+state = "works"
+about = "The pure model of workspaces, screens and windows, without any effect"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.AfterDrag"
+package = "contrib"
+state = "works"
+about = "Runs an action when a drag with the mouse has ended"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.BluetileCommands"
+package = "contrib"
+state = "works"
+about = "The list of commands that Bluetile's dock sent to its xmonad"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.Commands"
+package = "contrib"
+state = "works"
+about = "Runs an action by its name, chosen from a menu"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.ConstrainedResize"
+package = "contrib"
+state = "works"
+about = "Resizes a floating window with its proportions kept"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.CopyWindow"
+package = "contrib"
+state = "works"
+about = "Shows one window on several workspaces, as tags do in dwm"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.CycleRecentWS"
+package = "contrib"
+state = "differs"
+about = "Goes through the last used workspaces while the modifier is held"
+note = "Without a modifier held it does one step"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.CycleSelectedLayouts"
+package = "contrib"
+state = "works"
+about = "Goes through a few chosen layouts only"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.CycleWS"
+package = "contrib"
+state = "works"
+about = "To the next or previous workspace or screen, with or without the window"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.CycleWindows"
+package = "contrib"
+state = "differs"
+about = "Turns the windows round while the focus stays in its place"
+note = "Without a modifier held it does one step"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.CycleWorkspaceByScreen"
+package = "contrib"
+state = "works"
+about = "Goes back through the workspaces that this screen has shown"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.DeManage"
+package = "contrib"
+state = "differs"
+about = "Stops managing a window without closing it"
+note = "The window stays invisible, because nothing else shows it. On X11 it stayed where it was"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.DwmPromote"
+package = "contrib"
+state = "works"
+about = "Swaps the focused window with the main one, as dwm does"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.DynamicProjects"
+package = "contrib"
+state = "works"
+about = "A workspace as a project, with a folder of its own and a hook that starts its programs"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.DynamicWorkspaceGroups"
+package = "contrib"
+state = "works"
+about = "Remembers which workspace was on which screen, under one name"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.DynamicWorkspaceOrder"
+package = "contrib"
+state = "works"
+about = "An order of the workspaces that can be changed with keys"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.DynamicWorkspaces"
+package = "contrib"
+state = "works"
+about = "Adds, renames and removes workspaces while xmonad runs"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.EasyMotion"
+package = "contrib"
+state = "works"
+about = "Letters on every window: type them and that window has the focus"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.FindEmptyWorkspace"
+package = "contrib"
+state = "works"
+about = "Goes to the first empty workspace, or takes the window there"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.FlexibleManipulate"
+package = "contrib"
+state = "works"
+about = "One mouse button moves or resizes a floating window, depending on where it is held"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.FlexibleResize"
+package = "contrib"
+state = "works"
+about = "Resizes a floating window from the corner nearest to the pointer"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.FloatKeys"
+package = "contrib"
+state = "works"
+about = "Moves and resizes floating windows with keys"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.FloatSnap"
+package = "contrib"
+state = "works"
+about = "Floating windows snap to the edges of others and of the screen"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.FocusNth"
+package = "contrib"
+state = "works"
+about = "Focuses the n-th window of the workspace"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.GridSelect"
+package = "contrib"
+state = "differs"
+about = "A grid of windows, or of anything else, to choose from with keys or the mouse"
+note = "xmonad goes on managing windows while it waits for the answer"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.GroupNavigation"
+package = "contrib"
+state = "works"
+about = "Goes through the windows that match a rule, across workspaces"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.KeyRemap"
+package = "contrib"
+state = "works"
+about = "Another keyboard layout for typing, while xmonad's keys keep theirs"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.Launcher"
+package = "contrib"
+state = "differs"
+about = "Prompts for a calculator, bookmarks and other programs"
+note = "Needs the same extras as on X11, such as the calculator `calc`"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.LinkWorkspaces"
+package = "contrib"
+state = "works"
+about = "Links workspaces, so that one brings the others to their screens"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.MessageFeedback"
+package = "contrib"
+state = "works"
+about = "Sends a message to a layout and says whether it was understood"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.Minimize"
+package = "contrib"
+state = "works"
+about = "Minimises windows and brings them back"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.MostRecentlyUsed"
+package = "contrib"
+state = "differs"
+about = "Alt+Tab as elsewhere: through the windows in the order of their last use"
+note = "Without a modifier held it does one step"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.MouseGestures"
+package = "contrib"
+state = "works"
+about = "Actions for shapes drawn with the mouse"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.MouseResize"
+package = "contrib"
+state = "works"
+about = "Resizes windows with the mouse at their lower right corner"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.Navigation2D"
+package = "contrib"
+state = "works"
+about = "Moves the focus or the window left, right, up or down, across screens"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.NoBorders"
+package = "contrib"
+state = "works"
+about = "Turns the border of one window on and off"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.OnScreen"
+package = "contrib"
+state = "works"
+about = "Shows a workspace on a named screen without moving the focus there"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.PerLayoutKeys"
+package = "contrib"
+state = "works"
+about = "A key that does something else in each layout"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.PerWindowKeys"
+package = "contrib"
+state = "works"
+about = "A key that does something else for each window"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.PerWorkspaceKeys"
+package = "contrib"
+state = "works"
+about = "A key that does something else on each workspace"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.PhysicalScreens"
+package = "contrib"
+state = "works"
+about = "Counts the screens from left to right, or in an order of your own"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.Plane"
+package = "contrib"
+state = "works"
+about = "Workspaces in rows and columns, with the arrow keys to move between them"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.Prefix"
+package = "contrib"
+state = "works"
+about = "A number before a key, as Emacs has with C-u"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.Profiles"
+package = "contrib"
+state = "works"
+about = "Groups of workspaces, one group visible at a time"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.Promote"
+package = "contrib"
+state = "works"
+about = "Moves the focused window to the main place, the others keep their order"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.RandomBackground"
+package = "contrib"
+state = "differs"
+about = "Starts a terminal with a background colour of chance"
+note = "Uses xterm's option -bg, which foot and Ghostty don't have"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.RepeatAction"
+package = "contrib"
+state = "works"
+about = "Does the last action again"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.Repeatable"
+package = "contrib"
+state = "differs"
+about = "What the modules that cycle with a held modifier share"
+note = "Without a modifier held it does one step"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.RotSlaves"
+package = "contrib"
+state = "works"
+about = "Turns all windows but the main one round"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.RotateSome"
+package = "contrib"
+state = "works"
+about = "Turns some windows round and leaves the others where they are"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.Search"
+package = "contrib"
+state = "works"
+about = "Asks for words and searches the web with the engine you name"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.ShowText"
+package = "contrib"
+state = "works"
+about = "Shows a text on the screen for a moment"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.Sift"
+package = "contrib"
+state = "works"
+about = "Moves a window through the stack, always past its direct neighbour"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.SimpleDate"
+package = "contrib"
+state = "differs"
+about = "Shows the date for a few seconds"
+note = "xmonad draws it itself, without dzen2"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.SinkAll"
+package = "contrib"
+state = "works"
+about = "Puts all floating windows back into the layout. Kept for old configs: WithAll has it too"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.SpawnOn"
+package = "contrib"
+state = "works"
+about = "Starts a program whose window goes to a named workspace"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.Submap"
+package = "contrib"
+state = "differs"
+about = "Keys in sequence: after the first one, a second map of keys"
+note = "xmonad goes on managing windows while it waits. In `submap … >> next`, `next` may find other windows than there were before the key"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.SwapPromote"
+package = "contrib"
+state = "works"
+about = "Remembers the main windows of each workspace and swaps back to the last one"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.SwapWorkspaces"
+package = "contrib"
+state = "works"
+about = "Swaps the names of two workspaces, so that related ones are side by side"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.TagWindows"
+package = "contrib"
+state = "works"
+about = "Marks windows with words, and finds them by those"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.TiledWindowDragging"
+package = "contrib"
+state = "works"
+about = "Swaps tiled windows by dragging them"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.ToggleFullFloat"
+package = "contrib"
+state = "works"
+about = "Fullscreen and back, for floating windows too, to where they were"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.TopicSpace"
+package = "contrib"
+state = "differs"
+about = "A workspace for each topic, with its folder and what to start there"
+note = "Several changes of workspace in one action are one entry in its history, because Minato gets only the result at the end"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.TreeSelect"
+package = "contrib"
+state = "differs"
+about = "Workspaces or actions as a tree to choose from"
+note = "xmonad goes on managing windows while it waits for the answer"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.UpKeys"
+package = "contrib"
+state = "differs"
+about = "Runs an action when a key is let go"
+note = "A key has one binding, so it takes its keys over from the config: what the config does with one still runs on the press. `grabKeys` changes nothing"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.UpdateFocus"
+package = "contrib"
+state = "works"
+about = "The focus follows the pointer inside a window too, not only when it enters one"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.UpdatePointer"
+package = "contrib"
+state = "works"
+about = "The pointer follows the focus"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.Warp"
+package = "contrib"
+state = "works"
+about = "Puts the pointer into a window, a screen or a corner"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.WindowBringer"
+package = "contrib"
+state = "works"
+about = "A menu of all windows: go to one, or bring it here"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.WindowGo"
+package = "contrib"
+state = "works"
+about = "Goes to a program's window, or starts the program if there is none"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.WindowMenu"
+package = "contrib"
+state = "works"
+about = "A small menu on the focused window: close it, move it, minimise it"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.WindowNavigation"
+package = "contrib"
+state = "works"
+about = "Arrow keys for the focus and for swapping, in any layout"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.WithAll"
+package = "contrib"
+state = "works"
+about = "Does something with all windows of the workspace, such as closing them"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.Workscreen"
+package = "contrib"
+state = "works"
+about = "A set of workspaces that fills all screens at once"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.WorkspaceCursors"
+package = "contrib"
+state = "works"
+about = "Workspaces in as many dimensions as you like"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.WorkspaceNames"
+package = "contrib"
+state = "works"
+about = "Names for workspaces that you give while xmonad runs"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Config.Arossato"
+package = "contrib"
+state = "config"
+about = "Andrea Rossato's config"
+note = "Only its keys and workspaces were run"
+
+[[module]]
+name = "XMonad.Config.Azerty"
+package = "contrib"
+state = "works"
+about = "The workspace keys of a French AZERTY keyboard"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Config.Bepo"
+package = "contrib"
+state = "works"
+about = "The workspace keys of a French BÉPO keyboard"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Config.Bluetile"
+package = "contrib"
+state = "works"
+about = "The config of Bluetile, a desktop made of xmonad for people new to tiling"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Config.Desktop"
+package = "contrib"
+state = "works"
+about = "The common base for xmonad within GNOME, KDE and others"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Config.Dmwit"
+package = "contrib"
+state = "config"
+about = "Daniel Wagner's config"
+
+[[module]]
+name = "XMonad.Config.Droundy"
+package = "contrib"
+state = "config"
+about = "David Roundy's config"
+
+[[module]]
+name = "XMonad.Config.Example"
+package = "contrib"
+state = "config"
+about = "An example config, not part of the package's list of modules"
+
+[[module]]
+name = "XMonad.Config.Gnome"
+package = "contrib"
+state = "works"
+about = "Desktop, with GNOME's terminal and run dialog"
+note = "Its layout, hooks and keys, without GNOME itself"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Config.Kde"
+package = "contrib"
+state = "works"
+about = "Desktop, with KDE's terminal and run dialog"
+note = "Its layout, hooks and keys, without KDE itself"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Config.LXQt"
+package = "contrib"
+state = "works"
+about = "Desktop, with LXQt's terminal and run dialog"
+note = "Its layout, hooks and keys, without LXQt itself"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Config.Mate"
+package = "contrib"
+state = "works"
+about = "Desktop, with MATE's terminal and run dialog"
+note = "Its layout, hooks and keys, without MATE itself"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Config.Monad"
+package = "contrib"
+state = "config"
+about = "A draft of a config written as a monad"
+
+[[module]]
+name = "XMonad.Config.Prime"
+package = "contrib"
+state = "config"
+about = "A draft of another way to write a config, line by line"
+
+[[module]]
+name = "XMonad.Config.Saegesser"
+package = "contrib"
+state = "config"
+about = "Brent Saegesser's config"
+
+[[module]]
+name = "XMonad.Config.Sjanssen"
+package = "contrib"
+state = "config"
+about = "Spencer Janssen's config"
+note = "Only its keys and workspaces were run"
+
+[[module]]
+name = "XMonad.Config.Xfce"
+package = "contrib"
+state = "works"
+about = "Desktop, with Xfce's terminal and run dialog"
+note = "Its layout, hooks and keys, without Xfce itself"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Doc"
+package = "contrib"
+state = "text"
+about = "The entry to the library's own documentation"
+
+[[module]]
+name = "XMonad.Doc.Configuring"
+package = "contrib"
+state = "text"
+about = "How to write a first config"
+
+[[module]]
+name = "XMonad.Doc.Developing"
+package = "contrib"
+state = "text"
+about = "How xmonad works inside"
+
+[[module]]
+name = "XMonad.Doc.Extending"
+package = "contrib"
+state = "text"
+about = "How to use the modules of the library, by kind"
+
+[[module]]
+name = "XMonad.Hooks.BorderPerWindow"
+package = "contrib"
+state = "works"
+about = "A border width of its own for each window, by rules"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.CurrentWorkspaceOnTop"
+package = "contrib"
+state = "works"
+about = "Windows of the screen in use lie over those of the others"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.DebugEvents"
+package = "contrib"
+state = "works"
+about = "Writes every event to the log"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.DebugKeyEvents"
+package = "contrib"
+state = "works"
+about = "Writes every key press to the log"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.DebugStack"
+package = "contrib"
+state = "works"
+about = "Writes all workspaces and their windows to the log"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.DynamicBars"
+package = "contrib"
+state = "works"
+about = "A status bar for each screen, also for those plugged in later"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.DynamicHooks"
+package = "contrib"
+state = "works"
+about = "Rules for new windows that can be added while xmonad runs, once or for good"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.DynamicIcons"
+package = "contrib"
+state = "works"
+about = "A sign for each program beside the name of its workspace"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.DynamicLog"
+package = "contrib"
+state = "works"
+about = "The old way to feed a status bar. Kept for old configs: StatusBar replaces it"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.DynamicProperty"
+package = "contrib"
+state = "part"
+about = "The old name of OnPropertyChange"
+
+[[module]]
+name = "XMonad.Hooks.EwmhDesktops"
+package = "contrib"
+state = "differs"
+about = "Tells panels about the workspaces and windows, and does what they ask"
+note = "The messages work through `xmonad --send`, but X11's taskbars don't see the lists, which are files in $XDG_RUNTIME_DIR/xmonad. Wayland's get the windows from Minato, but not the workspaces"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.FadeInactive"
+package = "contrib"
+state = "works"
+about = "Makes windows without the focus a little transparent"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.FadeWindows"
+package = "contrib"
+state = "works"
+about = "Transparency by rules, for each window"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.FloatConfigureReq"
+package = "contrib"
+state = "part"
+about = "What to do when a floating window asks to be moved or resized"
+
+[[module]]
+name = "XMonad.Hooks.FloatNext"
+package = "contrib"
+state = "works"
+about = "The next window, or all new ones, will float"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.Focus"
+package = "contrib"
+state = "works"
+about = "Rules for whether a new window may take the focus"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.InsertPosition"
+package = "contrib"
+state = "works"
+about = "Where a new window goes, and whether it gets the focus"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.ManageDebug"
+package = "contrib"
+state = "works"
+about = "Shows what the rules did with a new window"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.ManageDocks"
+package = "contrib"
+state = "works"
+about = "Leaves room for bars and docks"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.ManageHelpers"
+package = "contrib"
+state = "works"
+about = "More words for rules: is it a dialog, fullscreen, whose child is it, float it in the middle"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.Minimize"
+package = "contrib"
+state = "works"
+about = "Minimises a window when its own button asks for it"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.Modal"
+package = "contrib"
+state = "works"
+about = "Modes with keys of their own, as in Vim and i3"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.OnPropertyChange"
+package = "contrib"
+state = "works"
+about = "Runs the rules again when a window changes its title or app id"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.Place"
+package = "contrib"
+state = "works"
+about = "Finds a good place for new floating windows"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.PositionStoreHooks"
+package = "contrib"
+state = "works"
+about = "Remembers where floating windows were, for PositionStoreFloat"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.Qubes"
+package = "contrib"
+state = "nothing"
+about = "Borders in the colours of Qubes OS"
+note = "Qubes marks its windows with an X11 property. The module prints a warning once"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.RefocusLast"
+package = "contrib"
+state = "works"
+about = "When a window closes, the focus goes back to the one before"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.Rescreen"
+package = "contrib"
+state = "works"
+about = "Runs something when a screen is plugged in or out"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.ScreenCorners"
+package = "contrib"
+state = "works"
+about = "Runs something when the pointer touches a corner or an edge"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.Script"
+package = "contrib"
+state = "differs"
+about = "Runs a script with the name of what happened"
+note = "It is ~/.config/xmonad/hooks, or the folder that xmonad uses"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.ServerMode"
+package = "contrib"
+state = "differs"
+about = "Lets other programs run xmonad's commands"
+note = "`serverModeEventHook` takes the number of a command, `serverModeEventHookCmd` its name, as on X11; send it with `xmonad --send XMONAD_COMMAND …`. The kit's config has its own commands under that name already"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.SetWMName"
+package = "contrib"
+state = "nothing"
+about = "Says that the window manager is called something else, for old Java"
+note = "Java looks for the name on X11 only. The name can be set and read"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.ShowWName"
+package = "contrib"
+state = "works"
+about = "Shows the workspace's name for a moment after a change"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.StatusBar"
+package = "contrib"
+state = "works"
+about = "Starts status bars, feeds them and stops them again"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.StatusBar.PP"
+package = "contrib"
+state = "works"
+about = "How the line for a status bar is written"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.StatusBar.WorkspaceScreen"
+package = "contrib"
+state = "works"
+about = "Shows beside a workspace's name which screen it is on"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.TaffybarPagerHints"
+package = "contrib"
+state = "nothing"
+about = "Tells Taffybar about the workspaces"
+note = "Taffybar reads that from X11"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.ToggleHook"
+package = "contrib"
+state = "works"
+about = "Turns a rule on or off, for the next window or for all"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.UrgencyHook"
+package = "contrib"
+state = "works"
+about = "Does something when a window asks for attention, and takes you there"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.WallpaperSetter"
+package = "contrib"
+state = "differs"
+about = "A wallpaper for each workspace"
+note = "Runs `swaybg`"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.WindowSwallowing"
+package = "contrib"
+state = "works"
+about = "A window opened from a terminal takes the terminal's place until it closes"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.WorkspaceByPos"
+package = "contrib"
+state = "works"
+about = "Sends a window to the workspace of the screen that it asked for"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.WorkspaceHistory"
+package = "contrib"
+state = "differs"
+about = "Remembers in which order the workspaces were used"
+note = "Several changes of workspace in one action are one entry, because Minato gets only the result at the end"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.XPropManage"
+package = "contrib"
+state = "works"
+about = "Rules that compare a window's properties"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Accordion"
+package = "contrib"
+state = "works"
+about = "The focused window large, the others as strips above and below"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.AutoMaster"
+package = "contrib"
+state = "works"
+about = "The main area grows and shrinks with the number of windows in it"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.AvoidFloats"
+package = "contrib"
+state = "works"
+about = "Tiles only where no floating window is"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.BinaryColumn"
+package = "contrib"
+state = "works"
+about = "One column, each window half as high as the one before"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.BinarySpacePartition"
+package = "contrib"
+state = "works"
+about = "Each new window halves the focused one, as in bspwm"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.BorderResize"
+package = "contrib"
+state = "works"
+about = "Resizes windows by their borders, in layouts that allow it"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.BoringWindows"
+package = "contrib"
+state = "works"
+about = "The focus skips windows that you marked as boring"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.ButtonDecoration"
+package = "contrib"
+state = "works"
+about = "Title bars with buttons for the menu, minimise, maximise and close"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.CenterMainFluid"
+package = "contrib"
+state = "works"
+about = "The main window in the middle, whether or not the sides are filled"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.CenteredIfSingle"
+package = "contrib"
+state = "works"
+about = "A single window is not as wide as the screen but in its middle"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.CenteredMaster"
+package = "contrib"
+state = "works"
+about = "The main window in the middle, over the others"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Circle"
+package = "contrib"
+state = "works"
+about = "The main window in the middle, the others around it on an ellipse"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.CircleEx"
+package = "contrib"
+state = "works"
+about = "Circle, with more to set"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Column"
+package = "contrib"
+state = "works"
+about = "One column, with heights in a fixed ratio"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Columns"
+package = "contrib"
+state = "works"
+about = "Columns whose windows can be moved and resized in all directions, as in i3"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Combo"
+package = "contrib"
+state = "works"
+about = "Splits the screen by one layout and fills each part with another"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.ComboP"
+package = "contrib"
+state = "works"
+about = "Combo, with rules for which window goes where"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Cross"
+package = "contrib"
+state = "works"
+about = "The main window in the middle, the others in a cross around it"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Decoration"
+package = "contrib"
+state = "works"
+about = "What all title bars and tabs are made with"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.DecorationAddons"
+package = "contrib"
+state = "works"
+about = "What the title bars with buttons share: the buttons and what they do"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.DecorationEx"
+package = "contrib"
+state = "works"
+about = "A newer way to make title bars and tabs, with buttons of your own"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.DecorationEx.Common"
+package = "contrib"
+state = "works"
+about = "DecorationEx: the types that its parts share"
+
+[[module]]
+name = "XMonad.Layout.DecorationEx.DwmGeometry"
+package = "contrib"
+state = "works"
+about = "DecorationEx: a bar of fixed width on top of a window, as in dwm"
+
+[[module]]
+name = "XMonad.Layout.DecorationEx.Engine"
+package = "contrib"
+state = "works"
+about = "DecorationEx: the class that draws a bar, and the usual way to do it"
+
+[[module]]
+name = "XMonad.Layout.DecorationEx.Geometry"
+package = "contrib"
+state = "works"
+about = "DecorationEx: the class that says where a bar is"
+
+[[module]]
+name = "XMonad.Layout.DecorationEx.LayoutModifier"
+package = "contrib"
+state = "works"
+about = "DecorationEx: puts the bars on a layout, and moves and removes them"
+
+[[module]]
+name = "XMonad.Layout.DecorationEx.TabbedGeometry"
+package = "contrib"
+state = "works"
+about = "DecorationEx: tabs on any of the four sides"
+
+[[module]]
+name = "XMonad.Layout.DecorationEx.TextEngine"
+package = "contrib"
+state = "works"
+about = "DecorationEx: buttons written as text, such as [X]"
+
+[[module]]
+name = "XMonad.Layout.DecorationEx.Widgets"
+package = "contrib"
+state = "works"
+about = "DecorationEx: the buttons and the title as parts to put together"
+
+[[module]]
+name = "XMonad.Layout.DecorationMadness"
+package = "contrib"
+state = "works"
+about = "A collection of layouts with every kind of title bar"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Dishes"
+package = "contrib"
+state = "works"
+about = "The main window above, the others as flat strips below"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.DragPane"
+package = "contrib"
+state = "works"
+about = "Two windows with a bar between them to drag"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.DraggingVisualizer"
+package = "contrib"
+state = "works"
+about = "Shows a window at the pointer while it is dragged"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Drawer"
+package = "contrib"
+state = "works"
+about = "A drawer at the edge that opens when a window in it has the focus"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Dwindle"
+package = "contrib"
+state = "works"
+about = "Three layouts that get smaller towards one corner: Spiral, Dwindle and Squeeze"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.DwmStyle"
+package = "contrib"
+state = "works"
+about = "Small title bars in the corner, as in dwm"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.FixedAspectRatio"
+package = "contrib"
+state = "works"
+about = "Keeps the proportions of the windows that you name"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.FixedColumn"
+package = "contrib"
+state = "works"
+about = "A main column as wide as so many characters"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.FocusTracking"
+package = "contrib"
+state = "works"
+about = "The layout remembers its window while a floating one has the focus"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Fullscreen"
+package = "contrib"
+state = "works"
+about = "A window that asks for fullscreen gets the whole screen, or its tile"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Gaps"
+package = "contrib"
+state = "works"
+about = "Leaves room at the edges of the screen, and takes it back with a key"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Grid"
+package = "contrib"
+state = "works"
+about = "All windows in a grid"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.GridVariants"
+package = "contrib"
+state = "works"
+about = "A grid with the proportions you want, and one with main windows in it"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Groups"
+package = "contrib"
+state = "works"
+about = "Groups of windows, each with a layout, in a layout of the groups"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Groups.Examples"
+package = "contrib"
+state = "works"
+about = "Ready-made layouts of Groups: rows of columns, and tiled groups of tabs"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Groups.Helpers"
+package = "contrib"
+state = "works"
+about = "Focus and moves within a group and between groups"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Groups.Wmii"
+package = "contrib"
+state = "works"
+about = "Columns of groups as in wmii"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Hidden"
+package = "contrib"
+state = "works"
+about = "Takes a window out of the workspace and brings it back later"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.HintedGrid"
+package = "contrib"
+state = "works"
+about = "A grid that respects the sizes that windows ask for"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.HintedTile"
+package = "contrib"
+state = "works"
+about = "Tall, but it respects the sizes that windows ask for"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.IM"
+package = "contrib"
+state = "works"
+about = "Keeps a messenger's list of contacts at the side"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.IfMax"
+package = "contrib"
+state = "works"
+about = "One layout up to so many windows, another above that"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.ImageButtonDecoration"
+package = "contrib"
+state = "works"
+about = "ButtonDecoration, with drawn buttons in place of letters"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.IndependentScreens"
+package = "contrib"
+state = "works"
+about = "Workspaces of its own for each screen"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.LayoutBuilder"
+package = "contrib"
+state = "works"
+about = "Puts together a layout from areas, each for so many windows"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.LayoutCombinators"
+package = "contrib"
+state = "works"
+about = "Splits the screen in two, by size or in tabs, with a layout in each part"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.LayoutHints"
+package = "contrib"
+state = "works"
+about = "Any layout respects the sizes that windows ask for"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.LayoutModifier"
+package = "contrib"
+state = "works"
+about = "The class that small changes to a layout are written with"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.LayoutScreens"
+package = "contrib"
+state = "works"
+about = "Treats one large screen as several"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.LimitWindows"
+package = "contrib"
+state = "works"
+about = "Shows only so many windows at once"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.MagicFocus"
+package = "contrib"
+state = "works"
+about = "The focused window is always the main one"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Magnifier"
+package = "contrib"
+state = "works"
+about = "The focused window is larger than its place"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Master"
+package = "contrib"
+state = "works"
+about = "Adds a main window to any layout"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Maximize"
+package = "contrib"
+state = "works"
+about = "Makes one window almost as large as the screen for a while"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.MessageControl"
+package = "contrib"
+state = "works"
+about = "Decides which message reaches which part of a nested layout"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Minimize"
+package = "contrib"
+state = "works"
+about = "The layout part of Actions.Minimize"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Monitor"
+package = "contrib"
+state = "works"
+about = "Shows one window, such as a system monitor, over the others"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Mosaic"
+package = "contrib"
+state = "works"
+about = "Sizes by weight, and the focused window can be made larger"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.MosaicAlt"
+package = "contrib"
+state = "works"
+about = "Mosaic with a size of its own for every window"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.MouseResizableTile"
+package = "contrib"
+state = "works"
+about = "Tall, with borders that can be dragged"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.MultiColumns"
+package = "contrib"
+state = "works"
+about = "As many columns as are needed, with so many windows in each"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.MultiDishes"
+package = "contrib"
+state = "works"
+about = "Dishes with several windows in each strip"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.MultiToggle"
+package = "contrib"
+state = "works"
+about = "Turns changes to a layout on and off, such as fullscreen or mirrored"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.MultiToggle.Instances"
+package = "contrib"
+state = "works"
+about = "The usual changes for MultiToggle: full, mirrored, without borders"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.MultiToggle.TabBarDecoration"
+package = "contrib"
+state = "part"
+about = "A bar of tabs for MultiToggle"
+
+[[module]]
+name = "XMonad.Layout.Named"
+package = "contrib"
+state = "part"
+about = "Gives a layout a name. Kept for old configs: Renamed replaces it"
+
+[[module]]
+name = "XMonad.Layout.NoBorders"
+package = "contrib"
+state = "works"
+about = "No border where it says nothing: a single window, or fullscreen"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.NoFrillsDecoration"
+package = "contrib"
+state = "works"
+about = "A plain title bar over each window"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.OnHost"
+package = "contrib"
+state = "works"
+about = "Other layouts on another machine, by its name"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.OneBig"
+package = "contrib"
+state = "works"
+about = "One large window in the corner, the others along two sides"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.PerScreen"
+package = "contrib"
+state = "works"
+about = "One layout for wide screens, another for narrow ones"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.PerWorkspace"
+package = "contrib"
+state = "works"
+about = "Other layouts on some workspaces"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.PositionStoreFloat"
+package = "contrib"
+state = "differs"
+about = "All windows float, where they last were"
+note = "Needs Hooks.PositionStoreHooks, or all windows are 200 by 200 in one corner"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Reflect"
+package = "contrib"
+state = "works"
+about = "Mirrors a layout left to right or top to bottom"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Renamed"
+package = "contrib"
+state = "works"
+about = "Changes how a layout is called in the bar"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.ResizableThreeColumns"
+package = "contrib"
+state = "works"
+about = "Three columns whose windows have heights that you can change"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.ResizableTile"
+package = "contrib"
+state = "works"
+about = "Tall, and the height of each window can be changed too"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.ResizeScreen"
+package = "contrib"
+state = "works"
+about = "Cuts off a piece of the screen for the layout"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Roledex"
+package = "contrib"
+state = "works"
+about = "Windows behind each other like cards in a box"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.ShowWName"
+package = "contrib"
+state = "works"
+about = "Shows the workspace's name for a moment after a change, as a part of the layout"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.SideBorderDecoration"
+package = "contrib"
+state = "works"
+about = "A thick border on one side only"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.SimpleDecoration"
+package = "contrib"
+state = "works"
+about = "Short title bars over windows, as in Ion"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.SimpleFloat"
+package = "contrib"
+state = "differs"
+about = "All windows float, with a title bar"
+note = "A window keeps the position and size it had, because a Wayland window can't ask for a position"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Simplest"
+package = "contrib"
+state = "works"
+about = "All windows over each other, for tabs"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.SimplestFloat"
+package = "contrib"
+state = "differs"
+about = "All windows float, without a title bar"
+note = "A window keeps the position and size it had, because a Wayland window can't ask for a position"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.SortedLayout"
+package = "contrib"
+state = "works"
+about = "Sorts the windows by rules before they are placed"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Spacing"
+package = "contrib"
+state = "works"
+about = "Room between windows and at the edges of the screen"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Spiral"
+package = "contrib"
+state = "works"
+about = "Windows in a spiral of the golden ratio, or of yours"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Square"
+package = "contrib"
+state = "works"
+about = "One square area, and the rest of the screen"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.StackTile"
+package = "contrib"
+state = "works"
+about = "The others stacked below the main window, with its height to change"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.StateFull"
+package = "contrib"
+state = "works"
+about = "Full, but it keeps its window while a floating one has the focus"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Stoppable"
+package = "contrib"
+state = "works"
+about = "Pauses the programs of workspaces that you don't see"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.SubLayouts"
+package = "contrib"
+state = "works"
+about = "Groups within a layout: a place can hold several windows as tabs"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.TabBarDecoration"
+package = "contrib"
+state = "works"
+about = "One bar of tabs for a whole layout"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.Tabbed"
+package = "contrib"
+state = "works"
+about = "One window at a time, with tabs for all of them"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.TallMastersCombo"
+package = "contrib"
+state = "works"
+about = "Two layouts beside each other that take Tall's messages"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.ThreeColumns"
+package = "contrib"
+state = "works"
+about = "Three columns, with the main one at the side or in the middle"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.ToggleLayouts"
+package = "contrib"
+state = "works"
+about = "Goes to another layout and back with one key"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.TrackFloating"
+package = "contrib"
+state = "works"
+about = "The layout shows the right window while a floating one has the focus"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.TwoPane"
+package = "contrib"
+state = "works"
+about = "Two windows beside each other, the second is the focused one"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.TwoPanePersistent"
+package = "contrib"
+state = "works"
+about = "TwoPane, but the second window stays when the focus goes back to the first"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.VoidBorders"
+package = "contrib"
+state = "works"
+about = "No borders on a workspace, for windows that shouldn't get one again"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.WindowArranger"
+package = "contrib"
+state = "works"
+about = "Moves and resizes windows with keys in any layout"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.WindowNavigation"
+package = "contrib"
+state = "works"
+about = "Arrow keys for the focus, with the neighbours' borders in another colour"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.WindowSwitcherDecoration"
+package = "contrib"
+state = "works"
+about = "Swaps windows by dragging one title bar onto another"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.WorkspaceDir"
+package = "contrib"
+state = "works"
+about = "A folder for each workspace, in which its programs start"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Layout.ZoomRow"
+package = "contrib"
+state = "works"
+about = "One row of windows, each with a width that can be changed"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prelude"
+package = "contrib"
+state = "part"
+about = "What the modules of the library share, so that each has fewer imports"
+
+[[module]]
+name = "XMonad.Prompt"
+package = "contrib"
+state = "differs"
+about = "The line for typing that all prompts are made with"
+note = "xmonad goes on managing windows while it waits for the answer"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.AppLauncher"
+package = "contrib"
+state = "works"
+about = "Asks for a program's arguments, then starts it"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.AppendFile"
+package = "contrib"
+state = "works"
+about = "Adds a line to a file, for notes"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.ConfirmPrompt"
+package = "contrib"
+state = "works"
+about = "Asks before it does something"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.DirExec"
+package = "contrib"
+state = "works"
+about = "Starts a program from one folder"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.Directory"
+package = "contrib"
+state = "works"
+about = "Asks for a folder"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.Email"
+package = "contrib"
+state = "works"
+about = "Sends a short mail through `mail`"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.FuzzyMatch"
+package = "contrib"
+state = "works"
+about = "Finds what you mean from a few letters of it"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.Input"
+package = "contrib"
+state = "works"
+about = "Asks for any text and passes it on"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.Layout"
+package = "contrib"
+state = "works"
+about = "Chooses a layout by its name"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.Man"
+package = "contrib"
+state = "works"
+about = "Opens a manual page"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.OrgMode"
+package = "contrib"
+state = "works"
+about = "Adds an entry with a date to an Org file"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.Pass"
+package = "contrib"
+state = "works"
+about = "Copies, makes and edits passwords of `pass`"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.RunOrRaise"
+package = "contrib"
+state = "works"
+about = "Goes to a program's window, opens a file or starts the program"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.Shell"
+package = "contrib"
+state = "works"
+about = "Runs a command, with completion"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.Ssh"
+package = "contrib"
+state = "works"
+about = "Opens a terminal on a machine that ssh knows"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.Theme"
+package = "contrib"
+state = "works"
+about = "Changes the theme of the title bars and tabs"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.Unicode"
+package = "contrib"
+state = "differs"
+about = "Finds a character by its name and types it"
+note = "Needs the list of characters, as on X11. Runs `wl-copy` and `wtype` in place of `xsel` and `xdotool`"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.Window"
+package = "contrib"
+state = "works"
+about = "Goes to a window by its title, or brings it here"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.Workspace"
+package = "contrib"
+state = "works"
+about = "Goes to a workspace by its name"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.XMonad"
+package = "contrib"
+state = "works"
+about = "Runs one of xmonad's commands by its name"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.Zsh"
+package = "contrib"
+state = "works"
+about = "Runs a command, with zsh's own completion"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.ActionCycle"
+package = "contrib"
+state = "works"
+about = "A key that does the next thing of a list each time"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.ActionQueue"
+package = "contrib"
+state = "works"
+about = "Puts actions in a queue that a hook works off"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.ClickableWorkspaces"
+package = "contrib"
+state = "works"
+about = "Workspaces in the bar that can be clicked"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.Cursor"
+package = "contrib"
+state = "nothing"
+about = "Sets the pointer over the empty desktop"
+note = "There is no root window to set a cursor on. Use `XMonad.River.setCursorTheme`"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.CustomKeys"
+package = "contrib"
+state = "works"
+about = "Adds keys to the default ones, and takes some away"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.DebugWindow"
+package = "contrib"
+state = "works"
+about = "Everything known about a window, as text"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.Dmenu"
+package = "contrib"
+state = "differs"
+about = "Asks with a menu"
+note = "Runs `wmenu`, and throws if that isn't installed"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.DynamicScratchpads"
+package = "contrib"
+state = "works"
+about = "Makes the focused window a scratchpad"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.Dzen"
+package = "contrib"
+state = "differs"
+about = "Shows a text for a moment"
+note = "xmonad draws the text itself, without `dzen2`. Of `addArgs` it knows only the options that the module itself uses"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.EZConfig"
+package = "contrib"
+state = "works"
+about = "Keys written as in Emacs, such as \"M-S-x\""
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.ExclusiveScratchpads"
+package = "contrib"
+state = "works"
+about = "Scratchpads of which one hides the others"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.ExtensibleConf"
+package = "contrib"
+state = "works"
+about = "Lets modules keep their settings in the config"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.ExtensibleState"
+package = "contrib"
+state = "works"
+about = "Lets modules keep their state, over a restart too"
+
+[[module]]
+name = "XMonad.Util.Font"
+package = "contrib"
+state = "works"
+about = "Fonts and how wide a text is"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.Grab"
+package = "contrib"
+state = "part"
+about = "How modules take keys for a while and give them back"
+
+[[module]]
+name = "XMonad.Util.Hacks"
+package = "contrib"
+state = "differs"
+about = "Mends for certain programs, such as Java and Steam"
+note = "`javaHack` works. The rest is for X11's trays and Steam, and does nothing"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.History"
+package = "contrib"
+state = "part"
+about = "A list in which every entry is there once, the newest first"
+
+[[module]]
+name = "XMonad.Util.Image"
+package = "contrib"
+state = "part"
+about = "Small pictures of dots, for buttons"
+
+[[module]]
+name = "XMonad.Util.Invisible"
+package = "contrib"
+state = "part"
+about = "State that isn't written down when a layout is saved"
+
+[[module]]
+name = "XMonad.Util.Loggers"
+package = "contrib"
+state = "works"
+about = "Pieces for the bar: the date, the load, the battery, the title"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.Loggers.NamedScratchpad"
+package = "contrib"
+state = "works"
+about = "Pieces for the bar that show which scratchpads are open"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.Minimize"
+package = "contrib"
+state = "part"
+about = "What the modules for minimising share"
+
+[[module]]
+name = "XMonad.Util.NamedActions"
+package = "contrib"
+state = "differs"
+about = "Keys with a description, and a list of them to look at"
+note = "`addDescrKeys` lets xmonad's default keys override those already in `keys`, as on X11, but not the ones you give it; `addDescrKeys'` does not"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.NamedScratchpad"
+package = "contrib"
+state = "works"
+about = "Programs that come and go with a key, as many as you like"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.NamedWindows"
+package = "contrib"
+state = "works"
+about = "A window together with its title"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.NoTaskbar"
+package = "contrib"
+state = "nothing"
+about = "Keeps a window out of the taskbar"
+note = "Wayland has no way to do that. The module prints a warning once"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.Parser"
+package = "contrib"
+state = "part"
+about = "A small parser that the modules use"
+
+[[module]]
+name = "XMonad.Util.Paste"
+package = "contrib"
+state = "works"
+about = "Types keys or a text into a window"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.PositionStore"
+package = "contrib"
+state = "works"
+about = "Where each floating window was"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.Process"
+package = "contrib"
+state = "works"
+about = "A process and its parents"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.PureX"
+package = "contrib"
+state = "works"
+about = "Changes to the windows that can't do anything else, so that they can be combined"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.Rectangle"
+package = "contrib"
+state = "works"
+about = "Arithmetic with rectangles"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.RemoteWindows"
+package = "contrib"
+state = "works"
+about = "Whether a window belongs to another machine"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.Replace"
+package = "contrib"
+state = "works"
+about = "Takes over from a window manager that runs already"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.Run"
+package = "contrib"
+state = "works"
+about = "Starts programs and talks to them, and puts their command lines together"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.Scratchpad"
+package = "contrib"
+state = "differs"
+about = "One terminal that comes and goes with a key. Kept for old configs: NamedScratchpad does more"
+note = "Uses xterm's option -name, which foot and Ghostty don't have. `scratchpadSpawnActionCustom \"foot --app-id=scratchpad\"` does without"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.SessionStart"
+package = "contrib"
+state = "works"
+about = "Runs something once a session, not after a restart"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.SpawnNamedPipe"
+package = "contrib"
+state = "works"
+about = "Starts a bar and keeps the pipe to it over changes"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.SpawnOnce"
+package = "contrib"
+state = "works"
+about = "Starts a program once, not again after a restart"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.Stack"
+package = "contrib"
+state = "part"
+about = "Functions for lists with a focus"
+
+[[module]]
+name = "XMonad.Util.StickyWindows"
+package = "contrib"
+state = "works"
+about = "A window that stays on its screen on every workspace"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.StringProp"
+package = "contrib"
+state = "works"
+about = "Small texts that other programs can read"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.Themes"
+package = "contrib"
+state = "part"
+about = "Colours for title bars and tabs, by name"
+
+[[module]]
+name = "XMonad.Util.Timer"
+package = "contrib"
+state = "works"
+about = "Does something in a few seconds"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.TreeZipper"
+package = "contrib"
+state = "part"
+about = "A place in a tree, for TreeSelect"
+
+[[module]]
+name = "XMonad.Util.Types"
+package = "contrib"
+state = "part"
+about = "Left and right, up and down"
+
+[[module]]
+name = "XMonad.Util.Ungrab"
+package = "contrib"
+state = "works"
+about = "Gives the keyboard back before a program is started"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.WindowProperties"
+package = "contrib"
+state = "works"
+about = "A window described by its title, app id and more"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.WindowState"
+package = "contrib"
+state = "works"
+about = "Lets modules remember something about each window"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.WorkspaceCompare"
+package = "contrib"
+state = "works"
+about = "Orders of workspaces, for bars and for keys"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.XSelection"
+package = "contrib"
+state = "differs"
+about = "What is selected at the moment, and what to do with it"
+note = "Runs `wl-paste`, and is empty if that isn't installed"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.XUtils"
+package = "contrib"
+state = "part"
+about = "Small windows of xmonad's own, with text"
+
+[[module]]
+name = "XMonad.Actions.Eval"
+package = "extras"
+state = "differs"
+about = "Runs a line of Haskell in the running xmonad"
+note = "Off until `with_hint` is true in stack.yaml, which says what it costs; xmonad is then linked against the libraries in .stack-work, or the line would run in a second copy of itself"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.Invert"
+package = "extras"
+state = "nothing"
+about = "Inverts the colours of a window through picom"
+note = "It asks picom, which only runs on X11. The module prints a warning once"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Actions.Volume"
+package = "extras"
+state = "differs"
+about = "Louder, quieter and mute, through PipeWire"
+note = "Runs `wpctl`: \"Master\", \"Wave\" and \"PCM\" all mean the speakers in use, \"Capture\" the microphone. `osdCat` needs X11's osd_cat"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Config.Alt"
+package = "extras"
+state = "differs"
+about = "Another way to put a config together, from pieces that know their order"
+note = "Off until `with_hlist` is true in stack.yaml, which says what it costs"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Config.Alt.Desktop"
+package = "extras"
+state = "differs"
+about = "Config.Alt: the pieces for bars and panels"
+note = "Off until `with_hlist` is true in stack.yaml, which says what it costs"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Config.Alt.Internal"
+package = "extras"
+state = "part"
+about = "Config.Alt: the types that keep the order"
+note = "Off until `with_hlist` is true in stack.yaml, which says what it costs"
+
+[[module]]
+name = "XMonad.Config.Alt.QQ"
+package = "extras"
+state = "part"
+about = "Config.Alt: numbers for those types"
+note = "Off until `with_hlist` is true in stack.yaml, which says what it costs"
+
+[[module]]
+name = "XMonad.Config.Alt.Sample1"
+package = "extras"
+state = "config"
+about = "Config.Alt: an example"
+note = "Off until `with_hlist` is true in stack.yaml, which says what it costs"
+
+[[module]]
+name = "XMonad.Config.Alt.Types"
+package = "extras"
+state = "part"
+about = "Config.Alt: what its other modules share"
+note = "Off until `with_hlist` is true in stack.yaml, which says what it costs"
+
+[[module]]
+name = "XMonad.Hooks.EvalServer"
+package = "extras"
+state = "differs"
+about = "Runs lines of Haskell that come over a socket"
+note = "Off until `with_hint` is true in stack.yaml, which says what it costs; its socket is $XDG_RUNTIME_DIR/xmonad/eval-NUMBER, for you alone, in place of a port that every user can reach"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.PerWindowKbdLayout"
+package = "extras"
+state = "nothing"
+about = "Remembers the keyboard layout of each window"
+note = "It reads and sets the layout with X11's own requests. The module prints a warning once"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.Eval"
+package = "extras"
+state = "differs"
+about = "Asks for a line of Haskell and runs it"
+note = "Off until `with_hint` is true in stack.yaml, which says what it costs"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Prompt.MPD"
+package = "extras"
+state = "differs"
+about = "Chooses songs for the music player MPD"
+note = "Off until `with_mpd` is true in stack.yaml, which says what it costs"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.Brightness"
+package = "extras"
+state = "works"
+about = "The screen's brightness, up and down"
+note = "Without the right to write the screen's file it asks logind, which wasn't tried"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Util.WindowPropertiesRE"
+package = "extras"
+state = "works"
+about = "Rules with regular expressions"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.Hooks.WindowEffects"
+package = "port"
+state = "works"
+about = "Round corners, shadows, blur and windows that glide, for each window by rules"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.River"
+package = "port"
+state = "works"
+about = "What Minato offers and X11 never had: outputs by name, the scale, layers, captures, effects"
+tried = "2026-12-27"
+
+[[module]]
+name = "XMonad.River.Buffer"
+package = "port"
+state = "part"
+about = "The memory that xmonad draws its own windows into"
+
+[[module]]
+name = "XMonad.River.Client"
+package = "port"
+state = "part"
+about = "Prompts as ordinary Wayland windows, because the window protocol has no keyboard for them"
+
+[[module]]
+name = "XMonad.River.ColourNames"
+package = "port"
+state = "part"
+about = "The colour names an X server knew, such as \"grey22\""
+
+[[module]]
+name = "XMonad.River.Connection"
+package = "port"
+state = "part"
+about = "The connection to the compositor"
+
+[[module]]
+name = "XMonad.River.Control"
+package = "port"
+state = "part"
+about = "How a second `xmonad` talks to the running one, for --send and --restart"
+
+[[module]]
+name = "XMonad.River.Effects"
+package = "port"
+state = "part"
+about = "What a window looks like beyond its place and border"
+
+[[module]]
+name = "XMonad.River.Keyboard"
+package = "port"
+state = "part"
+about = "Reads keys that no binding has"
+
+[[module]]
+name = "XMonad.River.Keysym"
+package = "port"
+state = "part"
+about = "The names and numbers of keys, the same as X11's"
+
+[[module]]
+name = "XMonad.River.Keysym.Table"
+package = "port"
+state = "part"
+about = "The table of those names, for reading them from text"
+
+[[module]]
+name = "XMonad.River.Mailbox"
+package = "port"
+state = "part"
+about = "Hands work from another thread to the event loop"
+
+[[module]]
+name = "XMonad.River.Plan"
+package = "port"
+state = "part"
+about = "What xmonad decided, as a value, before it is sent"
+
+[[module]]
+name = "XMonad.River.Protocol.Core"
+package = "port"
+state = "part"
+about = "Wayland's own protocol, written by a program"
+
+[[module]]
+name = "XMonad.River.Protocol.InputManagement"
+package = "port"
+state = "part"
+about = "The protocol for keyboards and pointers"
+
+[[module]]
+name = "XMonad.River.Protocol.LayerShell"
+package = "port"
+state = "part"
+about = "The protocol for bars and panels, on the side of the window manager"
+
+[[module]]
+name = "XMonad.River.Protocol.LayerShellClient"
+package = "port"
+state = "part"
+about = "The protocol for bars and panels, for xmonad's own prompts"
+
+[[module]]
+name = "XMonad.River.Protocol.Looks"
+package = "port"
+state = "part"
+about = "Minato's own protocol for corners, shadows, blur and springs"
+
+[[module]]
+name = "XMonad.River.Protocol.SinglePixel"
+package = "port"
+state = "part"
+about = "The protocol for a surface of one colour"
+
+[[module]]
+name = "XMonad.River.Protocol.Viewporter"
+package = "port"
+state = "part"
+about = "The protocol for drawing at the screen's own scale"
+
+[[module]]
+name = "XMonad.River.Protocol.VirtualKeyboard"
+package = "port"
+state = "part"
+about = "The protocol for sending keys"
+
+[[module]]
+name = "XMonad.River.Protocol.WindowManagement"
+package = "port"
+state = "part"
+about = "River's protocol for managing windows"
+
+[[module]]
+name = "XMonad.River.Protocol.XkbBindings"
+package = "port"
+state = "part"
+about = "River's protocol for key bindings"
+
+[[module]]
+name = "XMonad.River.Rescue"
+package = "port"
+state = "part"
+about = "Remembers where the windows are, in case xmonad crashes"
+
+[[module]]
+name = "XMonad.River.Runtime"
+package = "port"
+state = "part"
+about = "What the process itself needs: signals, children, the restart"
+
+[[module]]
+name = "XMonad.River.SendKeys"
+package = "port"
+state = "part"
+about = "Types keys for you, for Util.Paste"
+
+[[module]]
+name = "XMonad.River.Socket"
+package = "port"
+state = "part"
+about = "Sends open files over Wayland's socket"
+
+[[module]]
+name = "XMonad.River.State"
+package = "port"
+state = "part"
+about = "What xmonad knows of its connection to the compositor"
+
+[[module]]
+name = "XMonad.River.Surface"
+package = "port"
+state = "part"
+about = "The small windows that xmonad draws itself"
+
+[[module]]
+name = "XMonad.River.Trace"
+package = "port"
+state = "part"
+about = "A log of the loop with times, when it is asked for"
+
+[[module]]
+name = "XMonad.River.Types"
+package = "port"
+state = "part"
+about = "Rectangles, windows, events and the like, with X11's names"
+
+[[module]]
+name = "XMonad.River.WM"
+package = "port"
+state = "part"
+about = "Turns xmonad's windows into what the compositor is told"
+
+[[module]]
+name = "XMonad.River.Wire"
+package = "port"
+state = "part"
+about = "Wayland's messages as bytes, and back"
+
+[[module]]
+name = "XMonad.River.Xkb"
+package = "port"
+state = "part"
+about = "Turns key codes into characters, through libxkbcommon"
+
+[[module]]
+name = "XMonad.Util.River.Compat"
+package = "port"
+state = "part"
+about = "X11's way of drawing, on Wayland's surfaces"
+
+[[module]]
+name = "XMonad.Util.River.Draw"
+package = "port"
+state = "part"
+about = "Draws lines and text with cairo and pango"
+
+[[module]]
+name = "XMonad.Util.River.Pango"
+package = "port"
+state = "part"
+about = "The few calls of pango that drawing text needs"
+
+[[module]]
+name = "XMonad.Util.River.Props"
+package = "port"
+state = "part"
+about = "What X11 kept as properties of the root window, as files"

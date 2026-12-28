@@ -1,0 +1,79 @@
+/* Written by themes/build from themes/dark.toml. Change that, not this. */
+:root {
+  --window-bg-color: #eff1f5;
+  --window-fg-color: #4c4f69;
+  --headerbar-bg-color: #eff1f5;
+  --headerbar-fg-color: #4c4f69;
+  --headerbar-backdrop-color: #eff1f5;
+  --sidebar-bg-color: #eff1f5;
+  --sidebar-fg-color: #4c4f69;
+  --sidebar-backdrop-color: #eff1f5;
+  --secondary-sidebar-bg-color: #eff1f5;
+  --secondary-sidebar-fg-color: #4c4f69;
+  --secondary-sidebar-backdrop-color: #eff1f5;
+  --view-bg-color: #f7f8fa;
+  --view-fg-color: #4c4f69;
+  --card-bg-color: #f7f8fa;
+  --card-fg-color: #4c4f69;
+  --dialog-bg-color: #f7f8fa;
+  --dialog-fg-color: #4c4f69;
+  --popover-bg-color: #f7f8fa;
+  --popover-fg-color: #4c4f69;
+  --destructive-bg-color: #d20f39;
+  --destructive-fg-color: #eff1f5;
+  --destructive-color: #d20f39;
+  --error-bg-color: #d20f39;
+  --error-fg-color: #eff1f5;
+  --error-color: #d20f39;
+  --warning-bg-color: #9e5f09;
+  --warning-fg-color: #eff1f5;
+  --warning-color: #9e5f09;
+  --success-bg-color: #337d20;
+  --success-fg-color: #eff1f5;
+  --success-color: #337d20;
+}
+.dim-label, .dimmed {
+  opacity: 0.82;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --window-bg-color: #11111b;
+    --window-fg-color: #cdd6f4;
+    --headerbar-bg-color: #11111b;
+    --headerbar-fg-color: #cdd6f4;
+    --headerbar-backdrop-color: #11111b;
+    --sidebar-bg-color: #11111b;
+    --sidebar-fg-color: #cdd6f4;
+    --sidebar-backdrop-color: #11111b;
+    --secondary-sidebar-bg-color: #11111b;
+    --secondary-sidebar-fg-color: #cdd6f4;
+    --secondary-sidebar-backdrop-color: #11111b;
+    --view-bg-color: #1e1e2e;
+    --view-fg-color: #cdd6f4;
+    --card-bg-color: #1e1e2e;
+    --card-fg-color: #cdd6f4;
+    --dialog-bg-color: #1e1e2e;
+    --dialog-fg-color: #cdd6f4;
+    --popover-bg-color: #1e1e2e;
+    --popover-fg-color: #cdd6f4;
+    --destructive-bg-color: #f38ba8;
+    --destructive-fg-color: #11111b;
+    --destructive-color: #f38ba8;
+    --error-bg-color: #f38ba8;
+    --error-fg-color: #11111b;
+    --error-color: #f38ba8;
+    --warning-bg-color: #f9e2af;
+    --warning-fg-color: #11111b;
+    --warning-color: #f9e2af;
+    --success-bg-color: #a6e3a1;
+    --success-fg-color: #11111b;
+    --success-color: #a6e3a1;
+  }
+  .dim-label, .dimmed {
+    opacity: 0.57;
+  }
+}
+.large-title, .title-1, .title-2, .title-3, .title-4, headerbar .title, windowtitle .title, preferencesgroup .heading {
+  font-family: "Bagel Fat One";
+  font-weight: 400;
+}

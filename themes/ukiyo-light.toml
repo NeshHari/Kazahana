@@ -1,0 +1,99 @@
+# Ukiyo by day: sumi ink on washi paper, with a vermilion seal. The same
+# traditional colours as ukiyo.toml, deep enough to read on paper.
+name = "ukiyo-light"
+title = "Ukiyo, by day"
+label = "Ukiyo light"
+pair = "ukiyo"
+light = true
+opacity = 0.88          # enough to read over the ink in its wallpapers (wallpapers/CONTRAST.md)
+accent = "red"
+wallpaper = "yoake.png"
+
+[fonts]
+# The font set "pop": Mochiy Pop One for headings, the clock and the music's title. Its
+# digits differ in width, so numbers that keep changing are in M PLUS Rounded, whose digits
+# are all one width, and so is all the text. Both fonts include Japanese.
+name = "pop"
+label = "Pop"
+about = "Bouncing, hand-cut headings over a clear, round text"
+text = "Rounded Mplus 1c"
+text_weight = 500
+display = "Mochiy Pop One"
+weight = 400
+grow = 0.94
+figures = "Rounded Mplus 1c"
+figure_weight = 800
+figure_grow = 0.94
+clock = "Mochiy Pop One"
+clock_weight = 400
+
+[colours]
+rosewater = "#b1705c"
+flamingo = "#ad6457"
+pink = "#95366b"        # sakura, as a dye
+mauve = "#6456b1"       # fuji
+red = "#b3321f"         # shu
+maroon = "#8d414c"
+peach = "#a54e2f"       # kaki
+yellow = "#6c5400"      # kincha
+green = "#2e7343"       # matcha
+teal = "#195b54"        # seiji
+sky = "#0c6b8c"         # mizu
+sapphire = "#275577"
+blue = "#28418b"        # gunjō
+lavender = "#534f86"
+text = "#2b2830"        # sumi
+subtext1 = "#423e48"
+subtext0 = "#58535e"
+overlay2 = "#726c76"
+overlay1 = "#8a848d"
+overlay0 = "#a19ba1"
+surface2 = "#bbb3a8"
+surface1 = "#cdc5b7"
+surface0 = "#ddd5c6"
+base = "#f3ecdf"        # washi
+mantle = "#ebe3d4"
+crust = "#e2d9c8"
+
+[roles]
+ground = "base"
+terminal = "#faf6ee"    # paper a little lighter than the ground, over the wallpaper
+raised = "mantle"
+surface = "#faf6ee"
+hover = "surface0"
+line = "surface1"
+text = "text"
+soft = "subtext1"
+faint = "overlay1"
+focus = "red"
+unfocus = "surface0"
+tab = "yellow"
+tab_rest = "surface1"
+urgent = "peach"
+error = "red"
+warning = "yellow"
+success = "green"
+
+accents = ["pink", "mauve", "red", "maroon", "peach", "yellow", "green", "teal", "sky", "sapphire", "blue", "lavender"]
+
+# The companion of each accent: see dark.toml.
+[companions]
+pink = "mauve"
+mauve = "pink"
+red = "pink"
+maroon = "pink"
+peach = "red"
+yellow = "red"
+green = "teal"
+teal = "sky"
+sky = "lavender"
+sapphire = "mauve"
+blue = "mauve"
+lavender = "pink"
+
+[shadow]
+radius = 24
+x = 0
+y = 8
+colour = "#2b2830"
+opacity = 0.28

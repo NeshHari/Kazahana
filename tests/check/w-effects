@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Each effect plays, ends by itself, leaves the picture as it was, and stays away under Less motion.
+#
+#   tests/check/w-effects                 all of it, about a minute
+#   PICTURES=1 tests/check/w-effects      also stills of every effect, in every theme
+set -eu
+here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../.." && pwd)
+desk=$here/desk out=${CHECK_OUT:-$(mktemp -d)}/effects
+PATH="$here/.tools/bin:$PATH"
+rm -rf "$out"; mkdir -p "$out"
+fail() { echo "FAILED: $*"; tail -5 "$out/demo.log" 2>/dev/null || true; exit 1; }
+
+node --test "$repo"/seseragi/effects/*.test.mjs >"$out/node.log" 2>&1 || { tail -30 "$out/node.log"; fail "the maths behind the effects is wrong"; }
+echo "ok: the maths: volume is kept, nothing leaps, slow things have no trail"
+island=$repo/quickshell/.config/quickshell/island/seseragi/effects
+for f in $(awk '$NF ~ /\.qml$/ {print $NF}' "$repo/seseragi/effects/qmldir") effects.mjs uneri.mjs brim.mjs qmldir; do cmp -s "$repo/seseragi/effects/$f" "$island/$f" || fail "the island's copy of effects/$f differs: run seseragi/build"; done
+for f in "$repo"/seseragi/effects/shaders/*.qsb; do cmp -s "$f" "$island/shaders/${f##*/}" || fail "the island's copy of ${f##*/} differs: run seseragi/build"; done
+echo "ok: the island has the same effects"
+
+trap '"$desk" stop' EXIT
+"$desk" start 1280x800 >"$out/desk.log" 2>&1 || { tail -20 "$out/desk.log"; exit 1; }
+t=$(readlink -f "$here/.tools")
+"$desk" run env __EGL_VENDOR_LIBRARY_DIRS="$t/share/glvnd/egl_vendor.d" LD_LIBRARY_PATH="$t/lib" LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+  setsid qs -p "$repo/seseragi/effects.qml" --no-color >"$out/demo.log" 2>&1 &
+ask() { timeout 10 "$desk" run qs ipc -p "$repo/seseragi/effects.qml" call demo "$@"; }
+for _ in $(seq 100); do [ "$(ask drawn 2>/dev/null || echo 0)" -gt 2 ] 2>/dev/null && break; sleep 0.1; done
+[ "$(ask drawn)" -gt 2 ] || fail "the demo does not come up"
+rest() { for _ in $(seq 100); do [ "$(ask moving)" = 0 ] && { sleep 0.15; return; }; sleep 0.05; done; fail "$1 does not come to rest"; }
+still() { local a b; a=$(ask drawn); sleep 0.7; b=$(ask drawn); [ "$a" = "$b" ] || fail "$1 is still drawn at rest ($a, then $b)"; }
+shot() { "$desk" shot "$out/$1.png"; }
+# How many pixels differ by more than the grain of a shadow. Without the top, where the island's clock runs.
+apart() { { magick compare -metric AE -fuzz 2% "$out/$1.png[1280x740+0+60]" "$out/$2.png[1280x740+0+60]" null: 2>&1 || true; } | sed 's/[ (].*//'; }
+
+sleep 1; rest "the start"; still "the demo"
+for theme in dark ukiyo-light; do
+  ask to "$theme"; sleep 0.5; rest "$theme"
+  # One round before the first picture: Qt smooths text in colour until a light lies under it, and in grey from then on.
+  ask play arrival; for _ in 1 2 3; do ask play glow; rest "the drop"; done; sleep 0.1; rest "the drop"; shot "$theme-before"
+  # name, what `shows` calls it (- for nothing), how often to play it until everything is back in place
+  for x in "light sheen 1" "ooze ooze 1" "arrival arrival 2" "trail trail 2" "fall trailDown 2" "glass - 2" "glow - 3" "ripple - 1" "plunge plunge 1"; do
+    set -- $x
+    seen=; before=$(ask drawn)
+    for i in $(seq "$3"); do
+      ask play "$1"
+      for _ in $(seq 60); do s=$(ask shows); [[ " $s " == *" $2 "* ]] && seen=1; [ "$(ask moving)" = 0 ] && break; done
+      rest "$1"
+    done
+    [ -n "$seen" ] || [ "$2" = - ] || fail "$1 was not seen ($theme)"
+    [ "$(ask drawn)" -gt "$before" ] || fail "$1 drew nothing ($theme)"
+    [ -z "$(ask shows)" ] || fail "$1 leaves $(ask shows) ($theme)"
+    shot after; n=$(apart "$theme-before" after); [ "${n%.*}" -lt 60 ] || { cp "$out/after.png" "$out/$theme-$1-after.png"; fail "$1 leaves the picture changed: $n pixels ($theme)"; }
+  done
+  still "the last of them"
+  echo "ok: $theme: all play, end, and leave the picture as it was"
+done
+
+# Honey: how far it has run only ever grows, a second drop does not end the first, and at rest it has arrived.
+ask speed 0.05; ask play ooze; for _ in 1 2 3 4 5 6 7 8; do ask oozed; sleep 0.2; done >"$out/oozed"; ask play ooze; two=$(ask oozed)
+awk 'NR > 1 && ($1 < a || $2 < b) { exit 1 } { a = $1; b = $2 }' "$out/oozed" || { cat "$out/oozed"; fail "the honey draws back"; }
+[ "$(cut -d" " -f1 "$out/oozed" | sort -u | wc -l)" -gt 1 ] || { cat "$out/oozed"; fail "the honey does not run"; }
+[ "${two##* }" = 2 ] || fail "a second drop of honey ends the first: $two"
+ask speed 1; rest "the honey"; [ "$(ask oozed)" = "1.0000 1.0000 0" ] || fail "the honey is not at rest: $(ask oozed)"
+echo "ok: honey runs out and never back, two drops at once, and ends flat"
+
+ask play theme; sleep 0.2; [ "$(ask shows)" = wash ] || fail "a new theme does not flow: $(ask shows)"
+rest "the new theme"; [ -z "$(ask shows)" ] || fail "the old picture stays"
+ask calm true
+for p in light ooze arrival trail fall ripple plunge theme; do ask play $p; s=$(ask shows); [ -z "$s" ] && [ "$(ask moving)" = 0 ] || fail "$p moves under Less motion: $s"; done
+still "Less motion"; ask calm false
+echo "ok: a new theme flows over the old one, and under Less motion nothing moves"
+
+if [ -n "${PICTURES:-}" ]; then
+  for theme in $("$here/contracts" --names themes); do
+    ask to "$theme"; sleep 0.5; rest "$theme"; shot "still-$theme-rest"
+    ask speed 0.12; for p in ooze light trail fall arrival; do ask play $p; done
+    for i in 1 2 3; do sleep 1.1; shot "still-$theme-$i"; done
+    ask speed 1; rest "$theme"
+  done
+fi
+if grep -Ei 'binding loop|TypeError|ReferenceError|was dropped|failed|not assigned a valid texture|unavailable|Cannot|Unable' "$out/demo.log"; then fail "errors in demo.log"; fi
+echo "ok: no errors"

@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# On Hyprland the lock crashes: lock.sh brings the next one, no picture on the graphics card shows a window, and the right
+# password opens it. The real lock and the real lock.sh, in a virtual machine as w-hypr; PAM asks a stand-in. After the first
+# crash comes a lock that draws nothing for a while (minato/checks/locker.py): the time in which a window could be seen.
+#   OLD=refused   Hyprland takes no new lock, as it does by itself: the password must fail to open it
+#   OLD=shown     it takes one, but is not told to stay dark: the window must be seen
+here=$(cd "$(dirname "$0")" && pwd); export CROSSING=guest; . "$here/crossing.sh"; crossing_ready
+word=Quokka7zebraVlinder loud=00ff00 bad=0; wrong() { echo "FAILED: $1"; bad=1; }
+# A home of its own, whose lock knows this made-up password, by its checksum.
+mkdir -p "$h/pam"
+pam=$(ls -d /nix/store/*-linux-pam-1.7.3/lib/security | head -1)
+printf '#!/bin/bash\nPATH=/home/me/.local/bin:/bin\n[ "$(tr -d "\\000" | sha256sum | cut -c1-64)" = %s ]\n' "$(printf %s "$word" | sha256sum | cut -c1-64)" >"$h/pam/ask"; chmod +x "$h/pam/ask"
+printf 'auth [success=1 default=ignore] %s/pam_exec.so quiet expose_authtok /home/me/pam/ask\nauth requisite %s/pam_deny.so\nauth required %s/pam_permit.so\naccount required %s/pam_permit.so\n' "$pam" "$pam" "$pam" "$pam" >"$h/pam/stand-in"
+sed -i 's|^\t\tconfig: root.service|\t\tconfigDirectory: "/home/me/pam"; config: "stand-in"|' "$h/.config/quickshell/island/lock.qml"; grep -q /home/me/pam "$h/.config/quickshell/island/lock.qml" || fail "the lock did not get its stand-in for PAM"
+for c in systemctl loginctl systemd-inhibit busctl wlopm faillock; do printf '#!/bin/sh\nexit 0\n' >"$h/.local/bin/$c"; chmod +x "$h/.local/bin/$c"; done
+# The guest's own ones are BusyBox's; Arch has util-linux, coreutils and procps.
+for c in flock stat pgrep setsid tr sha256sum cut timeout; do f=$(readlink -f "$(type -P $c)"); case $f in */coreutils) printf '#!/bin/bash\nexec -a %s %s "$@"\n' $c "$f" >"$h/.local/bin/$c"; chmod +x "$h/.local/bin/$c" ;; *) ln -s "$f" "$h/.local/bin/$c" ;; esac; done
+case ${OLD:-} in
+  refused) change='s/hypr_takes true 0/true/' ;; shown) change='s/hypr_takes true 0/hypr_takes true 1000/' ;; *) change= ;;
+esac
+# In here Hyprland may take longer than the 2 s lock.sh gives it, and then it would keep the settings of the crash.
+sed -i 's/timeout 2 hyprctl eval/timeout 60 hyprctl eval/' "$h/scripts/lock.sh"; grep -q 'timeout 60 hyprctl' "$h/scripts/lock.sh" || fail "lock.sh asks Hyprland in another way now"
+[ -z "$change" ] || { cp "$h/scripts/lock.sh" "$h/lock.before"; sed -i "$change" "$h/scripts/lock.sh"; ! cmp -s "$h/lock.before" "$h/scripts/lock.sh" || fail "OLD changes nothing"; }
+# lock.sh starts the lock with qs. While /tmp/blank is there it gets the one that draws late. locker.py reads the protocols' own files, which cargo keeps.
+from=${CARGO_HOME:-$HOME/.cargo}/registry/src; to=$w/cargo/registry/src/all; mkdir -p "$w/checks" "$to"
+cp "$repo"/minato/checks/*.py "$w/checks/"; cp -r "$from"/*/wayland-server-0.31* "$from"/*/wayland-protocols-* "$to/"
+cat >"$h/.local/bin/qs" <<'X'
+#!/bin/bash
+if [[ "$*" != *island/lock.qml* || ! -e /tmp/blank ]]; then exec "$(type -aP qs | grep -v '/.local/bin/' | head -1)" "$@"; fi
+# In the background: this has to end with the lock, as the real qs does, and not with the sleep.
+rm -f /tmp/blank.tell; mkfifo /tmp/blank.tell; (sleep 8; echo draw; exec sleep 300) >/tmp/blank.tell &
+CARGO_HOME=/work/cargo python3 -u /work/checks/locker.py 203040 blank </tmp/blank.tell >>/tmp/blank.said 2>&1
+exit 1
+X
+chmod +x "$h/.local/bin/qs"
+crossing_begin hyprland
+hypr="export HYPRLAND_INSTANCE_SIGNATURE=\$(ls -t $rt/hypr | head -1);" # every program under Hyprland has it
+seen() { magick "$1" -alpha off -fuzz 8% -fill black +opaque "#$loud" -fuzz 0 -fill white +opaque black -format '%[fx:int(mean*w*h+0.5)]' info:; } # pixels of the window
+locked() { [ "$(in_guest "cat $rt/island/locked")" = locked ]; }; open_() { ! locked; }
+now() { ls "$out"/film/*-0.ppm | tail -1; }; there() { [ "$(seen "$(now)")" -gt 1500 ]; }
+await() { local end=$((SECONDS + $1)); shift; while [ $SECONDS -lt $end ]; do "$@" && return; sleep 1; done; return 1; }
+wakes() { in_guest "me 'timeout 20 wtype -k Shift_L'" >/dev/null 2>&1; sleep 1; } # a lock dims itself; a key wakes it
+# The lock is there once its own ground is in the corner, and not Hyprland's grey page about a crashed lock, with light letters
+# on it: some 4000 pixels, and an empty screen has the 61 of the pointer. Its wallpaper is a shader, which nothing draws in here.
+# After two quick crashes the lock comes without the bird's place, so its letters may stand elsewhere than before.
+ground() { magick "$(now)" -alpha off -format '%[fx:p{w-20,20}.b-p{w-20,20}.r > 0.03]' info:; }
+letters() { magick "$(now)" -alpha off -separate -evaluate-sequence min -threshold 59% -format '%[fx:int(mean*w*h+0.5)]' info:; }
+drawn() { wakes; [ "$(ground)" = 1 ] && [ "$(letters)" -gt 2000 ] && ! there; }
+pane one $loud; mkdir -p "$out/film"; python3 "$repo/tests/guest/film.py" "$out/qmp" "$out/film" & film=$!
+sleep 2; await 200 there || fail "the window is not on the card"
+in_guest "me '$hypr (setsid ~/scripts/lock.sh >/tmp/lock.said 2>&1) &'" >/dev/null
+await 240 locked && await 120 drawn || fail "it does not lock: $(in_guest "tail -5 $rt/island/lock.log")"
+sleep 3; cp "$(now)" "$out/locked.ppm"; from=$(basename "$(now)" -0.ppm)
+# Hyprland draws only when something changes. Here everything does, all the time.
+in_guest "me '$hypr (setsid sh -c \"while sleep 0.1; do hyprctl dispatch \\\"hl.dsp.force_renderer_reload()\\\"; done\" >/tmp/redraws 2>&1) &'" >/dev/null
+in_guest 'touch /tmp/blank; pkill -9 -f "[i]sland/lock.qml --no-color"' >/dev/null
+late() { in_guest "grep -c 'there\\|refused' /tmp/blank.said" | grep -qv '^0'; }; await 60 late || wrong "the late lock never came, so this shows nothing about its time"; sleep 12
+in_guest 'rm /tmp/blank; pkill -9 -f checks/locker.py' >/dev/null
+await 300 drawn && echo "ok: after two crashes the lock is back" || { wrong "after two crashes the lock does not come back: $(in_guest "tail -2 $rt/island/lock.log")"; cp "$(now)" "$out/instead.ppm"; }
+most=0 count=0; for f in "$out"/film/*-0.ppm; do t=$(basename "$f" -0.ppm); [ "$t" -gt "$from" ] || continue; n=$(seen "$f"); count=$((count + 1)); [ "$n" -le "$most" ] || { most=$n; cp "$f" "$out/worst.ppm"; }; done
+echo "   the late lock said: $(in_guest "head -3 /tmp/blank.said" | paste -sd' '); Hyprland drew everything anew $(in_guest "grep -c ok /tmp/redraws") times"
+[ "$most" = 0 ] && echo "ok: the window is in none of $count pictures" || wrong "a picture shows $most pixels of the window (worst.ppm)"
+in_guest "pkill -f 'while sleep 0.1'; me 'wtype $word -k Return'" >/dev/null; await 200 open_ && await 100 there && echo "ok: the right password opens it" || wrong "the right password does not open the screen"
+# lock.sh gives it back once the lock has ended, which is a moment after the desktop is open.
+own() { said=$(in_guest "me '$hypr hyprctl getoption misc:lockdead_screen_delay'" | head -1); [ "${said//[^0-9]/}" = 1000 ]; }
+await 60 own && echo "ok: Hyprland has its own settings again" || wrong "after unlocking, the delay is '$said'"
+touch "$out/film/stop"; wait $film || true
+exit $bad

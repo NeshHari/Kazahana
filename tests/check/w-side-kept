@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# A setting changed twice in quick succession is kept as it was set last: the bar's side, by its key.
+#
+# Twice 0.3, 0.6, 1.0 and 1.5 s apart, while the first change is still being written or read
+# back. Then another setting is changed, because a lost change only shows with the next one.
+# Then the same while the folder cannot be written to for a moment: a change that did not reach
+# the file has to be written again, not undone.
+here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
+seed=$(mktemp); echo '{"living":false,"sounds":"off"}' >"$seed"
+DESK_STATE=$seed begin 1280x800; trap 'chmod 700 "$dir/home/.local/state"; rm -f "$seed"; "$desk" stop' EXIT
+state=$dir/home/.local/state
+flip() { key -M logo -M shift -k b -m shift -m logo; }
+kept() { python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); sys.exit(0 if s.get(sys.argv[2], "top")==sys.argv[3] else 1)' "$state/island.json" "$1" "$2" 2>/dev/null; }
+stands() { timeout 10 "$desk" run qs ipc -c island call activities state | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin)["rail"]==(sys.argv[1]=="left") else 1)' "$1"; }
+# is SIDE WHEN: the file and the bar both have that side.
+is() {
+  wait_ kept side "$1" || fail "$2: the file does not say $1: $(cat "$state/island.json")"
+  wait_ stands "$1" || fail "$2: the bar does not stand at the $1"
+}
+# another SIDE WHEN: changes something else, and the side has to stay.
+sound=off
+another() {
+  [ $sound = off ] && sound=drop || sound=off
+  "$desk" say sounds $sound; wait_ kept sounds $sound || fail "$2: the sounds are not kept: $(cat "$state/island.json")"
+  sleep 0.7; is "$1" "$2, after another change"
+}
+
+flip; is left "once"; flip; is top "back"
+for gap in 0.3 0.6 1.0 1.5; do
+  flip; sleep $gap; flip; sleep 1.5
+  is top "twice, $gap s apart"; another top "twice, $gap s apart"
+done
+ok "after two changes in quick succession the file and the bar both have the last one"
+if [ "$(id -u)" = 0 ]; then echo "skipped: root can write to any folder"; else
+  chmod 500 "$state"; flip; sleep 0.8; chmod 700 "$state"
+  is left "after the folder was read-only"; another left "after the folder was read-only"
+  flip; is top "and back"
+  ok "a change that did not reach the file is written again"
+fi
+# What stands at its ends is made over a few pictures; in one it took 21 to 33.
+light 14 "to the other side and back" flip
+clean

@@ -1,0 +1,474 @@
+#!/usr/bin/env python3
+"""watari keep without a desktop: this script plays the terminal, the desktop and the crossing (w-keep has real ones)
+
+Checks what is typed, shown and left behind. Every terminal here is a pty of this script, which
+tells the keepers what Watari would tell them. Needs Linux, cargo and bash.
+"""
+import fcntl
+import glob
+import json
+import os
+import pty
+import re
+import resource
+import select
+import shutil
+import signal
+import socket
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+WATARI = Path(os.environ.get("CARGO_TARGET_DIR", REPO / "watari/target")) / "release/watari"
+HOME = Path(tempfile.mkdtemp(prefix="keep-"))
+DOORS = HOME / "run/watari/keep"
+windows, programs = [], []
+
+
+class Window:
+    """A terminal with `watari keep` in it, as Ghostty opens one, or with another program."""
+
+    def __init__(self, *words, size=(24, 80), run=None, env={}, before=lambda: None):
+        self.said, self.open = bytearray(), True
+        self.pid, self.fd = pty.fork()
+        if self.pid == 0:
+            try:
+                fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("4H", *size, 0, 0))
+                before()
+                os.execve(run or WATARI, [str(run), *words] if run else ["watari", "keep", *words], ENV | env)
+            finally:
+                os._exit(127)
+        os.set_blocking(self.fd, False)
+        # Otherwise the next window would inherit this one, and closing it here would not close it.
+        os.set_inheritable(self.fd, False)
+        windows.append(self)
+
+    def hear(self):
+        """Reads what is shown, if there is anything."""
+        if self.open and select.select([self.fd], [], [], 0)[0]:
+            try:
+                more = os.read(self.fd, 1 << 16)
+                self.said += more
+                # nu asks where the cursor is and quits without an answer; fish asks what the
+                # terminal is, and waits.
+                for asked in re.findall(rb"\x1b\[(6n|0?c)", more):
+                    os.write(self.fd, b"\x1b[1;1R" if asked == b"6n" else b"\x1b[?62;22c")
+                return True
+            except BlockingIOError:
+                pass
+            except OSError:
+                self.open = False
+        return False
+
+    def type(self, what):
+        end = time.monotonic() + 10
+        while what and time.monotonic() < end:
+            self.hear()
+            try:
+                what = what[os.write(self.fd, what):]
+            except BlockingIOError:
+                time.sleep(0.01)
+        assert not what, f"{len(what)} bytes could not be typed"
+
+    def close(self):
+        if self.open:
+            self.open = False
+            os.close(self.fd)
+            os.waitpid(self.pid, 0)
+
+
+def until(what, why, seconds=10):
+    end = time.monotonic() + seconds
+    while True:
+        # Every window has to be read, or its program would block on a full pty.
+        heard = any([w.hear() for w in windows])
+        if got := what():
+            return got
+        assert time.monotonic() < end, why() if callable(why) else why
+        if not heard:
+            time.sleep(0.005)
+
+
+def ask(one, what, **more):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(5)
+        s.connect(str(DOORS / f"{one}.sock"))
+        s.sendall(json.dumps({"ask": what, **more}).encode() + b"\n")
+        said = b""
+        while not said.endswith(b"\n") and (part := s.recv(4096)):
+            said += part
+    return said.decode().strip()
+
+
+def state(one):
+    return json.loads(ask(one, "state"))
+
+
+def hold(one, crossing, **more):
+    return json.loads(ask(one, "hold", on="desk", seconds=30, crossing=crossing, **more))
+
+
+def doors():
+    return {Path(p).stem for p in glob.glob(str(DOORS / "*.sock"))}
+
+
+def begin(*words, **more):
+    """A new window, the name of its session, and the process number of what runs in it."""
+    before = doors()
+    w = Window(*words, **more)
+    one = until(lambda: next(iter(doors() - before), None), lambda: f"no keeper for {words}: {w.said!r}")
+    shell = until(lambda: state(one)["shell"], "nothing runs in it")
+    programs.append(shell)
+    return w, one, shell
+
+
+def runs(pid):
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] not in "ZX"
+    except OSError:
+        return False
+
+
+def program(name, text):
+    path = HOME / name
+    path.write_text("#!/usr/bin/env bash\n" + text)
+    path.chmod(0o755)
+    return str(path)
+
+
+def lost(one):
+    until(lambda: not state(one)["window"], "the keeper has not seen that its window went")
+
+
+# --- What is typed
+
+def typed_before_and_read_after():
+    """what was typed before a program reads it is there after a crossing, once and in order"""
+    w, one, shell = begin(program("late", f"""stty raw -echo; echo ready
+while ! [ -e {HOME}/go ]; do sleep 0.02; done
+head -c 50000 >{HOME}/typed; echo done; sleep 1000"""))
+    until(lambda: b"ready" in w.said, "the program did not begin")
+    text = b"".join(b"%07d " % i for i in range(6250))
+    w.type(text)
+    time.sleep(0.5)
+    hold(one, 1)
+    w.close()
+    lost(one)
+    w = Window("--take", one)
+    until(lambda: state(one)["window"], "the new window did not come")
+    (HOME / "go").touch()
+    typed = HOME / "typed"
+    until(lambda: typed.exists() and typed.stat().st_size >= len(text), lambda: f"{len(text)} bytes were typed, and {typed.stat().st_size if typed.exists() else 0} arrived")
+    assert typed.read_bytes() == text, "other bytes arrived than were typed"
+    w.close()
+    until(lambda: not runs(shell), "it keeps running without a window")
+
+
+# --- What is shown
+
+def very_much_is_shown_whole():
+    """eight megabytes arrive whole and in order"""
+    w, _, _ = begin(program("much", "seq 1 1000000; sleep 0.2; echo the end"))
+    until(lambda: b"the end" in w.said[-200:], lambda: f"after {len(w.said)} bytes no more came", 120)
+    lines = w.said[w.said.index(b"1\r\n"):w.said.index(b"the end")]
+    assert lines == b"".join(b"%d\r\n" % i for i in range(1, 1_000_001)), "a line is missing or there twice"
+    w.close()
+
+
+def another_size():
+    """the program is told of a new size, in the same window and in the next one"""
+    w, one, _ = begin(program("size", f"trap 'stty size >{HOME}/size' WINCH; echo ready\nwhile :; do sleep 0.05; done"))
+    until(lambda: b"ready" in w.said, "the program did not begin")
+    size = lambda want: (HOME / "size").exists() and (HOME / "size").read_text().split() == want.split()
+    fcntl.ioctl(w.fd, termios.TIOCSWINSZ, struct.pack("4H", 30, 100, 0, 0))
+    until(lambda: size("30 100"), "it has not heard of 30 by 100")
+    hold(one, 1)
+    w.close()
+    lost(one)
+    w = Window("--take", one, size=(40, 120))
+    until(lambda: size("40 120"), "it has not heard of the next window's 40 by 120")
+    w.close()
+
+
+def the_title_comes_back():
+    """a crossing called off in the middle of an escape sequence gives the title back"""
+    w, one, _ = begin(program("title", f"""printf '\\033]2;mine\\007ready'
+while ! [ -e {HOME}/cut ]; do sleep 0.02; done; printf '\\033[3'
+while ! [ -e {HOME}/rest ]; do sleep 0.02; done; printf '1mred'; sleep 1000"""))
+    until(lambda: b"ready" in w.said, "the program did not begin")
+    hold(one, 1, name=True)
+    until(lambda: b"watari:" + one.encode() in w.said, "the window did not get the name of its session")
+    (HOME / "cut").touch()
+    until(lambda: w.said.endswith(b"\x1b[3"), "the escape sequence did not begin")
+    ask(one, "free")
+    (HOME / "rest").touch()
+    titles = lambda: re.findall(rb"\x1b\]2;(.*?)(?:\x07|\x1b\\)", w.said)
+    until(lambda: b"red" in w.said and titles()[-1] == b"mine", lambda: f"the window is still called {titles()[-1]}", 3)
+    w.close()
+
+
+# --- Two crossings, one right after the other
+
+def gone_on_before_all_came():
+    """going on to a third desktop while windows still come loses no terminal"""
+    # This window comes on the second desktop only after the second crossing has begun.
+    w, one, shell = begin("bash")
+    hold(one, 1)
+    w.close()
+    lost(one)
+    hold(one, 2)
+    w = Window("--take", one)
+    until(lambda: state(one)["window"], "the new window did not come")
+    ask(one, "free", crossing=1)
+    w.close()
+    time.sleep(0.5)
+    assert runs(shell), "it has ended with a window that the second crossing took away"
+    # And this one still has its window when the first crossing is reported over.
+    other, two, its = begin("bash")
+    hold(two, 2)
+    ask(two, "free", crossing=1)
+    other.close()
+    time.sleep(0.5)
+    assert runs(its), "the end of the first crossing has taken it out of the second"
+    # The second is over: they are ordinary terminals again.
+    for one, shell in ((one, shell), (two, its)):
+        w = Window("--take", one)
+        until(lambda: state(one)["window"], "it has not come back")
+        ask(one, "free", crossing=2)
+        w.close()
+        until(lambda: not runs(shell), "it keeps running after its window was closed", 5)
+
+
+def one_window_for_each():
+    """of two windows that ask for the same session one gets it, and the other says why not"""
+    w, one, shell = begin("bash")
+    hold(one, 1)
+    w.close()
+    lost(one)
+    both = [Window("--take", one), Window("--take", one)]
+    until(lambda: any(b"is in another window" in w.said for w in both), "nobody was refused")
+    assert state(one)["window"] and runs(shell), "and nobody has it"
+    [w.close() for w in both]
+    until(lambda: not runs(shell), "it goes on without a window")
+
+
+# --- What opens
+
+def with_watari(name, text=None):
+    """A PATH with a watari in front that runs this script; without a text, the real one."""
+    place = HOME / f"bin-{name}"
+    place.mkdir(exist_ok=True)
+    if text is None:
+        (place / "watari").symlink_to(WATARI)
+    else:
+        (place / "watari").write_text("#!/usr/bin/env bash\n" + text)
+        (place / "watari").chmod(0o755)
+    return {"PATH": f"{place}:{ENV['PATH']}"}
+
+
+def a_terminal_always_opens():
+    """whatever is wrong with Watari or the machine, the program starts, and only once"""
+    real = with_watari("real")
+    shut = HOME / "shut"
+    shut.mkdir(mode=0o500)
+    ways = {
+        "all is well": real,
+        "watari is older": with_watari("old", """echo 'watari: there is no "keep". "watari help" lists what there is' >&2; exit 1"""),
+        "watari is not there": {},
+        "watari crashes at once": with_watari("falls", "kill -SEGV $$"),
+        "watari says nothing for ever": with_watari("hangs", "exec sleep 1000"),
+        "nobody may write into the folder": real | {"XDG_RUNTIME_DIR": str(shut)},
+        "there is no such folder": real | {"XDG_RUNTIME_DIR": "/proc/none"},
+    }
+    begun = HOME / "begun"
+    here = program("here", f"echo begun >>{begun}; echo here I am; sleep 1000")
+    run = REPO / "scripts/scripts/keep.sh"
+    for why, env in ways.items():
+        begun.unlink(missing_ok=True)
+        before = doors()
+        w = Window(here, run=run, env=env)
+        until(lambda: b"here I am" in w.said, lambda: f"{why}: nothing opened: {w.said!r}", 6)
+        kept = len(doors() - before)
+        assert kept == (why == "all is well"), f"{why}: {kept} keepers"
+        assert kept or b"ends when you move" in w.said, f"{why}: it does not say so: {w.said!r}"
+        time.sleep(0.7)
+        assert begun.read_text() == "begun\n", f"{why}: it began {len(begun.read_text().split())} times"
+        w.close()
+    # The real Watari where it cannot start another process, and with a program that does not exist.
+    begun.unlink()
+    w = Window(here, before=lambda: resource.setrlimit(resource.RLIMIT_NPROC, (1, 1)))
+    until(lambda: begun.exists() or b"fork" in w.said, lambda: f"no more processes: nothing opened: {w.said!r}", 6)
+    assert b"ends when you go to another desktop" in w.said, f"no more processes: {w.said!r}"
+    w.close()
+    w = Window("/no/such/program")
+    until(lambda: not w.open, "it waits for a program that is not there", 5)
+    assert b"No such file" in w.said, f"it does not say what is missing: {w.said!r}"
+
+
+def what_ghostty_is_told():
+    """the line in Ghostty's config opens the shell with the scripts linked into the home, and without them"""
+    line = re.search(r"^command = (.*)$", (REPO / "ghostty/.config/ghostty/config").read_text(), re.M)[1]
+    env = with_watari("line")
+    fish = HOME / "bin-line/fish"
+    fish.write_text("#!/usr/bin/env bash\necho a fish; exec sleep 1000\n")
+    fish.chmod(0o755)
+    for linked in (False, True):
+        if linked:
+            (HOME / "scripts").symlink_to(REPO / "scripts/scripts")
+        before = doors()
+        w = Window("-c", line, run="/bin/sh", env=env)
+        until(lambda: b"a fish" in w.said, lambda: f"no shell came of it: {w.said!r}", 6)
+        assert len(doors() - before) == linked, "kept without the script" if not linked else "not kept"
+        # The process in the window is Ghostty's direct child: that is how Watari finds the window again.
+        assert not linked or state(next(iter(doors() - before)))["about"]["terminal"] == os.getpid()
+        w.close()
+
+
+def what_opening_costs():
+    """a terminal with the keeper opens less than 40 ms later than one without"""
+    env = with_watari("cost")
+    here = program("quick", "echo here")
+    times = {"without": [], "with": []}
+    for _ in range(25):
+        for how, run, words in (("without", here, ()), ("with", REPO / "scripts/scripts/keep.sh", (here,))):
+            began = time.perf_counter()
+            w = Window(*words, run=run, env=env)
+            while b"here" not in w.said and time.perf_counter() < began + 5:
+                w.hear()
+            times[how].append((time.perf_counter() - began) * 1e3)
+            w.close()
+    a, b = (sorted(times[how])[12] for how in ("without", "with"))
+    print(f"   {a:.1f} ms without, {b:.1f} ms with it")
+    assert b < a + 40, "that is slow enough to notice"
+
+
+def every_shell():
+    """bash, zsh, nu and fish, started as Ghostty starts them, still have their variables after a crossing"""
+    env = with_watari("shells")
+    # Without a .zshrc zsh asks a new user questions.
+    (HOME / ".zshrc").touch()
+    for shell, words, know, say in (
+        ("bash", ("--posix",), "x=42", "echo $x >%s"), ("zsh", (), "x=42", "echo $x >%s"),
+        ("nu", ("--execute", "$env.y = 1"), "let x = 42", "$x | save -f %s"), ("fish", (), "set x 42", "echo $x >%s")):
+        if not shutil.which(shell):
+            print(f"   {shell} is not here")
+            continue
+        said, before = HOME / f"said-{shell}", doors()
+        w = Window(*words, shell, run=REPO / "scripts/scripts/keep.sh", env=env)
+        one = until(lambda: next(iter(doors() - before), None), lambda: f"{shell} is not kept: {w.said!r}")
+        until(lambda: one in doors() and state(one)["runs"] == shell, lambda: f"{shell} does not run: {w.said[-400:]!r}")
+        time.sleep(1.5)
+        w.type(know.encode() + b"\r")
+        time.sleep(0.5)
+        until(lambda: not w.hear(), "its output does not stop")
+        assert one in doors(), f"{shell} has ended: {w.said[-400:]!r}"
+        number = state(one)["shell"]
+        hold(one, 1)
+        w.close()
+        lost(one)
+        w = Window("--take", one)
+        until(lambda: state(one)["window"], f"{shell}: the new window did not come")
+        time.sleep(0.5)
+        w.type((say % said).encode() + b"\r")
+        until(lambda: said.exists() and said.read_text().strip() == "42", lambda: f"{shell} has forgotten it: {w.said[-300:]!r}")
+        assert state(one)["shell"] == number
+        w.close()
+        until(lambda: not runs(number), f"{shell} goes on without a window", 5)
+
+
+# --- What is left behind
+
+def one_that_was_left():
+    """a new terminal takes over a shell that lost its window; one with a program does not, and a dead session is no obstacle"""
+    w, one, shell = begin("bash")
+    hold(one, 1)
+    w.close()
+    lost(one)
+    ask(one, "offer", seconds=30)
+    (DOORS / "0k0.offered").touch()
+    other, two, _ = begin(program("another", "sleep 1000"))
+    assert two != one and not state(one)["window"], "a program that was asked for got the shell that was left"
+    w = Window("bash")
+    until(lambda: state(one)["window"], "a new terminal has not got the shell that was left")
+    w.close()
+    until(lambda: not runs(shell), "it goes on without a window")
+    # Only the dead session is still on offer.
+    w, _, shell = begin("bash")
+    until(lambda: runs(shell), "no terminal opens")
+    w.close()
+    other.close()
+    (DOORS / "0k0.offered").unlink()
+
+
+def closed_by_hand():
+    """a closed window leaves nothing: not a program that never stops writing, nor the keeper of one that ignores the hangup"""
+    for name, text, stays in (("talks", "set -m; yes", False), ("deaf", "trap '' HUP; while :; do sleep 0.2; done", True)):
+        w, one, shell = begin(program(name, text))
+        time.sleep(0.3)
+        w.close()
+        until(lambda: one not in doors(), f"{name}: the socket is still there", 5)
+        time.sleep(1.5)
+        assert not glob.glob(str(DOORS / f"{one}.*")), f"{name}: something of it is left: {os.listdir(DOORS)}"
+        keepers = subprocess.run(["pgrep", "-f", f"keep {HOME / name}"], stdout=subprocess.PIPE, text=True).stdout.split()
+        assert not keepers, f"{name}: its keeper is still there: {keepers}"
+        # As in any terminal: a program that ignores SIGHUP keeps running.
+        assert runs(shell) == stays, f"{name}: {'has ended' if stays else 'keeps running without a window'}"
+        if stays:
+            os.kill(shell, signal.SIGKILL)
+
+
+def not_for_ever():
+    """if no window comes for it, it ends when its time is over"""
+    w, one, shell = begin("bash")
+    ask(one, "hold", on="desk", seconds=2, crossing=1)
+    w.close()
+    time.sleep(0.5)
+    assert runs(shell), "it did not wait"
+    until(lambda: not runs(shell), "it waits for ever", 15)
+
+
+def only_ours():
+    """no other user can reach the sockets"""
+    w, one, _ = begin("bash")
+    assert DOORS.stat().st_mode & 0o777 == 0o700 and (DOORS / f"{one}.sock").stat().st_mode & 0o777 == 0o600
+    w.close()
+
+
+def end():
+    for w in windows:
+        w.close()
+    for pid in filter(runs, programs):
+        os.kill(pid, signal.SIGKILL)
+    shutil.rmtree(HOME, ignore_errors=True)
+
+
+if sys.platform != "linux":
+    sys.exit("only on Linux")
+if subprocess.run(["cargo", "build", "-q", "--release", "--bins"], cwd=REPO / "watari").returncode:
+    HOME.rmdir()
+    sys.exit("watari does not compile")
+(HOME / "run").mkdir(mode=0o700)
+ENV = {k: v for k, v in os.environ.items() if k not in ("WATARI_KEEP", "WATARI_LIVE", "WATARI_SLOW", "DBUS_SESSION_BUS_ADDRESS") and not k.startswith("XDG_")}
+ENV |= {"HOME": str(HOME), "XDG_RUNTIME_DIR": str(HOME / "run"), "WAYLAND_DISPLAY": "desk", "TERM": "xterm-256color"}
+bad = 0
+try:
+    for one in (only_ours, typed_before_and_read_after, very_much_is_shown_whole, another_size, the_title_comes_back, gone_on_before_all_came, a_terminal_always_opens, what_ghostty_is_told, what_opening_costs, every_shell, one_window_for_each, one_that_was_left, closed_by_hand, not_for_ever):
+        if sys.argv[1:] and one.__name__ not in sys.argv[1:]:
+            continue
+        try:
+            one()
+            print(f"ok: {one.__doc__}")
+        except (AssertionError, OSError, ValueError) as e:
+            bad = 1
+            print(f"FAILED: {one.__doc__}: {type(e).__name__} {e}")
+            # The next test must not find what this one left.
+            [w.close() for w in windows]
+            [Path(p).unlink() for p in glob.glob(str(DOORS / "*.offered"))]
+finally:
+    end()
+sys.exit(bad)

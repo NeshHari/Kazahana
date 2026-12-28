@@ -1,0 +1,352 @@
+#!/usr/bin/env bash
+# xmonad by its real keys: scratchpads, go to or start, workspaces by name, halves and quarters, a window on every workspace, the rules for new windows, and the commands for scripts.
+#   w-moves [sums tiles places everywhere pads programs names rules late hints scripts mouse again screens]
+# The programs are stand-ins: a "ghostty" and a browser that open a plain window
+# with the real one's app id, and log how they were called.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+desk=$here/desk tools=$here/.tools
+dir=${DESK_DIR:-/tmp/xmonad-wayland-desk}
+out=${CHECK_OUT:-$(mktemp -d)}
+PATH="$tools/bin:$PATH"
+mkdir -p "$out"
+parts=("$@"); [ $# -gt 0 ] || parts=(sums tiles places everywhere pads programs names rules late hints scripts mouse again screens)
+trap '"$desk" stop' EXIT
+
+# Stand-ins.
+s=$out/moves-stub; rm -rf "$s"; mkdir -p "$s"
+cat >"$s/ghostty" <<STUB
+#!/bin/sh
+app=com.mitchellh.ghostty; for a; do case \$a in --class=*) app=\${a#--class=} ;; esac; done
+echo "\$app|\$PWD|\$*" >>"$out/moves-started"
+QT_QUICK_BACKEND=software QS_APP_ID=\$app TITLE=\$app COLOUR="#cba6f7" exec qs -p "$here/w-moves.qml" >/dev/null 2>&1
+STUB
+printf '#!/bin/sh\necho web.desktop\n' >"$s/xdg-mime"
+cat >"$s/gtk-launch" <<STUB
+#!/bin/sh
+echo "browser|\$PWD|\$*" >>"$out/moves-started"
+n=\$(grep -c '^browser' "$out/moves-started")
+QT_QUICK_BACKEND=software QS_APP_ID=web TITLE="browser \$n" COLOUR="#fab387" exec qs -p "$here/w-moves.qml" >/dev/null 2>&1
+STUB
+chmod +x "$s"/*
+: >"$out/moves-started"
+begin() { DESK_PATH=$s "$desk" start 1600x1000 >"$out/moves.log" 2>&1 || { tail -20 "$out/moves.log"; exit 1; }; }
+
+declare -A code=([super]=125 [ctrl]=29 [shift]=42 [alt]=56 [esc]=1 [enter]=28 [tab]=15 [space]=57 [back]=14
+  [left]=105 [right]=106 [up]=103 [down]=108 [semicolon]=39 [quote]=40 [comma]=51 [period]=52 [minus]=12 [slash]=53 [equal]=13
+  [1]=2 [2]=3 [3]=4 [4]=5 [5]=6 [6]=7 [7]=8 [8]=9 [9]=10 [0]=11
+  [q]=16 [w]=17 [e]=18 [r]=19 [t]=20 [y]=21 [u]=22 [i]=23 [o]=24 [p]=25 [a]=30 [s]=31 [d]=32 [f]=33 [g]=34
+  [h]=35 [j]=36 [k]=37 [l]=38 [z]=44 [x]=45 [c]=46 [v]=47 [b]=48 [n]=49 [m]=50)
+press() { # press super ctrl s
+  local k down= up=
+  for k; do down+="d ${code[$k]}"$'\n'"s 15"$'\n'; up="u ${code[$k]}"$'\n'"$up"; done
+  printf '%ss 25\n%ss 40\n' "$down" "$up" >"$dir/kin"; sleep 0.13
+}
+types() { # letters, spaces, slashes and dashes
+  local i c; for ((i = 0; i < ${#1}; i++)); do c=${1:i:1}; case $c in ' ') c=space ;; /) c=slash ;; -) c=minus ;; .) c=period ;; esac; press "$c"; done
+}
+cat >"$out/moves-see.py" <<'P'
+import json, sys
+d = json.load(open(sys.argv[1]))
+now = d["ws"][int(d["screens"][int(d["focus"])]["ws"])]
+wins = {w["title"]: (w, s) for s in d["ws"] for w in s["wins"]}
+def focus(): return next((w["title"] for w in now["wins"] if w.get("focus")), "-")
+def on(t): return wins[t][1]["name"] if t in wins else "nowhere"
+def at(t): w = wins[t][0]; return f'{w["x"]},{w["y"]} {w["w"]}x{w["h"]}'
+def tiles(): return " ".join(w["title"] for w in sorted(now["wins"], key=lambda w: (w["x"], w["y"])))
+def spaces(): return " ".join(s["name"] for s in d["ws"])
+def urgent(): return " ".join(t for t, (w, s) in wins.items() if w.get("urgent")) or "-"
+def many(a): return sum(w["app"] == a for w, s in wins.values())
+def near(t, x, y, ww, h): w = wins[t][0]; return all(abs(a - b) <= 3 for a, b in zip((w["x"], w["y"], w["w"], w["h"]), (x, y, ww, h)))
+print(eval(sys.argv[2]))
+P
+see() { python3 "$out/moves-see.py" "$dir/run/xmonad/_DESK" "$1" 2>&1 | tail -1; }
+fail() { echo "FAILED: $*"; "$desk" shot "$out/moves-failed.png" || true; cp "$dir/run/xmonad/_DESK" "$out/moves-desk.json"; tail -5 "$dir/xmonad.log"; exit 1; }
+is() { # what, the question, the answer
+  local n; for _ in $(seq 50); do n=$(see "$2"); [ "$n" = "$3" ] && return 0; sleep 0.05; done
+  fail "this does not hold: $1: $2 is \"$n\", not \"$3\" (focus: $(see 'focus()'), $(see 'tiles()'))"
+}
+other() { # prints the window with the focus, once it is another one than this
+  local n; for _ in $(seq 50); do n=$(see 'focus()'); [ "$n" = "$1" ] || { echo "$n"; return 0; }; sleep 0.05; done; echo "$n"
+}
+opens() { # title, app id, more environment variables
+  local t=$1 a=${2:-test}; shift; [ $# = 0 ] || shift
+  QT_QUICK_BACKEND=software "$desk" run env TITLE="$t" QS_APP_ID="$a" "$@" setsid qs -p "$here/w-moves.qml" >/dev/null 2>&1 &
+  for _ in $(seq 80); do [ "$(see "on('$t')")" = nowhere ] || return 0; sleep 0.05; done; fail "$t did not open"
+}
+panel() { for _ in $(seq 40); do [ "$("$desk" run qs ipc -c island call island panel)" = "$1" ] && { [ -z "$1" ] || "$desk" keyed "$1" || fail "$1 does not get the keyboard"; sleep 0.15; return 0; }; sleep 0.05; done; fail "the island shows \"$("$desk" run qs ipc -c island call island panel)\", not \"$1\""; }
+
+to_window() { local n; for _ in 1 2 3 4 5 6; do n=$(see 'focus()'); [ "$n" = "$1" ] && return 0; press super j; other "$n" >/dev/null; done; fail "M-j does not come to $1"; }
+
+sums() {
+  local x=$repo/xmonad/.config/xmonad
+  ghc --make "$x/test/places.hs" -i"$x/lib" -outputdir "$dir/ghc" -o "$out/places" -O0 >"$out/places.log" 2>&1 || { tail -20 "$out/places.log"; fail "test/places.hs does not compile"; }
+  "$out/places" || fail "the arrows do not reach every place"
+  echo "ok: the arrows reach every half, third and quarter, and the way back"
+}
+
+tiles() {
+  opens one; is "a window" 'focus()' one
+  opens two; opens three; is "the third" 'focus()' three
+  is "each new window beside the one in use, the first keeps the main place" 'tiles()' "one two three"
+  press super shift enter; is "M-S-Enter" 'tiles()' "three two one"
+  press super shift enter; is "M-S-Enter on the main one" 'tiles()' "one two three"
+  press super shift period; is "M-S-. leaves the main one" 'tiles()' "one three two"
+  press super shift comma; is "M-S-," 'tiles()' "one two three"
+  echo "ok: a new window opens beside the one in use, the main place is swapped and swapped back, and the windows rotate"
+}
+
+places() {
+  press super 1; local t; t=$(see 'focus()')
+  press super semicolon; [ "$(other "$t")" != "$t" ] || fail "M-; stays on $t"
+  press super semicolon; is "M-; again goes back" 'focus()' "$t"
+  press super ctrl left; is "M-C-Left" "near('$t', 37, 63, 756, 920)" True
+  press super ctrl left; is "again" "near('$t', 37, 63, 1010, 920)" True
+  press super ctrl left; is "and again" "near('$t', 37, 63, 502, 920)" True
+  press super ctrl left; press super ctrl up; is "M-C-Up makes it a quarter" "near('$t', 37, 63, 756, 453)" True
+  press super ctrl right; is "M-C-Right undoes the left" "near('$t', 37, 63, 1526, 453)" True
+  press super ctrl right; is "and then takes the right" "near('$t', 807, 63, 756, 453)" True
+  press super ctrl enter; is "M-C-Enter" "near('$t', 422, 297, 756, 453)" True
+  press super ctrl m; press h; press h; press shift l; press j; press esc
+  is "M-C-m h h L j" "near('$t', 342, 337, 796, 453)" True
+  press super ctrl m; press left; press enter; is "to the edge" "near('$t', 37, 337, 796, 453)" True
+  press super shift semicolon; [ "$(other "$t")" != "$t" ] || fail "M-S-; stays on the floating window"
+  press super shift semicolon; is "M-S-; goes back to the floating window" 'focus()' "$t"
+  press super shift t
+  echo "ok: halves, thirds, quarters, the middle, step by step and to the edges"
+}
+
+everywhere() {
+  press super 1; local t; t=$(see 'focus()')
+  press super shift v; press super 2; is "M-S-v and M-2" "on('$t')" two
+  is "it does not take the focus" "sum(len(s['wins']) for s in d['ws'])" "$(see "len(wins)")"
+  press super 3; is "M-3" "on('$t')" three
+  press super 1; is "M-1" "on('$t')" one
+  to_window "$t"; press super shift v; press super 2; is "M-S-v again leaves it on the first" "now['name'] + ' ' + on('$t')" "two one"
+  press super 1
+  echo "ok: a window on every workspace is counted once"
+}
+
+pads() {
+  press super 4
+  # At first nu (Nushell) is not installed, so the sums open in the island. Then it is.
+  press super ctrl s; press c; panel convert; press esc; panel ""
+  is "no terminal for it" "on('desk.sums')" nowhere
+  printf '#!/bin/sh\n' >"$s/nu"; chmod +x "$s/nu"
+  press super ctrl s; press f; is "M-C-s f" "on('desk.files')" four
+  is "it comes down from the bar, in the middle" "near('desk.files', 291, 63, 1018, 690)" True
+  press super ctrl m; press l; press shift j; press esc; is "moved" "near('desk.files', 331, 63, 1018, 730)" True
+  press super ctrl s; press f; is "again and it goes" "on('desk.files')" nowhere
+  press super ctrl s; press super ctrl f; is "with the keys still held" "on('desk.files')" four
+  press super ctrl s; press c; is "another one takes its place" "on('desk.sums')+on('desk.files')" fournowhere
+  press super ctrl s; press f; is "and back" "on('desk.sums')+on('desk.files')" nowherefour
+  press super c; is "closed" "on('desk.files')" nowhere; sleep 0.3
+  press super ctrl s; press f; is "opened again it is where it was" "near('desk.files', 331, 63, 1018, 730) if 'desk.files' in wins else 0" True
+  press super ctrl s; press f; is "away" "on('desk.files')" nowhere
+  press super t; is "M-t" "on('quick.commands')" four
+  press super t; is "M-t again" "on('quick.commands')" nowhere
+  opens mine; press super ctrl s; press s; is "made a scratchpad, it goes away" "on('mine')" nowhere
+  press super 5; press super ctrl s; press space; is "M-C-s Space" "on('mine')" five
+  press super ctrl s; press space; is "and away" "on('mine')" nowhere
+  press super ctrl s; press space; is "there" "focus()" mine; press super ctrl s; press s
+  press super 4; sleep 0.2; is "a plain window again" "on('mine')" five
+  echo "ok: scratchpads come and go, one at a time, and keep their place"
+}
+
+programs() {
+  press super 2
+  press super ctrl g; press b; is "M-C-g b starts it" "on('browser 1')" two
+  press super 3; press super ctrl g; press b; is "M-C-g b goes there" "focus() + ' ' + now['name']" "browser 1 two"
+  press super b; is "a second" "focus()" "browser 2"
+  press super ctrl g; press b; is "to its next window" "focus()" "browser 1"
+  press super ctrl g; press b; is "and on" "focus()" "browser 2"
+  press super minus; press super 3; press super ctrl g; press b; press super ctrl g; press b
+  is "a window that was put away comes back" "many('web')" 2
+  press super ctrl g; press e; is "M-C-g e" "on('desk.editor')" two
+  press super s; press w; panel choose; types "red panda"; press enter
+  for _ in $(seq 40); do grep -q 'browser.*wikipedia.*red' "$out/moves-started" && break; sleep 0.05; done
+  grep -q 'browser.*wikipedia.*red.*panda' "$out/moves-started" || fail "M-s w red panda did not reach the browser: $(tail -2 "$out/moves-started")"
+  is "and opens there" "on('browser 3')" two
+  echo "ok: go to a program or start it, to its next window, and search the web"
+}
+
+names() {
+  press super 1; press super ctrl p; panel choose; types mail; press enter
+  is "M-C-p mail" "now['name']" mail; is "it comes after the five" 'spaces()' "one two three four five mail"
+  opens letters; press super 1; press super 6; is "M-6" "now['name']" mail
+  press super 1; press super ctrl p; panel choose; types mai; press enter; is "by a part of its name" "now['name']" mail
+  press super ctrl o; press n; panel choose; types post; press enter; is "M-C-o n" "now['name'] + ' ' + spaces()" "post one two three four five post"
+  press super ctrl p; panel choose; types "side work"; press shift enter
+  is "Shift+Enter takes the window" "now['name'] + ' ' + on('letters')" "side work side work"
+  is "an empty workspace is gone" 'spaces()' "one two three four five side work"
+  press super ctrl o; press 5; is "M-C-o 5 changes places" "now['name'] + ' ' + on('letters')" "five five"
+  press super ctrl p; panel choose; types "side work"; press shift enter; is "moved back" "on('letters')" "side work"
+  press super 4; press super ctrl p; panel choose; types attic; press enter; is "attic" "now['name']" attic; opens boxes
+  "$desk" run xmonad --send _NET_CURRENT_DESKTOP 6; is "number 6, counted from 0, is the seventh in the island's list" "now['name'] + ' ' + spaces()" "side work one two three four five attic side work"
+  # A project is a folder and the programs that belong to it.
+  mkdir -p "$dir/home/Projects/boat"
+  press super ctrl o; press f; panel choose; types boat; press enter; sleep 0.5
+  press super ctrl g; press t; sleep 1; press super enter; sleep 1
+  grep -q "ghostty|$dir/home/Projects/boat|" "$out/moves-started" || fail "a terminal did not start in the project's folder: $(tail -2 "$out/moves-started")"
+  press super ctrl o; press k; sleep 0.6
+  grep -q 'Projects/boat' "$dir/home/.local/state/xw/projects" || fail "the project was not saved"
+  for _ in 1 2 3 4 5; do [ "$(see "len(now['wins'])")" = 0 ] || { press super c; sleep 0.5; }; done
+  press super 1; is "empty and left, it is gone" 'spaces()' "one two three four five attic"
+  : >"$out/moves-started"; press super ctrl p; panel choose; types "side work"; press enter; sleep 1.5
+  is "M-C-p goes to the project" "now['name']" "side work"
+  [ "$(see "len(now['wins'])")" -ge 1 ] || fail "its programs did not start"
+  echo "ok: workspaces by name, gone when empty, and projects with a folder and programs"
+}
+
+rules() {
+  press super 3; is "M-3" "now['name']" three
+  opens base; opens parent test DIALOG=1; is "its dialog" "on(\"parent's dialog\")" three
+  sleep 0.4; is "in the middle of its window" "abs((wins[\"parent's dialog\"][0]['x']+150) - (wins['parent'][0]['x']+wins['parent'][0]['w']//2)) <= 3" True
+  press super c; sleep 0.3
+  opens Picture-in-Picture test SIZE=; is "picture in picture does not take the keyboard" 'focus()' parent
+  is "in the corner" "wins['Picture-in-Picture'][0]['x'] + wins['Picture-in-Picture'][0]['w']" 1563
+  press super 4; is "and comes along" "on('Picture-in-Picture')" four; press super 3; is "M-3 again" "now['name']" three
+  opens small test SIZE=300x200; is "a window of fixed size, in the middle" "near('small', 650, 400, 300, 200)" True
+  press super c; sleep 0.3
+  opens game steam_app_1; is "a game has the whole screen" "at('game')" "0,0 1600x1000"
+  opens late; is "a window that opens then does not take the keyboard" 'focus()' game
+  press super c
+  # A program on another workspace asks for attention.
+  local n; n=$(python3 -c 'import json,sys; print(next(w["id"] for s in json.load(open(sys.argv[1]))["ws"] for w in s["wins"] if w["title"] == "base"))' "$dir/run/xmonad/_DESK")
+  press super 5; is "M-5" "now['name']" five; "$desk" run xmonad --send _NET_ACTIVE_WINDOW "$n"; is "it is only marked" "now['name'] + ' ' + urgent()" "five base"
+  press super quote; is "M-' goes there" "now['name'] + ' ' + focus()" "three base"
+  echo "ok: dialogs, small windows, picture in picture and games have their places, and nothing takes the keyboard from a game"
+}
+
+late() { # A window and a key that arrive while xmonad is busy: it is stopped for a moment.
+  local x; x=$(pgrep -f "^$dir/xmonad-" | head -1)
+  comes() { # opens a window, and waits until Minato has it, whether xmonad knows it or not
+    QT_QUICK_BACKEND=software "$desk" run env WAYLAND_DEBUG=1 TITLE="$1" QS_APP_ID=test setsid qs -p "$here/w-moves.qml" >"$out/moves-$1.log" 2>&1 &
+    for _ in $(seq 100); do ! grep -q 'get_toplevel(' "$out/moves-$1.log" || { sleep 0.2; return 0; }; sleep 0.05; done
+    kill -CONT "$x"; fail "$1 did not open"
+  }
+  press super 4; is "M-4" "now['name']" four; sleep 0.5
+  kill -STOP "$x"; press super 5; comes after; kill -CONT "$x"
+  is "opened after M-5" "now['name'] + ' ' + on('after')" "five five"; press super c
+  is "closed" "on('after')" nowhere
+  press super 4; is "M-4" "now['name']" four; sleep 0.5
+  kill -STOP "$x"; comes before; press super 5; kill -CONT "$x"
+  is "opened before M-5" "now['name'] + ' ' + on('before')" "five four"
+  press super 4; is "it is there" "focus()" before; press super c; is "closed" "on('before')" nowhere
+  echo "ok: a window opens on the workspace of the last key pressed before it, even when xmonad is late"
+}
+
+hints() {
+  press super 5; sleep 0.8
+  differs() { magick "$out/moves-before.png" "$1" -crop 500x120+550+840 +repage -compose difference -composite -format '%[fx:mean>0.01]' info:; }
+  card() { "$desk" shot "$out/moves-hint.png"; differs "$out/moves-hint.png"; }
+  # The wallpaper goes a little way with every workspace, and must stand still first: it is behind the card.
+  for _ in $(seq 20); do "$desk" shot "$out/moves-before.png"; sleep 0.4; [ "$(card)" != 0 ] || break; done
+  # The card waits 280 ms (Moves.qml). Only a picture taken before that can say that it waits.
+  local n from now early=""
+  for n in 1 2 3 4 5 6; do
+    from=${EPOCHREALTIME/[.,]/}; press super ctrl s; "$desk" shot "$out/moves-early.png"; now=${EPOCHREALTIME/[.,]/}
+    [ $((now - from)) -ge 280000 ] || { early=$(differs "$out/moves-early.png"); break; }
+    press esc; sleep 0.8
+  done
+  [ -n "$early" ] || { echo "note: this machine is too slow for a picture within 280 ms of a key"; press super ctrl s; }
+  [ "${early:-0}" = 0 ] || fail "the hint is there at once"
+  # It takes its own time on a busy machine.
+  becomes() { local n; for n in $(seq 15); do sleep 0.3; [ "$(card)" != "$1" ] || return 0; done; return 1; }
+  becomes 1 || fail "the hint does not come"; sleep 0.4; card >/dev/null
+  cp "$out/moves-hint.png" "$out/moves-group.png"
+  press esc; becomes 0 || fail "the hint does not go"
+  press super ctrl s; press z; [ "$(cat "$dir/run/xmonad/_CHORDS")" = "{}" ] || fail "a key outside the group does not end it"
+  echo "ok: a moment after a key that opens a group, the island shows the keys that may follow"
+}
+
+scripts() {
+  press super 1; ask() { "$desk" run xmonad --send XMONAD_COMMAND "$@"; }
+  is "M-1" "now['name']" one
+  local t was; was=$(see 'focus()'); ask focus-next; t=$(other "$was"); [ "$t" != "$was" ] || fail "focus-next stays on $t"
+  ask snap right; is "snap right" "near('$t', 807, 63, 756, 920)" True
+  ask float; ask go-to-place from a script; is "go-to-place" "now['name']" "from a script"
+  ask workspace 1; is "workspace 1" "now['name']" one
+  [ "$(cut -f1 "$dir/run/xmonad/_COMMANDS" | cut -d" " -f1 | sort | tr '\n' ' ')" = "$(sed -n 's/^| `\([a-z-]*\).*/\1/p' "$repo/docs/COMMANDS.md" | sort | tr '\n' ' ')" ] || fail "docs/COMMANDS.md does not list the same commands as xmonad"
+  t=$(see 'focus()') # the last window may be on every workspace, and then it does not take the focus
+  press super alt x; panel choose; types middle; press enter; is "M-M1-x" "(lambda w: abs(2 * w['x'] + w['w'] - 1600) <= 3 and abs(2 * w['y'] + w['h'] - 1046) <= 3)(wins['$t'][0])" True
+  press super shift t
+  press super shift x; panel choose; types everywh; press esc; panel ""
+  press super shift x; panel choose; types "every"; press enter; panel ""
+  # The island's answer takes a moment to arrive. After it the menu offers the opposite.
+  local n; for n in 1 2 3 4 5; do
+    press super shift x; panel choose; ! grep -q "Only on this workspace" "$dir/run/xmonad/_ASK" || break
+    press esc; panel ""; [ $n -lt 5 ] || fail "M-S-x: $t is not on every workspace"; sleep 0.2
+  done
+  press esc; panel ""; press super 2; is "M-S-x, on every workspace" "now['name'] + ' ' + on('$t')" "two two"
+  press super 1
+  echo "ok: scripts, the list of commands and a window's menu do the same things"
+}
+
+mouse() {
+  press super 1; is "M-1" "now['name']" one; opens drags; press super shift t; sleep 0.8
+  is "it floats" "near('drags', 267, 167, 1066, 667)" True
+  to() { printf 'm %s %s 1600 1000\ns 60\n' "$1" "$2" >"$dir/kin"; }
+  to 600 400; printf 'd 125\ns 60\nb 272 1\ns 80\n' >"$dir/kin"; to 400 420; to 100 430; to 1 440; sleep 0.9
+  "$desk" shot "$out/moves-edge.png"
+  printf 'b 272 0\ns 60\nu 125\n' >"$dir/kin"; is "dropped at the left edge" "near('drags', 37, 63, 756, 920)" True
+  to 300 400; printf 'd 125\ns 60\nb 272 1\ns 80\n' >"$dir/kin"; to 900 700; to 1598 990; sleep 0.3
+  printf 'b 272 0\ns 60\nu 125\n' >"$dir/kin"; is "dropped in the corner" "near('drags', 807, 530, 756, 453)" True
+  to 1000 700; printf 'd 125\ns 60\nb 272 1\ns 80\n' >"$dir/kin"; to 800 600; to 760 560
+  printf 'b 272 0\ns 60\nu 125\n' >"$dir/kin"; is "dropped anywhere else it stays there" "near('drags', 567, 390, 756, 453)" True
+  for _ in $(seq 40); do [ "$(cat "$dir/run/xmonad/_SNAP")" = "{}" ] && break; sleep 0.05; done
+  [ "$(cat "$dir/run/xmonad/_SNAP")" = "{}" ] || fail "the preview stays"
+  echo "ok: a floating window dropped at an edge or in a corner takes the half or quarter there"
+}
+
+again() { # xmonad restarted, as M-q does
+  press super 1; is "M-1" "now['name']" one; opens stays; press super shift v; opens kept; press super ctrl s; press s; is "away" "on('kept')" nowhere
+  press super ctrl p; panel choose; types later; press enter; is "a place" "now['name']" later; opens waits
+  "$desk" run xmonad --restart; sleep 3
+  is "after a restart the named workspace is there" "now['name'] + ' ' + on('waits')" "later later"
+  press super 2; is "the window on every workspace still comes along" "on('stays')" two
+  press super ctrl s; press space; is "the scratchpad still comes" "on('kept')" two
+  echo "ok: named workspaces, a window on every workspace and the scratchpad survive a restart of xmonad"
+}
+
+screens() {
+  "$desk" stop; DESK_SECOND=1280x800 begin
+  opens far; printf 'm 300 300 2880 1000\ns 50\n' >"$dir/kin"; sleep 0.3
+  press super right; sleep 0.4; press super b; is "the second screen" "d['screens'][int(d['focus'])]['x']" 1600
+  press super left; sleep 0.3; press super right; sleep 0.3
+  # The pointer went along, so a click lands on the window there.
+  printf 'b 272 1\ns 30\nb 272 0\n' >"$dir/kin"; sleep 0.3; is "a click after M-Right" "d['screens'][int(d['focus'])]['x']" 1600
+  echo "ok: the pointer goes along to another screen"
+  # A tile dropped on an empty screen goes there, and back the same way.
+  local t f lift='d 125\ns 60\nb 272 1\ns 80\n' drop='b 272 0\ns 60\nu 125\n'
+  over() { printf 'm %s %s 2880 1000\ns 60\n' "$1" "$2" >"$dir/kin"; }
+  press super 5; is "an empty screen" "tiles()" ""
+  press super left; press super 4; is "the first screen" "now['name']" four; opens across; is "a tile there" "near('across', 32, 63, 1536, 920)" True
+  over 500 500; printf "$lift" >"$dir/kin"; over 900 520; over 1500 500; over 2200 400; sleep 0.5; "$desk" shot "$out/moves-across.png"
+  printf "$drop" >"$dir/kin"; is "a tile dropped on the empty screen" "on('across')" five
+  is "it fills the screen" "near('across', 1627, 63, 1226, 720)" True; is "and is in use" "focus()" across
+  over 2200 400; printf "$lift" >"$dir/kin"; over 1900 420; over 1200 500; over 700 500; sleep 0.4; printf "$drop" >"$dir/kin"; is "and back" "on('across')" four
+  # A floating window dropped at the edge of the other screen takes the half there.
+  # Until the island has set the tile down it covers it, and a click there reaches no window.
+  for _ in $(seq 100); do [ "$("$desk" run qs ipc -c island call island moving)" = 0 ] && break; sleep 0.05; done
+  sleep 0.3; press super shift t; sleep 0.8; over 800 500; sleep 0.2; printf "$lift" >"$dir/kin"; over 1200 500; over 2200 500; over 2700 420; over 2879 420; sleep 0.6; "$desk" shot "$out/moves-across-edge.png"
+  printf "$drop" >"$dir/kin"; is "at the edge of the other screen" "on('across') + ' ' + str(near('across', 2247, 63, 596, 720))" "five True"; is "and in use" "focus()" across
+  press super shift t; press super shift left; is "sent to the other screen by key" "on('across') + ' ' + focus()" "four across"
+  press super shift right; is "and back" "on('across') + ' ' + focus()" "five across"
+  echo "ok: a tile and a floating window go to another screen, with the pointer and with the keys"
+  # Where it is clicked is where one works: on the wallpaper, on the bar, and beside what is open on the other screen.
+  local at="d['screens'][int(d['focus'])]['x']" isle="$desk run qs ipc -c island call"
+  clicks() { printf 'm %s %s 2880 1000\ns 60\nb 272 1\ns 60\nb 272 0\n' "$1" "$2" >"$dir/kin"; sleep 0.4; }
+  shows() { local n; for _ in $(seq 50); do n=$($isle island panel); [ "$n" = "$1" ] && return; sleep 0.05; done; fail "$2: \"$n\" is open, not \"$1\""; }
+  press super shift left; press super right; press super 6; is "an empty screen again" "tiles()" ""; press super left; is "the first screen again" "$at" 0
+  clicks 2200 500; is "a click on the wallpaper of the other screen" "$at" 1600
+  press super left; is "back" "$at" 0; clicks 2240 17; is "a click on the clock of the other screen" "$at" 1600; shows today "that click"
+  press super left; is "a panel goes along with the keys" "$at" 0; shows today "along with the keys"
+  clicks 2200 500; is "a click on the other screen" "$at" 1600; shows "" "after a click on the other screen"; sleep 1
+  $isle activities state | grep -Eq '"aside": ?9999' || fail "the bar has not got its two ends back: $($isle activities state)"
+  echo "ok: a click on the other screen makes it the one in use, opens there, and closes what is open here"
+}
+
+[ "${parts[0]}" = screens ] || begin
+for p in "${parts[@]}"; do "$p"; done

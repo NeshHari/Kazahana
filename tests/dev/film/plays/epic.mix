@@ -1,0 +1,10 @@
+# How loud the song's file is played in the film, in decibels under itself: BAR DECIBELS. It is one number for all of it. The film is a live demo, so
+# when the song gets softer or louder, a hand does it on the screen: with the volume key and its bar (14:2.4 of the play), and with the slider "Only this
+# player" in the music widget (81:1 and 87:4.5). Nothing here steps back by itself, and tests/dev/film/test_hand.py says so if it ever does.
+# -10 is measured: live/master.py takes the song out of a recording and says of every sound of the desktop how far it stands above the song. Clearly
+# heard is 13 dB above the masked threshold (ISO 7731). At -8 a press in the island has 15 to 20, a step through a list only 9 to 13.
+# The song has quiet bars of its own (44 to 47, 64 to 67, 84 to 91, 128 to 131, 152 to 159: 4 to 5 dB less). They are the song, and stay as they are.
+# "again FROM TO" plays the bars FROM to TO once more: with four of its last ones the song goes down in the film's last two seconds and not two
+# bars before (song.py says how many bars there are).
+again 152 156
+7 -10
