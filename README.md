@@ -1,4 +1,6 @@
 <div align="center">
+<p>This is the X11 starter kit, kept as it was. The work goes on with Wayland, as <a href="https://github.com/NeshHari/XMonad">Kazahana</a>: come and have a look.</p>
+
 <p><em>Notice: Docs are currently being ported to <a href="https://neshhari.github.io/xmonad-docs/" align="center">[GitHub Pages]</a> (WIP)</em></p>
 
 <h1 align="center">XMonad Starter Kit</h1>
@@ -17,7 +19,7 @@
 
 <h2 align="center">Catppuccin Mocha</h2>
 
-<p align="center">~ DEFAULT MAIN BRANCH ~</p>
+<p align="center">~ THE X11 BRANCH ~</p>
 
 <img src="./images/eww.png" alt="img" align="center">
 
@@ -161,7 +163,7 @@ _This [setup script](./setup.sh) is offered as a convenience, but its use is at 
 
 ```fish
 cd ~
-wget https://raw.githubusercontent.com/NeshHari/XMonad/main/setup.sh
+wget https://raw.githubusercontent.com/NeshHari/XMonad/x11/setup.sh
 bash setup.sh
 ```
 
@@ -193,8 +195,7 @@ or selectively stowing certain directories (e.g. stow fish)
 whilst in the root of the cloned folder._
 
 ```fish
-git clone https://github.com/NeshHari/XMonad.git
-mv XMonad starter_kit_dots
+git clone -b x11 https://github.com/NeshHari/XMonad.git starter_kit_dots
 cd starter_kit_dots
 rm README.md setup.sh
 stow *

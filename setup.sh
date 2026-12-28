@@ -80,8 +80,7 @@ $aur_helper -Syu ${packages[@]}
 # Clone dotfiles and stow
 echo "Cloning and stowing dotfiles..."
 cd $HOME
-git clone https://github.com/NeshHari/XMonad.git
-mv XMonad starter_kit_dots
+git clone -b x11 https://github.com/NeshHari/XMonad.git starter_kit_dots
 cd starter_kit_dots
 rm README.md setup.sh
 stow_dirs=()
