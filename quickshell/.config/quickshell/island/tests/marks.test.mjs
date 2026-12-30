@@ -119,7 +119,8 @@ test("the pen: smooth, with few points, and never far from the hand", () => {
 	assert.equal(whole.map((d, i) => i ? d.replace(/^M[^QL]+/, "") : d).join(""), all);
 	assert.equal(Marks.stretch(points, 0, points.length), all);
 	const many = Array.from({ length: 20000 }, (_, i) => [i, Math.sin(i) * 9]), t = Date.now();
-	Marks.thinned(many); assert.ok(Date.now() - t < 1500);
+	// 0.1 s on a laptop, up to 1.5 s on GitHub's machines.
+	Marks.thinned(many); assert.ok(Date.now() - t < 5000);
 });
 test("the magnifier stands beside what it shows, inside the part", () => {
 	const part = { x: 0, y: 0, width: 600, height: 400 };

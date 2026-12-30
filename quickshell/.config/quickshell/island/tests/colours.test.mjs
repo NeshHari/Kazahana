@@ -43,7 +43,7 @@ function worn(data, accent) {
 		const does = new Function("root", ...names.map(n => n[0]), `with (root) { ${body(start)} }`);
 		root[name] = (...given) => does(root, ...names.map((n, i) => n[1].trim() === "color" ? colour(given[i]) : given[i]));
 	}
-	for (const name of ["pointedStep", "lineStep", "leastTint", "tint", "leastDim", "dim", "papers", "breath", "base", "raised", "surface", "hover", "line", "text", "soft", "faint", "red", "yellow", "green", "peach", "mark", "marked", "pressed", "overUrgent", "overAccent", "beside", "companionMark", "lively", "overLively"]) {
+	for (const name of ["gilt", "dye", "pointedStep", "lineStep", "leastTint", "tint", "leastDim", "dim", "steep", "live", "papers", "breath", "base", "raised", "surface", "hover", "line", "text", "soft", "faint", "red", "yellow", "green", "peach", "mark", "marked", "pressed", "overUrgent", "overAccent", "beside", "companionMark", "lively", "overLively"]) {
 		const line = source.match(new RegExp(`^\\t(?:readonly )?property (\\w+) ${name}: `, "m"));
 		assert.ok(line, `Look.qml has no ${name}`);
 		const does = new Function("root", `with (root) { ${body(line.index + line[0].length)} }`);
@@ -57,10 +57,10 @@ function worn(data, accent) {
 }
 
 function pairs(t) {
-	const on = [t.base, t.raised, t.surface, t.mix(t.base, t.goal, t.tint)];
+	const on = [t.base, t.raised, t.surface, t.mix(t.base, t.dye, t.tint)];
 	// A quiet button (parts/Button.qml), as it is and under the pointer.
-	const quiet = [1, 1.35].map(k => t.mix(t.surface, t.goal, t.dim * k));
-	const marked = [...on, t.mix(t.raised, t.goal, t.dim), t.mix(t.mix(t.raised, t.text, 0.055), t.goal, t.dim)];
+	const quiet = [1, 1.35].map(k => t.mix(t.surface, t.dye, t.steep * k));
+	const marked = [...on, t.mix(t.raised, t.dye, t.steep), t.mix(t.mix(t.raised, t.text, 0.055), t.dye, t.steep)];
 	// A face without a picture (notices/Face.qml) and a sheet on the shelf (shelf/Piece.qml), at their strongest.
 	const sheet = part => c => t.mix(t.surface, c, part);
 	const tones = [
@@ -116,8 +116,12 @@ test("the pointer, the chosen row and the lines are as clear in every theme with
 		};
 		says("the highlight on a card", step(t.hover, t.raised), day ? 6 : 9, day ? 6 : 9);
 		says("a line on a card", step(t.line, t.raised), day ? 12 : 16);
-		for (const g of [t.base, t.raised])
-			says("the chosen row beyond the one under the pointer", step(t.mix(g, t.goal, t.tint), g) - step(t.hover, g), 0);
+		// With `gilt` the chosen row is told by the line of pure accent round it (parts/Honey.qml), not by its ground.
+		for (const g of [t.base, t.raised]) {
+			const chosen = t.mix(g, t.dye, t.tint);
+			if (t.gilt) for (const on of [g, chosen, t.hover]) says("the line round the chosen row, as contrast", t.contrast(t.goal, on), 3);
+			else says("the chosen row beyond the one under the pointer", step(chosen, g) - step(t.hover, g), 0);
+		}
 	}
 	assert.deepEqual(bad, []);
 });
