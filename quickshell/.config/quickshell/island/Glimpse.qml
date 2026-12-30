@@ -5,8 +5,8 @@ import qs.parts
 
 // A live miniature of a window, with its program's icon in the corner. The compositor gives the
 // picture by the window's identifier (`shot`), even for a window on a hidden workspace. It is
-// kept in memory only, as long as the preview is open. niri gives no identifier and so no
-// picture; there, and until the first picture comes, the icon stands in the middle.
+// kept in memory only, as long as the preview is open. A niri older than 26.12 takes no pictures
+// of windows; there, and until the first picture comes, the icon stands in the middle.
 Item {
 	id: root
 	property var win: null

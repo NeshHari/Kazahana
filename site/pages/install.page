@@ -8,7 +8,7 @@ find: setup.sh interrupted resume again choose log time disk download clone upda
 first: yes
 version: yes
 ---
-! I suggest a virtual machine or a spare computer for now. This is the first release, and so far it has run in virtual machines, eight of them with a real NVIDIA card. [What was tested](tested)
+! I suggest a virtual machine or a spare computer for now. This is an early version, and so far it has run in virtual machines, eight of them with a real NVIDIA card. [What was tested](tested)
 
 ## Requirements
 
@@ -16,8 +16,8 @@ Arch Linux or Arch Linux ARM, already installed and online, and a regular user i
 
 | | |
 | --- | --- |
-| **Download** | about 1.3 GB: 800 MB of packages, the rest mostly GHC, Haskell's compiler |
-| **Disk** | about 10.6 GB: 4.7 GB of packages, 4.2 GB for xmonad and GHC, the rest for the other builds |
+| **Download** | about 1.4 GB: 800 MB of packages, the rest mostly GHC, Haskell's compiler |
+| **Disk** | about 11.0 GB: 4.7 GB of packages, 4.2 GB for xmonad and GHC, the rest for the other builds |
 | **Time** | 20 to 30 minutes on an ordinary PC with 4 cores. This is an estimate. Measured: 11 minutes on a fast ARM machine that had most of the packages already. On a fresh x86_64 Arch, 31 minutes with 4 slow cores and 5 on a fast Ryzen 9 |
 | **Memory** | 8 GB is comfortable. With less, it builds fewer programs at once |
 
@@ -41,7 +41,7 @@ cd ~/kazahana
 
 All of it comes before anything is changed:
 
-1. **What do you want?** xmonad {version xmonad}, niri {version niri}, Hyprland {version Hyprland}, Utakata, the clipboard history, the login screen and the two-in-one keys. All are on but the two-in-one keys, which change the keyboard everywhere. A number turns one off, Enter continues.
+1. **What do you want?** xmonad {version xmonad}, niri {version niri}, Hyprland {version Hyprland}, Utakata, Rokoku, the clipboard history, the login screen and the two-in-one keys. All are on but the two-in-one keys, which change the keyboard everywhere. A number turns one off, Enter continues.
 2. **Only if it applies to you:** replace PulseAudio with PipeWire, and what to do with configs of yours that are in the way.
 3. **Begin?** It shows what it installs, the download, the disk space and the time.
 4. **Your password,** once, through `sudo`. The script never sees it.
@@ -76,6 +76,7 @@ Each step can also be run on its own, e.g. `./setup.sh minato`. Run `packages` f
 | `minato` | builds the compositor for xmonad |
 | `watari` | builds the session manager, which starts the desktops and switches between them |
 | `utakata` | builds the scratchpad |
+| `rokoku` | builds the clock that shows how long something has run |
 | `dotfiles` | symlinks the configs into your home folder and sets the GTK fonts |
 | `fonts` | downloads the fonts used by the themes, about 40 MB |
 | `xmonad` | fetches, patches and compiles xmonad, xmonad-contrib and xmonad-extras. This is the slow one |
@@ -83,7 +84,7 @@ Each step can also be run on its own, e.g. `./setup.sh minato`. Run `packages` f
 | `login` | installs the login screen, through greetd. If you already have another one, it stays, and Kazahana is in its list of sessions |
 | `vmware` | only done inside a VMware virtual machine |
 
-The desktop runs without `utakata`, `fonts`, `keys` and `login`. These only run when you name them:
+The desktop runs without `utakata`, `rokoku`, `fonts`, `keys` and `login`. These only run when you name them:
 
 | Command | What it does |
 | --- | --- |

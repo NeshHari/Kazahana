@@ -7,7 +7,7 @@ Rows {
 	id: root
 	readonly property var groups: [["desktop", "Desktops"], ["widget", "Widgets"], ["program", "Programs"]]
 	readonly property var symbols: ({
-		xmonad: "grid_view", niri: "view_column", hyprland: "auto_awesome_mosaic", utakata: "stylus_note",
+		xmonad: "grid_view", niri: "view_column", hyprland: "auto_awesome_mosaic", utakata: "stylus_note", rokoku: "timer",
 		"clipboard-history": "content_paste", "living-wallpapers": "landscape",
 		"login-screen": "login", "hyper-keys": "keyboard", island: "water_drop", watari: "flip_to_front" })
 	// They keep their places, whatever is turned.

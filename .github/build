@@ -2,7 +2,7 @@
 # Builds and tests one part, for .github/workflows/build.yml. It can be run by hand too, on Arch and not as
 # root, but use a throwaway container: it installs the packages and their dependencies.
 #
-#   .github/build minato|watari|utakata|xmonad
+#   .github/build minato|watari|utakata|rokoku|xmonad
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -35,6 +35,13 @@ watari)
 	cargo build --release --locked
 	cargo test --release --locked --workspace
 	target/release/watari --version
+	;;
+rokoku)
+	tests/check/style clippy rokoku
+	cd rokoku
+	cargo build --release --locked
+	cargo test --release --locked
+	target/release/rokoku --version
 	;;
 xmonad)
 	# As setup.sh does it: it wants our settings in the home folder, and gets xmonad's source itself.

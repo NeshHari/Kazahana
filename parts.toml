@@ -143,6 +143,14 @@ packages = ["slurp"]
 steps = ["utakata"]
 
 [[part]]
+name = "rokoku"
+title = "Rokoku"
+about = "A clock that shows how long something has run"
+kind = "program"
+keeps = "The time it counted: ~/.local/state/rokoku"
+steps = ["rokoku"]
+
+[[part]]
 name = "clipboard-history"
 title = "Clipboard history"
 about = "What you copied, to paste it again"

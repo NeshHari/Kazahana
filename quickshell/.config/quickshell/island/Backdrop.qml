@@ -6,27 +6,29 @@ import qs.seseragi
 import "shelf.mjs" as Said
 
 // The wallpaper. A new one spreads from the island like a ring in water. Behind
-// windows it steps back, darker and out of focus.
+// tiles it steps back, darker and out of focus. Windows that float leave it as it is,
+// so a clock or a note lies on a living picture, unless one of them hides most of it.
 PanelWindow {
 	id: root
 
 	readonly property var mine: Desk.on(screen)
-	readonly property int count: mine ? Desk.ws[mine.ws]?.wins.length ?? 0 : 0
+	readonly property int count: mine ? Desk.seen(mine.ws).filter(steps).length : 0
+	function steps(w: var): bool { return !w.float || w.w * w.h > 0.6 * mine.w * mine.h; }
 	// Windows that are on their way from another desktop count as there.
 	readonly property bool busy: count > 0
 		|| (
 			Arrival.waiting
 			&& Arrival.before.windows.some(
-				w => screen && w.x >= screen.x && w.x < screen.x + screen.width && w.y >= screen.y && w.y < screen.y + screen.height
+				w => screen && !w.float && w.x >= screen.x && w.x < screen.x + screen.width && w.y >= screen.y && w.y < screen.y + screen.height
 			)
 		)
 	readonly property bool covered: mine !== null
 		&& (
 			mine.over === true
 			|| (
-				Desk.ws[mine.ws]?.wins.some(
+				Desk.seen(mine.ws).some(
 					w => w.full && w.front || w.x <= mine.x && w.y <= mine.y && w.w >= mine.w && w.h >= mine.h
-				) ?? false
+				)
 			)
 		)
 	property bool started: false

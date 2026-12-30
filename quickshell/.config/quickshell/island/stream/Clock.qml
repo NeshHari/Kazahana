@@ -553,7 +553,7 @@ Widget {
 						// A day it rings on, in the chosen row: the accent lies there twice, one over the other.
 						// 4.8 and not 4.5: the panel lets a little through, so its ground is not quite this one.
 						readonly property color ink: Theme.readable(
-							Theme.mark, 4.8, [Theme.mix(Theme.mix(Theme.raised, Theme.goal, Theme.tint), Theme.goal, Theme.dim)]
+							Theme.mark, 4.8, [Theme.mix(Theme.mix(Theme.raised, Theme.dye, Theme.tint), Theme.dye, Theme.steep)]
 						)
 						height: alarmStay.room
 						chosen: root.row === index
@@ -585,7 +585,7 @@ Widget {
 									required property int index
 									readonly property bool on: alarm.a.days.includes(index)
 									width: 20; height: 20; radius: 10
-									color: on ? Theme.alpha(alarm.a.on ? Theme.accent : Theme.text, alarm.a.on ? Theme.dim : 0.07)
+									color: on ? Theme.alpha(alarm.a.on ? Theme.dye : Theme.text, alarm.a.on ? Theme.steep : 0.07)
 										: "transparent"
 									MouseArea {
 										anchors { fill: parent; margins: -2; topMargin: -6; bottomMargin: -6 }

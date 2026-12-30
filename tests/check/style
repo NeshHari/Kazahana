@@ -4,7 +4,7 @@
 #
 #   tests/check/style              both
 #   tests/check/style layout       only the layout, in a second and without building anything
-#   tests/check/style clippy PART...   only clippy, on these: minato, minato/hardware, suikin, watari, utakata
+#   tests/check/style clippy PART...   only clippy, on these: minato, minato/hardware, suikin, watari, utakata, rokoku
 #   tests/check/style mend         lays the files out
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd); cd "$here/../.."
@@ -16,7 +16,7 @@ command -v rustfmt >/dev/null || { echo "rustfmt is not installed"; exit 1; }
 layout() { files | xargs -0 rustfmt --edition 2024 --check -l || { echo "laid out in another way than rustfmt.toml says: tests/check/style mend"; return 1; }; }
 clippy() {
   local d bad=0
-  [ $# -gt 0 ] || set -- minato minato/hardware suikin watari utakata
+  [ $# -gt 0 ] || set -- minato minato/hardware suikin watari utakata rokoku
   for d; do
     (cd "$d" && cargo clippy --quiet --locked --all-targets $([ -d vendor ] || echo --workspace) -- -D warnings) || { echo "clippy: $d"; bad=1; }
   done

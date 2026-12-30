@@ -217,7 +217,7 @@ fn used() -> Vec<(Wm, Use)> {
 /// Whether what the part needs is on this machine.
 fn there(p: &Part) -> bool {
     match p.name {
-        "utakata" => found("utakata"),
+        "utakata" | "rokoku" => found(p.name),
         "clipboard-history" => found("cliphist"),
         "login-screen" => found("greetd") && Path::new("/usr/share/watari/island").is_dir(),
         "hyper-keys" => found("keyd") && Path::new("/etc/keyd/default.conf").exists(),

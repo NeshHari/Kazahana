@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- The two drops of a colon over the water that rises while a clock runs. -->
+  <defs>
+    <linearGradient id="water" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8f6d9c"/><stop offset="1" stop-color="#3a3150"/></linearGradient>
+    <clipPath id="tile"><rect x="8" y="8" width="112" height="112" rx="28"/></clipPath>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="28" fill="#211c33"/>
+  <g clip-path="url(#tile)">
+    <path fill="url(#water)" d="M8 77c19-7 37-7 56 0s37 7 56 0v43H8z"/>
+    <path fill="none" stroke="#f3bfe0" stroke-width="3.5" d="M8 77c19-7 37-7 56 0s37 7 56 0"/>
+  </g>
+  <g fill="#f6d3ea">
+    <path d="M64 20c8 11 13 18 13 25a13 13 0 0 1-26 0c0-7 5-14 13-25z"/>
+    <path d="M64 67c8 11 13 18 13 25a13 13 0 0 1-26 0c0-7 5-14 13-25z"/>
+  </g>
+</svg>

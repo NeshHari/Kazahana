@@ -14,7 +14,7 @@ Item {
 	function step(by: int) { Recorder.choose(Recorder.kinds[(at + by + 3) % 3]); }
 	function sound(by: int) { Recorder.hear(Recorder.sounds[(Recorder.sounds.indexOf(Recorder.sound) + by + 3) % 3]); }
 	readonly property var mine: Desk.here
-	readonly property var wins: (Desk.ws[mine?.ws]?.wins ?? []).map(
+	readonly property var wins: Desk.seen(mine?.ws).map(
 		w => ({ part: Said.within(w, mine), focus: w.focus ?? false })
 	).filter(w => w.part)
 	readonly property var used: Desk.ws[mine?.ws]?.wins.find(w => w.focus) ?? null
@@ -45,7 +45,7 @@ Item {
 					of: wayLit
 					radius: way.radius
 					on: way.chosen
-					colour: Theme.mix(Theme.raised, Theme.accent, Theme.tint)
+					colour: Theme.mix(Theme.raised, Theme.dye, Theme.tint)
 					name: way.modelData.kind
 				}
 				onPressed: { if (chosen) Recorder.begin(); else Recorder.choose(modelData.kind); }

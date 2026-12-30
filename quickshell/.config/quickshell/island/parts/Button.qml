@@ -26,7 +26,7 @@ Press {
 	property Honey choice: null
 	sense: [armed, chosen, symbol].join()
 	readonly property bool lies: choice !== null && chosen && !armed
-	readonly property color pick: shines ? Theme.accent : answers ? Theme.alpha(runs ? Theme.red : Theme.accent, Theme.dim * 1.35)
+	readonly property color pick: shines ? Theme.accent : answers ? Theme.alpha(runs ? Theme.red : Theme.dye, (runs ? Theme.dim : Theme.steep) * 1.35)
 		: runs ? Theme.alpha(Theme.red, Theme.dim) : Theme.quiet
 	function tell() {
 		if (!lies) { choice?.off(root); return; }

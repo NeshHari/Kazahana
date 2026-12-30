@@ -30,10 +30,12 @@ pub struct Open {
 
 /// Terminals. Each of their windows is opened again, in the folder its shell was in.
 const TERMINALS: [&str; 6] = ["ghostty", "kitty", "foot", "alacritty", "wezterm", "rio"];
-/// Programs that the desktop's parts keep ready without a window (parts.rs): the name of the window,
-/// and the argument that shows it. With the arguments of the running one, a second one would only wait for
+/// Programs that stay without a window, of which the desktop's parts start some (parts.rs): the name of the
+/// window, and the argument that shows it. With the arguments of the running one, a second one would only wait for
 /// the first to end.
-const READY: [(&str, &str); 1] = [("utakata", "show")];
+const READY: [(&str, &str); 2] = [("utakata", "show"), ("rokoku", "show")];
+/// Of these the process goes along to the next desktop, so nobody waits for it to end.
+const GOES_ALONG: [&str; 1] = ["rokoku"];
 /// Desktops and their parts, which are started in other ways.
 const NOT: [&str; 6] = ["niri", "minato", "aquamarine", "quickshell", "org.quickshell", "xdg-desktop-portal"];
 
@@ -131,12 +133,16 @@ pub fn runs(pid: i32) -> bool {
         .and_then(|s| s.rsplit_once(')').map(|(_, rest)| !rest.trim_start().starts_with(['Z', 'X'])))
         .unwrap_or(false)
 }
+/// It has to end before it can be opened again, and has not ended yet.
+fn ending(o: &Open) -> bool {
+    o.keep.is_none() && !GOES_ALONG.iter().any(|a| o.app.eq_ignore_ascii_case(a)) && runs(o.pid)
+}
 /// A browser still saves what was open after its window has closed. Without a desktop it cannot
 /// end properly, so it gets this time, and no more: some programs stay without a window.
 /// Terminals have nothing to save.
 pub fn let_end(all: &[Open], patience: Duration) {
     let until = Instant::now() + patience;
-    while Instant::now() < until && all.iter().any(|o| kind(&o.app).is_none() && o.keep.is_none() && runs(o.pid)) {
+    while Instant::now() < until && all.iter().any(|o| kind(&o.app).is_none() && ending(o)) {
         thread::sleep(Duration::from_millis(5));
     }
 }
@@ -516,7 +522,7 @@ fn bring(
                         continue;
                     }
                     // A browser that is opened while the old one still has its files gives up.
-                    if began.elapsed() < Duration::from_secs(4) && o.keep.is_none() && runs(o.pid) {
+                    if began.elapsed() < Duration::from_secs(4) && ending(&o) {
                         waiting = true;
                         queue.push_back(o);
                     } else if let Some(pid) = start(&o) {
@@ -790,6 +796,51 @@ mod tests {
         let me = Open { pid: std::process::id() as i32, ..open("ghostty") };
         let_end(&[me], Duration::from_secs(5));
         assert!(since.elapsed() < Duration::from_secs(1));
+    }
+    /// The clock's process goes along, so its window is asked for at once. A browser's has to end first.
+    #[test]
+    fn who_goes_along_is_not_waited_for() {
+        let took = |app: &str, slow: u64| {
+            let mut old = Command::new("sleep").arg("30").spawn().unwrap();
+            let o = Open {
+                app: app.into(),
+                ws: 0,
+                command: vec![],
+                folder: "/".into(),
+                pid: old.id() as i32,
+                keep: None,
+                who: 1,
+            };
+            let (since, asked) = (Instant::now(), std::cell::Cell::new(None));
+            let old = std::cell::RefCell::new(&mut old);
+            let n = bring(
+                vec![o.clone()],
+                None,
+                Duration::from_millis(100),
+                &|| {
+                    if since.elapsed() > Duration::from_millis(slow) {
+                        let _ = old.borrow_mut().kill();
+                    }
+                    asked.get().map(|_| Win { id: "1".into(), app: app.into(), ..Win::default() }).into_iter().collect()
+                },
+                &|_| {
+                    asked.set(Some(since.elapsed()));
+                    Some(4_000_001)
+                },
+                &|_| usize::MAX,
+                &|_| false,
+                &|_, _| (),
+                &|_| false,
+                &|| (),
+                &AtomicBool::new(false),
+            );
+            let _ = old.borrow_mut().kill();
+            let _ = old.borrow_mut().wait();
+            assert_eq!(n, 1, "{app}");
+            asked.get().unwrap()
+        };
+        assert!(took("rokoku", 300) < Duration::from_millis(150));
+        assert!(took("firefox", 300) >= Duration::from_millis(300));
     }
     #[test]
     fn reads_itself() {

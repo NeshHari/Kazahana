@@ -53,6 +53,14 @@ pub struct Look {
     pub grow: f32,
     pub spacing: f32,
     pub axes: [Vec<([u8; 4], f32)>; 4],
+    /// The lock's clock, for Rokoku: its font, weight and axes, here with the width, as Rokoku measures each figure.
+    pub clock: String,
+    pub clock_weight: u16,
+    pub clock_axes: Vec<([u8; 4], f32)>,
+    /// How much of the ground stands before what is behind the window, as in the terminal.
+    pub opacity: f32,
+    /// What a theme lays where others lay their accent thinly, if its own would turn muddy there (`gilt`).
+    pub gilt: Option<Colour>,
 }
 
 fn hex(s: &str) -> Option<Colour> {
@@ -161,7 +169,11 @@ impl Look {
             .and_then(|all| all.iter().position(|a| a.as_str().and_then(hex) == Some(accent)))
             .ok_or("its accent is not on its list of accents")?;
         let companion = t["companions"][place].as_str().and_then(hex).ok_or("its accent has no companion")?;
-        let picked = mix(ground, accent, if light { 0.14 } else { 0.2 });
+        // Gold thinned on indigo is olive. A theme can name a colour for what is chosen (`gilt`, as in Look.qml).
+        let picked = match t["gilt"].as_str() {
+            Some(n) => mix(ground, hue(n)?, if light { 0.5 } else { 0.45 }),
+            None => mix(ground, accent, if light { 0.14 } else { 0.2 }),
+        };
         let papers = [ground, raised, surface, hover, picked];
         let readable = |c: Colour, need: f64| {
             let (to, mut now, mut part) = (if light { [0; 3] } else { [255; 3] }, c, 0.04);
@@ -207,25 +219,34 @@ impl Look {
             .and_then(|a| a.iter().find(|s| want.is_some() && s["name"].as_str() == want))
             .unwrap_or(&t["fonts"]);
         let face = |n: &str, or: &str| set[n].as_str().unwrap_or(or).to_string();
-        let axes = |n: &str| {
+        let axes_with = |n: &str, width: bool| {
             set[n]
                 .as_object()
                 .into_iter()
                 .flatten()
-                .filter(|(k, _)| *k != "wdth")
+                .filter(|(k, _)| width || *k != "wdth")
                 .filter_map(|(k, v)| Some((k.as_bytes().try_into().ok()?, v.as_f64()? as f32)))
                 .collect()
         };
+        let axes = |n: &str| axes_with(n, false);
         let display = face("display", "Inter Display");
+        let figures = face("figures", &display);
+        let weight = set["weight"].as_u64().unwrap_or(500);
         Ok(Look {
             name: t["name"].as_str().unwrap_or("").into(),
             light,
             tones,
             text: face("text", "Inter"),
-            figures: face("figures", &display),
+            // As Theme.qml has it: a clock that is left out is like the figures, and those like the headings.
+            clock: face("clock", &figures),
+            clock_weight: set["clock_weight"].as_u64().or(set["figure_weight"].as_u64()).unwrap_or(weight) as u16,
+            clock_axes: axes_with("clock_axes", true),
+            opacity: t["opacity"].as_f64().unwrap_or(1.0) as f32,
+            gilt: t["gilt"].as_str().map(hue).transpose()?,
+            figures,
             display,
             mono: worn["code"].as_str().map_or_else(|| face("mono", "JetBrainsMono Nerd Font"), String::from),
-            weight: set["weight"].as_u64().unwrap_or(500) as u16,
+            weight: weight as u16,
             body: set["text_weight"].as_u64().unwrap_or(400) as u16,
             grow: set["grow"].as_f64().unwrap_or(1.0) as f32,
             spacing: set["spacing"].as_f64().unwrap_or(0.0) as f32,

@@ -8,7 +8,7 @@ find: x11 picom rofi dunst polybar eww feh starter kit migrate old xorg
 ---
 ! The old kit is not going anywhere. It stays complete on the branch `x11`, and an existing setup is not touched.
 
-This is the first release, so I suggest trying it in a VM or on a spare computer before you change over. [What was tested](tested)
+This is an early version, so I suggest trying it in a VM or on a spare computer before you change over. [What was tested](tested)
 
 ## What Stays the Same
 

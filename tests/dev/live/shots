@@ -289,6 +289,7 @@ SHOTS = {  # name: (wallpaper, what is done)
     "light-music": ("nagisa", panel("music")), "light-tasks": ("nagisa", panel("tasks")), "light-clock": ("nagisa", panel("clock", knows=timers)),
     "light-splash": ("nagisa", splash("peach", 0.41, "control")), "light-system": ("garyu", system), "light-weather": ("garyu", panel("weather")),
     "ukiyo-desktop": ("susuki", windowed(3, live=True)), "ukiyo-control": ("susuki", panel("control")), "ukiyo-bubbles": ("susuki", bubbles("susuki")),
+    "ukiyo-lock": ("susuki", lock(False)),
     "ukiyo-light-desktop": ("yoake", windowed(3, DAY, live=True)), "ukiyo-light-lock": ("yoake", lock(True)),
     "dark-niri": ("nagisa", niri),
 }

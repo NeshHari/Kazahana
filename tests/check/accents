@@ -150,6 +150,8 @@ for what; do
     accent theme; on watari theme ukiyo-light; written red || fail "watari did not take the theme's own accent"
     mkdir -p "$out/ends"; echo one >"$out/ends/one.txt"; echo two >"$out/ends/two.txt"
     timeout 20 python3 "$here/yazi-ends.py" "$conf/yazi" "$out/ends" || fail "yazi's status line has ends in the colour of the text"
+    mkdir -p "$out/more/in"; echo one >"$out/more/in/one.txt"
+    timeout 20 python3 "$here/yazi-ends.py" "$conf/yazi" "$out/more" || fail "a row in yazi's preview has ends in the colour of the text"
     shows "a folder in yazi" "$(sed -n '1s/.* //p' "$dir/home/.local/state/xw/accent")" "$(hex ukiyo-light blue)" 5
     on watari theme dark
   fi

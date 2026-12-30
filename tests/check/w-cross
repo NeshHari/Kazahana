@@ -65,12 +65,15 @@ sleep 0.8; calm "${FIRST:-xmonad}"
 island() { WAYLAND_DISPLAY=$inner timeout 5 qs ipc -c island call island "$@"; }
 cross() { # from, to
   local n; n=$(grep -ac "^watari: $2 is ready, " "$out/watari.log" || true)
+  local asked=$rt/watari/ui-$inner; [ "$1" = niri ] || asked=$rt/xmonad/_ISLAND
   WAYLAND_DISPLAY=$inner point .3 .7 >/dev/null 2>&1 & sleep 0.3
   # Chosen in the switcher, as by hand.
   island open desktops >/dev/null; sleep 1; WAYLAND_DISPLAY=$inner wtype "$([ "$2" = niri ] && echo 2 || echo 1)"; sleep 0.8
   rm -rf "$out/film"; film "$out/film" & film=$!; sleep 0.5
   WAYLAND_DISPLAY=$inner wtype -k Return
   wait_ready "$2" "$n"
+  # The next desktop may have a display of the same name, and its island would open that card once more.
+  [ ! -s "$asked" ] || { echo "FAILED: what was asked for on $1 is still there on $2: $(tr '\n' ' ' <"$asked")"; wrong=1; }
   calm "$2"
   sleep 0.5
   touch "$out/film/stop"; wait $film || true; rm -f "$out/film/stop"

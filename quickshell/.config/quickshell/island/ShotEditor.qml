@@ -48,7 +48,7 @@ PanelWindow {
 	// The part before cropping again, for Escape.
 	property var before: null
 	readonly property var offers: {
-		const here = Desk.on(screen), all = Desk.ws[here?.ws]?.wins ?? [];
+		const here = Desk.on(screen), all = Desk.seen(here?.ws);
 		const list = all.filter(w => w.w).sort((a, b) => (b.focus ?? false) - (a.focus ?? false))
 			.map(
 				w => Sums.within({ x: w.x - screen.x, y: w.y - screen.y, width: w.w, height: w.h }, width, height, dense)

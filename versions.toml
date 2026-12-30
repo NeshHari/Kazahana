@@ -20,8 +20,8 @@ about = "Our own Wayland compositor, which xmonad runs on. It draws the windows 
 
 [[wm]]
 name = "niri"
-version = "26.04"
-tried = "2026-12-27"
+version = "26.12"
+tried = "2026-12-30"
 about = "A desktop of its own, with windows in a strip that scrolls. It can be added to the kit."
 
 [[wm]]

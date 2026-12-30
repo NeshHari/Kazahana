@@ -114,7 +114,8 @@ Singleton {
 		// A fast flick is capped, so that the bubble still moves like something thick.
 		const most = 4500, less = Math.min(1, most / Math.max(1, Math.hypot(vx, vy)));
 		thrown = Qt.point(vx * less, vy * less);
-		kept = image ? { image: image, at: target } : null;
+		// A copy: `target` itself, put in here, would follow every later change of it and always be the place in question.
+		kept = image ? { image: image, at: Qt.rect(target.x, target.y, target.width, target.height) } : null;
 		released = Date.now();
 		held = false;
 		clear.restart();

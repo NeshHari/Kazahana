@@ -45,16 +45,27 @@ PanelWindow {
 	Timer { id: reached; interval: 2400 }
 	// The desktop one is on the way to can be read there.
 	Timer { running: root.hangs === "leaves"; interval: Water.reduced ? 60 : 360 / Math.max(0.05, Water.speed); onTriggered: Desk.signed = true }
-	Connections { target: Arrival; function onSeen() { if (root.here) reached.restart(); } }
+	Binding { target: Desk; property: "clear"; value: shown.value < 0.01 && hanger.kind === ""; when: root.here }
+	Binding {
+		target: Desk; property: "sign"; when: root.here && Desk.signed
+		value: {
+			const at = root.open ? Qt.rect(island.panelX, island.panelY, island.panelWidth, island.panelHeight) : Qt.rect(drop.x, drop.y, drop.width, drop.height);
+			return Qt.rect(root.screen.x + at.x, root.screen.y + at.y, at.width, at.height);
+		}
+	}
+	// Not while pictures of windows still lie there: they are over this, and only what is between them would be seen of it.
+	property bool greets: false
+	Connections { target: Arrival; function onSeen() { root.greets = true; root.greet(); } function onFlyingChanged() { root.greet(); } }
+	function greet() { if (greets && Arrival.flying === 0) { greets = false; if (here) reached.restart(); } }
 	// A window has the whole screen: a film, a game, the layout Full. The strip
 	// is out of the way then, but still opens when asked.
 	readonly property bool covered: mine !== null
 		&& (
 			mine.over === true
 			|| (
-				Desk.ws[mine.ws]?.wins.some(
+				Desk.seen(mine.ws).some(
 					w => w.full && w.front || w.x <= mine.x && w.y <= mine.y && w.w >= mine.w && w.h >= mine.h
-				) ?? false
+				)
 			)
 		)
 	// Deep focus: nothing but the window, until it is over or the strip is asked for.

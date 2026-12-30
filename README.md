@@ -16,6 +16,8 @@
 
 **Switch to niri or Hyprland without logging out.**<br>What runs in your terminals keeps running: an editor with unsaved text, a build, an SSH session.<br>Other programs are closed and opened again in their places.<br>On an RTX 5060, with three terminals open, that takes 1.6 to 1.8 seconds. [How it works](docs/WINDOWS.md#more-than-one-desktop)
 
+<a href="https://neshhari.github.io/Kazahana/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/button-website-dark.svg"><source media="(prefers-color-scheme: light)" srcset="docs/art/button-website-light.svg"><img alt="Visit the website" src="docs/art/button-website-dark.svg" height="44"></picture></a>&nbsp;&nbsp;<a href="https://neshhari.github.io/Kazahana/#tiling"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/button-tiling-dark.svg"><source media="(prefers-color-scheme: light)" srcset="docs/art/button-tiling-light.svg"><img alt="Try the tiling in your browser" src="docs/art/button-tiling-dark.svg" height="44"></picture></a>
+
 [What sets it apart](#what-sets-it-apart) · [Install](#install) · [Ten keys](#ten-keys) · [What is tested](#what-is-tested-and-what-is-not) · [Read on](#where-to-read-on)
 
 </div>
@@ -37,7 +39,7 @@ Unretouched screenshots from 26 December 2026. [More themes and panels](docs/LOO
 
 I'm a software and Linux infrastructure engineer, and I use Claude to build Kazahana faster: I design it, Claude writes the code, and I test what comes out and send back what isn't good enough. [How it was made](#how-it-was-made)
 
-**To try it,** clone this repository and run `./setup.sh` on an installed Arch. It asks which desktops and programs you want, then installs packages, builds the desktop and links its dotfiles into your home folder, in about half an hour. `./setup.sh remove` uninstalls it. **You need** Arch Linux on x86_64 or ARM, `sudo`, a 1.3 GB download and 10.6 GB of room. [The steps](#install)
+**To try it,** clone this repository and run `./setup.sh` on an installed Arch. It asks which desktops and programs you want, then installs packages, builds the desktop and links its dotfiles into your home folder, in about half an hour. `./setup.sh remove` uninstalls it. **You need** Arch Linux on x86_64 or ARM, `sudo`, a 1.4 GB download and 11.0 GB of room. [The steps](#install)
 
 ## What sets it apart
 
@@ -66,6 +68,8 @@ The setup script is for Arch Linux. The island, the scratchpad, the engines for 
 | **Automatic checks** | xmonad on Minato (`minato/check`) and the island (`tests/check/run`), all without a screen |
 | **Not yet** | AMD or Intel graphics, a monitor plugged into a real card, a PC that is not a virtual machine, a laptop, a touchpad, waking from sleep, and long-term use |
 
+The rented machines ran niri 26.04. niri 26.12 was tested on 30 December, in the virtual machine on the Mac.
+
 On the RTX 5060 Ti at 144 Hz, 20 of 23,546 frames took longer than one and a half refreshes. At idle the whole desktop uses 0.05% CPU, in a virtual machine with four cores. [WAYLAND-STATUS.md](WAYLAND-STATUS.md) says what was tried, where and how, with [the numbers](WAYLAND-STATUS.md#in-short).
 
 The lock, the commands it runs, its files, the network and the signed updates had a check of their own before this version. [docs/security.md](docs/security.md) says what was checked, how, with what result, and what was not.
@@ -84,7 +88,7 @@ It was developed in a private repository and published as one commit, because th
 
 ## Install
 
-**You need** Arch Linux or Arch Linux ARM, a network connection and `sudo`. It downloads about 1.3 GB, takes about 10.6 GB on the disk and roughly 20 to 30 minutes on an ordinary PC. Try it in a virtual machine or on a spare computer first.
+**You need** Arch Linux or Arch Linux ARM, a network connection and `sudo`. It downloads about 1.4 GB, takes about 11.0 GB on the disk and roughly 20 to 30 minutes on an ordinary PC. Try it in a virtual machine or on a spare computer first.
 
 Clone it without `--depth`, into a folder you will keep. First update the system and install `git`, which a fresh Arch lacks:
 
@@ -110,7 +114,7 @@ NVIDIA, two graphics cards, other keyboard layouts, updates and each step: [docs
 ./setup.sh kit
 ```
 
-The same desktop with xmonad alone, and a config that is made to be changed: a list of where to change what, and small [recipes](docs/XMONAD.md#recipes) that you switch on with two lines. It is built from their own repositories at their newest, with the port to Wayland that mgsloan and code-affinity began: xmonad 0.18.1, xmonad-contrib 0.18.2 and xmonad-extras 0.17.3. If you want another desktop later, `./setup.sh with niri` adds niri 26.04 and `./setup.sh with hyprland` Hyprland 0.57.2.
+The same desktop with xmonad alone, and a config that is made to be changed: a list of where to change what, and small [recipes](docs/XMONAD.md#recipes) that you switch on with two lines. It is built from their own repositories at their newest, with the port to Wayland that mgsloan and code-affinity began: xmonad 0.18.1, xmonad-contrib 0.18.2 and xmonad-extras 0.17.3. If you want another desktop later, `./setup.sh with niri` adds niri 26.12 and `./setup.sh with hyprland` Hyprland 0.57.2.
 
 ### How to go back
 
@@ -138,6 +142,13 @@ Super is the Windows key, or Cmd.
 Escape closes whatever the island has opened. New to desktops like this? Read [the first hour](docs/FIRST-HOUR.md).
 
 ## Where to read on
+
+<p align="center">
+  <a href="https://neshhari.github.io/Kazahana/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/art/website-dark.webp"><source media="(prefers-color-scheme: light)" srcset="docs/art/website-light.webp"><img alt="The front page of the website: a small white bird with snow on its head sits on the name Kazahana, over moving waves and a raked garden." src="docs/art/website-dark.webp"></picture></a><br>
+  <a href="https://neshhari.github.io/Kazahana/"><b>neshhari.github.io/Kazahana</b></a> has a page for every part, and its windows and wallpapers move under your mouse.
+</p>
+
+Or read on here:
 
 | Page | What is in it |
 | --- | --- |

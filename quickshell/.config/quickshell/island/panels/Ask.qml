@@ -49,7 +49,7 @@ Item {
 		Rectangle {
 			x: root.side; anchors.verticalCenter: parent.verticalCenter; width: 48; height: 48
 			radius: 24
-			color: Theme.alpha(Theme.accent, 0.14)
+			color: Theme.alpha(Theme.dye, 0.14)
 			Symbol { anchors.centerIn: parent; size: 26; text: "shield_lock"; color: Theme.mark }
 		}
 		Column {

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Rokoku goes along to the next desktop: the same process, and the time has gone on.
+#   CROSSING=guest    with Hyprland instead of niri, in a virtual machine
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+crossing_ready
+if [ "$crossing" = guest ]; then other=hyprland; else other=niri; fi
+(cd "$repo/rokoku" && cargo build -q --release) || { echo "FAILED: rokoku is not built"; exit 1; }
+_rokoku=${CARGO_TARGET_DIR:-$repo/rokoku/target}/release
+if [ "$crossing" = guest ]; then cp -L "$_rokoku/rokoku" "$w/bin/"; else export PATH=$_rokoku:$PATH; fi
+crossing_begin xmonad
+_shown() { [ "$(desk_says "sum(w['app'] == 'rokoku' for w in wins)" 2>/dev/null)" = "$1" ]; }
+clock() { inside rokoku "$@"; }
+# In seconds, by the machine's clock and by Rokoku's.
+at() { clock time | awk -F: '{print $1 * 3600 + $2 * 60 + $3}'; }
+# The processes that stay, in this check's own login.
+staying() { if [ "$crossing" = guest ]; then in_guest 'pgrep -f "[r]okoku stay$"'; else for p in $(grep -lzxF "XDG_RUNTIME_DIR=$rt" /proc/[0-9]*/environ 2>/dev/null | cut -d/ -f3); do [ "$(tr '\0' ' ' <"/proc/$p/cmdline" 2>/dev/null | sed 's|^[^ ]*/||')" = "rokoku stay " ] && echo "$p"; done || true; fi; }
+
+pane one 3a5a8a
+clock >/dev/null; until_ 10 _shown 1 || fail "the clock did not open: $(windows)"
+first=$(staying) begun=$(($(date +%s) - $(at)))
+[ "$(wc -w <<<"$first")" = 1 ] || fail "not one process, but \"$first\""
+for d in $other xmonad $other xmonad; do
+  go "$d"; until_ 2 _shown 1 || fail "the clock is not on $d: $(windows)"
+  now_=$(staying); [ "$now_" = "$first" ] || fail "on $d it is process \"$now_\", not $first"
+  off=$(($(date +%s) - $(at) - begun)); [ "${off#-}" -le 1 ] || fail "on $d the clock is $off s off"
+  ok "on $d: process $first, $(clock time), the crossing took $took ms"
+done

@@ -145,6 +145,37 @@ sleep 0.4
 wait_rest 80
 sleep 0.3
 holds_still "while covered by a window" workspace
+# A window that floats, like a clock or a note, leaves the picture alive and in focus.
+"$desk" key -M logo -M shift -k t -m shift -m logo
+sleep 0.8
+wait_rest 80
+f_before=$(ask backdropFrames)
+"$desk" run qs ipc -c island call island livingEvent workspace 1 0.5 0.5
+sleep 0.45
+f_mid=$(ask backdropFrames)
+[ "$f_mid" -gt "$f_before" ] || fail "a floating window held the wallpaper still ($f_before -> $f_mid)"
+"$desk" shot "$out/floats.png" 2>/dev/null || true
+wait_rest 80
+"$desk" key -M logo -M shift -k t -m shift -m logo
+sleep 0.8
+wait_rest 80
+holds_still "behind a tile again" workspace
+echo "ok: a floating window leaves the wallpaper alive, a tile holds it still"
+# A window put away is still in the workspace's list, with its old place. Nothing of it is to be seen, so it hides nothing.
+"$desk" key -M logo -k minus -m logo
+sleep 0.8
+wait_rest 80
+f_before=$(ask backdropFrames)
+"$desk" run qs ipc -c island call island livingEvent workspace 1 0.5 0.5
+sleep 0.45
+f_mid=$(ask backdropFrames)
+[ "$f_mid" -gt "$f_before" ] || fail "a window put away held the wallpaper still ($f_before -> $f_mid)"
+"$desk" shot "$out/away.png" 2>/dev/null || true
+wait_rest 80
+"$desk" key -M logo -k equal -m logo
+sleep 0.8
+wait_rest 80
+echo "ok: a window put away leaves the wallpaper alive too"
 "$desk" key -M logo -M ctrl -k f -m ctrl -m logo
 # On entering deep focus FocusDock stays up for 3.8 s.
 sleep 4.5

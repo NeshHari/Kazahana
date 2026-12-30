@@ -5,7 +5,7 @@ answered() { grep -qxF "$1=$2" "$work/answers" 2>/dev/null; }
 
 declare -A title=(
 	[packages]="Arch's packages" [quickshell]="Quickshell" [ghostty]="Ghostty" [minato]="Minato" [watari]="Watari"
-	[utakata]="Utakata" [dotfiles]="Settings" [fonts]="Fonts" [xmonad]="xmonad" [vmware]="VMware's graphics"
+	[utakata]="Utakata" [rokoku]="Rokoku" [dotfiles]="Settings" [fonts]="Fonts" [xmonad]="xmonad" [vmware]="VMware's graphics"
 	[keys]="Two-in-one keys" [login]="Login screen" [demo]="Terminal programs" [tidy]="Tidying up"
 )
 # What a step costs the first time: MB to download, MB on the disk, minutes of work for one processor of an ordinary PC,
@@ -13,7 +13,7 @@ declare -A title=(
 # runs on ARM: its folder and its compiler lie on the disk beside the folders of the other builds.
 declare -A cost=(
 	[packages]="800 4700 6 0" [xmonad]="330 4200 31 2100" [minato]="30 650 10 1300" [watari]="20 350 9 2100"
-	[utakata]="20 500 7 2000" [quickshell]="20 0 12 2500" [ghostty]="200 4100 30 6000" [fonts]="40 60 1 100"
+	[utakata]="20 500 7 2000" [rokoku]="25 420 4 1200" [quickshell]="20 0 12 2500" [ghostty]="200 4100 30 6000" [fonts]="40 60 1 100"
 )
 cost_of() { local all; read -ra all <<<"${cost[$1]:-0 0 0 0}"; echo "${all[$2]}"; }
 
@@ -24,7 +24,7 @@ never_asked() { [[ $1 == @(hyper-keys|login-screen) && ! -e $without_file && ! -
 every_step() {
 	local step name
 	steps=()
-	for step in packages dotfiles xmonad minato watari utakata fonts vmware keys login; do
+	for step in packages dotfiles xmonad minato watari utakata rokoku fonts vmware keys login; do
 		if [[ $step == vmware && ! -d /sys/module/vmwgfx ]]; then continue; fi
 		for name in "${parts[@]}"; do
 			if [[ " ${part_steps[$name]-} " == *" $step "* ]] && { left_out "$name" || never_asked "$name"; }; then continue 2; fi
@@ -140,7 +140,7 @@ plan() {
 				part=$((all * 100 / ${#packages[@]})) ;;
 			ghostty) builds+=(Ghostty) ;;
 			minato) builds+=(Minato); [[ ! -d $here/minato/pkg/src/target ]] || part=10 ;;
-			watari | utakata) builds+=("${title[$step]}"); [[ ! -d $here/$step/target/release ]] || part=10 ;;
+			watari | utakata | rokoku) builds+=("${title[$step]}"); [[ ! -d $here/$step/target/release ]] || part=10 ;;
 			xmonad) builds+=(xmonad); [[ ! -d $here/xmonad/.config/xmonad/.stack-work/install ]] || part=10 ;;
 			fonts) [[ ! -d $fonts/maplemono ]] || part=0 ;;
 		esac

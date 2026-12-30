@@ -98,7 +98,7 @@ impl World {
             "x=repo/xmonad/.config/xmonad/xmonad; git init -q $x; echo '*.o' >$x/.gitignore; \
                 cp repo/patches/x.patch $x/source; cp repo/patches/x.patch $x/.git/river-port
             mkdir -p data/fonts/ukiyo
-            KAZAHANA_INTO=$PWD/root repo/setup.sh watari minato utakata xmonad; rm builds
+            KAZAHANA_INTO=$PWD/root repo/setup.sh watari minato utakata rokoku xmonad; rm builds
             mkdir -p home/.local/bin cache/xmonad home/.config/watari; mv root/home/xmonad home/.local/bin/xmonad; \
                 mv root/home/compiled cache/xmonad/xmonad-$(uname -m)-linux; rm -r root/home
             repo/setup.sh dotfiles; printf 'niri\\n# not this\\n' >home/.config/watari/without",
@@ -178,8 +178,11 @@ impl World {
         let v = self.has("repo/VERSION").trim().to_string();
         let new = v == "0.2.0";
         assert_eq!(
-            self.run(&format!("cd {}; usr/local/bin/watari; usr/local/bin/utakata; usr/bin/minato", sh(folder))),
-            format!("watari {v}\nutakata {v}\nWAYLAND_DISPLAY=x {v}")
+            self.run(&format!(
+                "cd {}; usr/local/bin/watari; usr/local/bin/utakata; usr/local/bin/rokoku; usr/bin/minato",
+                sh(folder)
+            )),
+            format!("watari {v}\nutakata {v}\nrokoku {v}\nWAYLAND_DISPLAY=x {v}")
         );
         assert!(fs::read_to_string(folder.join("usr/share/watari/island/greeter.qml")).unwrap().contains(&v));
         for f in
@@ -246,7 +249,7 @@ fn to_the_next_version_and_back() {
     // What was installed by hand, and the new one has no more, is the setup's to remove.
     assert_eq!(
         w.run("root/usr/local/bin/watari; ls root/usr/local/share; cat cache/watari/update/builds"),
-        "watari 0.2.0\nonly-0.1.0\nonly-0.2.0\n0.2.0 packages watari minato utakata fonts xmonad"
+        "watari 0.2.0\nonly-0.1.0\nonly-0.2.0\n0.2.0 packages watari minato utakata rokoku fonts xmonad"
     );
     assert!(w.place().kept().tell.unwrap().1.contains("watari update back"));
     assert_eq!(

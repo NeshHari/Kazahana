@@ -305,7 +305,7 @@ Widget {
 					Rectangle {
 						visible: root.many && !!root.picked[place.item?.path]
 						anchors { fill: parent; margins: -3 }
-						radius: Theme.round.inner + 3; color: Theme.alpha(Theme.accent, 0.18); border { width: 2; color: Theme.accent }
+						radius: Theme.round.inner + 3; color: Theme.alpha(Theme.dye, 0.18); border { width: 2; color: Theme.accent }
 						Rectangle {
 							x: 9; y: 9; width: 20; height: 20; radius: 10; color: Theme.accent
 							Symbol { anchors.centerIn: parent; text: "check"; size: 14; color: Theme.overAccent }

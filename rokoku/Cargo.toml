@@ -1,0 +1,31 @@
+# Rokoku, the clock that shows how long something has run.
+[package]
+name = "rokoku"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "A clock like water: how long something has been running"
+
+[dependencies]
+# The theme with its accent and fonts (`look`), the desktop's springs (`water`) and blocks of pixels (`paint`).
+utakata-face = { path = "../utakata/crates/face" }
+# Finds the clock's font among those installed (its `fontdb`).
+cosmic-text = { version = "0.19", default-features = false, features = ["std", "swash", "fontconfig"] }
+# Reads the outlines of the figures, with the axes of variable fonts.
+swash = "0.2"
+# The Wayland client: window, keyboard, pointer.
+smithay-client-toolkit = { version = "0.21", default-features = false, features = ["calloop", "xkbcommon"] }
+serde_json = "1"
+libc = "0.2"
+
+[lints.clippy]
+cmp_owned = "allow"
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[workspace]

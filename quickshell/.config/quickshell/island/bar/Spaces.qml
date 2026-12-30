@@ -209,8 +209,8 @@ Item {
 	onHeldChanged: shine()
 	Spring { id: kindled; to: root.hovered >= 0 && root.hovered === root.at ? 1 : 0; epsilon: 0.004; feel: Water.snap }
 	// How much of the accent the drop has, and the accent as it can be read on that.
-	readonly property real depth: Theme.lightTheme ? 0.24 : 0.28
-	readonly property color inked: Theme.readable(Theme.mark, 4.5, [Theme.mix(Theme.base, Theme.accent, depth + 0.06)])
+	readonly property real depth: Theme.gilt ? 0.94 : Theme.lightTheme ? 0.24 : 0.28
+	readonly property color inked: Theme.gilt ? Theme.overAccent : Theme.readable(Theme.mark, 4.5, [Theme.mix(Theme.base, Theme.accent, depth + 0.06)])
 	// The drop. It runs along the row, whichever way that lies.
 	Drop { id: blob; x: root.starts[root.at] ?? 5; width: root.lengths[root.at] ?? 26; height: 26; feel: [0.42, 0.02]; stretch: 0.55 }
 	Item {
@@ -339,6 +339,11 @@ Item {
 					visible: there.value > 0.01
 					scale: there.value
 					opacity: Math.min(1, there.value) * clear.value
+					// On a drop that is filled with the accent it lies on a round piece of the bar.
+					Loader {
+						active: Theme.gilt; anchors.centerIn: parent
+						sourceComponent: Rectangle { width: root.icon + 3; height: width; radius: width / 2; color: Theme.base; opacity: space.wet }
+					}
 					AppIcon { anchors.fill: parent; app: one.app }
 					Row {
 						id: dots

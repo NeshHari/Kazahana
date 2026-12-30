@@ -1,0 +1,32 @@
+title: 0.1.1
+date: 2026-12-30
+---
+Adds a clock and live window previews on niri, reworks Ukiyo's colours, and fixes switching to Hyprland.
+
+### Added
+
+- **[Rokoku](commands#rokoku):** a clock in its own window that counts up from when you start it. It's written in Rust, follows the theme and keeps counting when you switch desktops.
+- **Live window previews on niri,** in the bar and the overview. Requires niri 26.12.
+- `watari update` installs programs that are new in a release, unless you have left them out with `watari without`.
+
+### Changed
+
+- **[Ukiyo](themes):** indigo background and stronger accents in the dark variant, more contrast in the light one.
+- The wallpaper is only blurred and paused behind tiled windows, or when a floating window covers more than 60% of the screen. Before, any floating window did that.
+
+### Fixed
+
+- Switching to Hyprland could put the wrong window in the main position, or swap two windows.
+- The "Starting niri…" card was cut in two if windows were slow to open.
+- Dragging a window right after another one showed the picture of the first.
+- [Utakata](utakata): `9:40 in Tokyo in Dubai` converted from the wrong time zone.
+- Utakata: with Ukiyo, answers were shown in a fallback font.
+- [Uneri](uneri): with its window open, media keys and Print were handled twice, so mute cancelled itself and Print opened two editors.
+- Windows you had put away still blurred the wallpaper.
+- yazi: stray half circles next to the first row of the preview.
+
+### Known Limits
+
+- Hyprland: opening a panel while windows are still being restored can mix up their order.
+- With several Files windows open, only one is restored after a switch.
+- niri 26.12: after a theme change, the preview of a window out of view can keep the old colours until you go to it.

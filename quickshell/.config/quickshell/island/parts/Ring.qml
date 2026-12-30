@@ -63,7 +63,7 @@ Item {
 			// 3.5 and not 3: the panel lets a little through, so its ground is not quite the one reckoned with.
 			color: root.hero ? Theme.mark : seen
 			readonly property color seen: Theme.readable(
-				root.colour, 3.5, [0, Theme.wash].map(p => Theme.mix(Theme.mix(Theme.raised, Theme.accent, p), root.colour, 0.16))
+				root.colour, 3.5, [0, Theme.wash].map(p => Theme.mix(Theme.mix(Theme.raised, Theme.dye, p), root.colour, 0.16))
 			)
 			anchors.horizontalCenter: parent.horizontalCenter
 		}

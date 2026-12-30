@@ -25,7 +25,12 @@ pub(super) fn hypr_room(desk: &Value, name: &str, taken: &[usize]) -> usize {
 const HYPR_WORDS: &str = "local d = hl.dsp; local function go(x) hl.dispatch(x) end; \
 local function at(a) return \"address:\" .. a end; \
 local function to(a, n) go(d.window.move({ workspace = n, window = at(a), follow = false })) end; \
-local function look(a) go(d.focus({ window = at(a) })) end; if watari_curtain_gone then watari_curtain_gone() end; if xw_swift then xw_swift() end; ";
+local function look(a) go(d.focus({ window = at(a) })) end; \
+local function aside(n) local all = {}; for _, w in ipairs(hl.get_windows()) do \
+if w.workspace and w.workspace.id == n and not w.floating then all[#all + 1] = w.address end end; \
+for _, a in ipairs(all) do to(a, \"special:others\") end; return all end; \
+local function back(all, a, n) if #all > 0 then look(a) end; for _, o in ipairs(all) do to(o, n) end end; \
+if watari_curtain_gone then watari_curtain_gone() end; if xw_swift then xw_swift() end; ";
 /// Each message is a single piece of Lua: Hyprland draws nothing until it is done.
 pub(super) fn hypr_put(env: &Env, now: &Now) -> io::Result<()> {
     let wm = Hyprland;
@@ -216,7 +221,8 @@ fn hypr_own(name: &str) -> &str {
 }
 /// The tiles of one workspace in their order. Hyprland cannot be told which of two windows comes
 /// first: a new one goes last, or halves the focused one. So all of them go out of sight and
-/// come back one by one.
+/// come back one by one. So does any other tile, after them: one that has just opened here and belongs elsewhere
+/// may have the focus, and by that Hyprland chooses the main window.
 fn hypr_tiles(s: &Space, tiled: &[&Was], n: usize, now: &Now, wins: &[Win]) -> String {
     let id = |who: u64| address(now.id(who).unwrap_or(""));
     let tiles = groups(tiled);
@@ -259,6 +265,7 @@ fn hypr_tiles(s: &Space, tiled: &[&Was], n: usize, now: &Now, wins: &[Win]) -> S
             }
         }
     }
+    say += &format!("local others = aside({n}); ");
     // How the tiles divide the workspace, if the place of each is known.
     let known: Option<Vec<(usize, [f64; 4])>> = tiles
         .iter()
@@ -288,14 +295,17 @@ fn hypr_tiles(s: &Space, tiled: &[&Was], n: usize, now: &Now, wins: &[Win]) -> S
             go(&cut, n, &one, &mut say);
         }
         cut => {
-            // The last to come becomes the main window. If there are several, the others come first
-            // and are made main windows afterwards.
+            // The last to come becomes the main window, but of two it is the first. If there are several, the others
+            // come first and are made main windows afterwards.
             let (mains, share) = match &cut {
                 Some(Cut::Two { beside: true, at, first, .. }) if s.own == "Tall" => (first.count(), Some(*at)),
                 _ => (1, None),
             };
-            let order = (0..mains - 1).chain(mains..tiles.len()).chain([mains - 1]);
-            say.extend(order.map(|i| format!("to(\"{}\", {n}); ", one(i))));
+            let mut order: Vec<usize> = (0..mains - 1).chain(mains..tiles.len()).chain([mains - 1]).collect();
+            if order.len() == 2 {
+                order.sort();
+            }
+            say.extend(order.iter().map(|i| format!("to(\"{}\", {n}); ", one(*i))));
             if let Some(at) = share {
                 say += &format!("look(\"{}\"); ", one(0));
                 say += &"go(d.layout(\"addmaster\")); ".repeat(mains - 1);
@@ -303,7 +313,8 @@ fn hypr_tiles(s: &Space, tiled: &[&Was], n: usize, now: &Now, wins: &[Win]) -> S
             }
         }
     }
-    say
+    // Behind the last one, which is no main window: so it does not become one either.
+    say + &format!("back(others, \"{}\", {n}); ", one(tiles.len() - 1))
 }
 
 #[cfg(test)]
@@ -334,11 +345,21 @@ mod tests {
         let came = |s: &Space| {
             hypr_tiles(s, &s.wins.iter().collect::<Vec<_>>(), 1, &now, &[])
                 .split("; ")
-                .filter(|x| x.ends_with(", 1)") || x.contains("layout"))
+                .filter(|x| x.starts_with("to(") && x.ends_with(", 1)") || x.contains("layout"))
                 .map(|x| x.replace("to(\"0x", "").replace("\", 1)", ""))
                 .collect::<Vec<_>>()
         };
         assert_eq!(came(&s), ["2", "3", "4", "1"], "the main window last");
+        let two = Space { wins: s.wins[..2].to_vec(), ..s.clone() };
+        assert_eq!(came(&two), ["1", "2"], "of two, the first is the main window");
+        let all = hypr_tiles(&s, &s.wins.iter().collect::<Vec<_>>(), 1, &now, &[]);
+        let at = |x: &str| all.find(x).unwrap();
+        assert!(
+            at("special:order") < at("aside(1)")
+                && at("aside(1)") < at("to(\"0x2\", 1)")
+                && at("to(\"0x1\", 1)") < at("back(others, \"0x4\", 1)"),
+            "whatever else is there leaves before they come, and comes back after them: {all}"
+        );
         // Two main windows, one above the other, seven tenths wide, and two beside them.
         let at = |x: i64, y: i64, w: i64, h: i64| Some([(x, 100), (y, 100), (w, 100), (h, 100)]);
         for (w, t) in

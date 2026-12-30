@@ -243,7 +243,7 @@ step_remove() {
 	# What the last build of xmonad said. The folder is named only if there is nothing else in it.
 	errors="$data/xmonad"
 	if [[ $(ls -A "$errors" 2>/dev/null) != xmonad.errors ]]; then errors+=/xmonad.errors; fi
-	left "What the desktop remembered, its logs and its cache:" "$state"/{xw,watari,utakata,island.json,island.log,weather.json,xmonad.log} \
+	left "What the desktop remembered, its logs and its cache:" "$state"/{xw,watari,utakata,rokoku,island.json,island.log,weather.json,xmonad.log} \
 		"$state"/{bridge,in-front,copied-text,copied-pictures,screens,scratchpad,idle}.log "$cache"/{watari,wallpaper,xw,xmonad} "$data/xw" "$errors"
 	left "Your notes and your own settings. Keep them if you like:" "$data/utakata" "$config"/{utakata,watari}
 	left "Compilers and libraries from the builds. Haskell's take a few GB. Other things you build may use them too:" "$cache"/{xmonad-wayland,zig} "$HOME/.stack" "${CARGO_HOME:-$HOME/.cargo}/registry"

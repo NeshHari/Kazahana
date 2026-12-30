@@ -104,6 +104,7 @@ Any program on this desktop can take a picture of the screen without asking you,
 | In xmonad, the workspaces you gave a folder: their names, the folders and the commands that start their programs | `~/.local/state/xw/projects` | As your home folder | Until you delete them |
 | Which hints Utakata has shown you | `~/.local/state/utakata/hints`, only their names | As your home folder | Until you delete the file; then they come again |
 | Timers in your notes, with their names | `~/.local/state/utakata/clocks.json` | Only you | Until they have rung or you end them |
+| Whether Rokoku runs, and since when | `~/.local/state/rokoku/run.json` | As your home folder | Until you delete the file |
 | Events you made here | `~/.local/share/xw/agenda.ics` | Only you | Until you delete them |
 | The latest weather, with the coordinates of your places | `~/.local/state/weather.json` | Only you | Until the next answer, or until you remove the place |
 | The latest exchange rates | `~/.local/state/watari/rates.json` | Only you | Until the next answer |

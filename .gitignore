@@ -4,6 +4,7 @@ video/
 
 watari/target/
 suikin/target/
+rokoku/target/
 # Sources on their way, while setup.sh fetches them.
 /.fetch/
 # What setup.sh keeps for its next run, and its logs.

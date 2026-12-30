@@ -42,6 +42,11 @@ sleep 0.6; shot sky
 [ "$(of ring)" = "$(of accent)" ] || fail "without a song the ring is $(of ring), not in the accent"
 ok "it moves, and follows the theme and the accent meanwhile"
 
+# The keys are the island's: heard by both, one of them would mute and unmute, and Print would open two editors.
+is hyper False; "$desk" say "hyper held"; wait_ answers true hyper || fail "the island does not hear the key"
+sleep 0.5; is hyper False; "$desk" say "hyper up"; wait_ answers false hyper || fail "the island still holds the key"
+ok "a key is heard by the island alone"
+
 uneri hear "$(line 0 0 0 0)"; is moving False
 sleep 0.5; a=$(of frames); sleep 1; [ "$(of frames)" = "$a" ] || fail "it still draws after the song"
 ok "after the song nothing is drawn"

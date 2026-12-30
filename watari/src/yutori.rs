@@ -942,6 +942,13 @@ mod tests {
         assert_eq!(own.spent(false), 0, "what it did before anybody looked");
         let (_, began, used) = Own::read(me).unwrap();
         assert_eq!(own.known[&me].0, began, "another process with the same number");
+        // At a low priority nothing of it is counted (process), so there is nothing to wait for.
+        let stat = fs::read_to_string("/proc/self/stat").unwrap();
+        let nice = stat.rsplit_once(')').unwrap().1.split_whitespace().nth(16).unwrap();
+        if nice.parse::<i64>().unwrap() > 0 {
+            assert_eq!((used, own.spent(false)), (0, 0), "it steps aside");
+            return;
+        }
         while Own::read(me).unwrap().2 < used + 3 {}
         assert!(own.spent(false) >= 3, "what it did since");
     }

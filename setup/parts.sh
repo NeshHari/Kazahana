@@ -53,12 +53,23 @@ has_part() {
 	case $1 in
 		xmonad) [[ $(pacman -Qq minato 2>/dev/null) == minato ]] ;;
 		niri | hyprland) pacman -T "$1" >/dev/null 2>&1 ;;
-		utakata) [[ -e /usr/local/bin/utakata ]] ;;
+		utakata | rokoku) [[ -e /usr/local/bin/$1 ]] ;;
 		clipboard-history) pacman -T cliphist >/dev/null 2>&1 ;;
 		login-screen) [[ -d /usr/share/watari/island ]] ;;
 		hyper-keys) placed /etc/keyd/default.conf || turned_on keyd ;;
 		*) return 1 ;; # a widget: nothing on the disk is its own
 	esac
+}
+# new_steps: the steps of the programs that are newer than the installed Watari, but for those left out. An update asks only
+# for what that Watari knows. It has its own parts.toml inside, which tells what it does not know.
+new_steps() {
+	local name step
+	for name in "${parts[@]}"; do
+		if [[ ${part_kind[$name]} != program ]] || left_out "$name" || grep -qaxF "name = \"$name\"" /usr/local/bin/watari; then continue; fi
+		for step in ${part_steps[$name]-}; do
+			if [[ $(type -t "build_$step") == function && " ${steps[*]} " != *" $step "* ]]; then echo "$step"; fi
+		done
+	done
 }
 # in_use NAME: whether somebody is on this desktop.
 in_use() {
@@ -78,7 +89,7 @@ of_part() {
 	local x="$here/xmonad/.config/xmonad"
 	case $1 in
 		xmonad) printf '%s\n' "$here"/minato/pkg/{src,pkg} "$here"/minato/target "$x"/{.stack-work,xmonad/.stack-work,xmonad-contrib/.stack-work,xmonad-extras/.stack-work} ;;
-		utakata) echo "$here/utakata/target" ;;
+		utakata | rokoku) echo "$here/$1/target" ;;
 	esac | while IFS= read -r one; do if [[ -d $one ]]; then echo "$one"; fi; done
 }
 
@@ -151,6 +162,7 @@ step_without() {
 			niri) unlink_desktop niri .config/niri ;;
 			hyprland) unlink_desktop hypr .config/hypr ;;
 			utakata) undo_placed "*/utakata" "*/utakata.*" "*/_utakata" ;;
+			rokoku) undo_placed "*/rokoku" "*/rokoku.*" ;;
 			login-screen) undo_login ;;
 			hyper-keys) undo_keys ;;
 		esac

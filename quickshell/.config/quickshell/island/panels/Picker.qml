@@ -272,7 +272,7 @@ Item {
 		},
 		// setup.sh, in a terminal of its own
 		...(
-			repo ? ["packages", "minato", "watari", "utakata", "dotfiles", "xmonad", "keys", "login"].map(
+			repo ? ["packages", "minato", "watari", "utakata", "rokoku", "dotfiles", "xmonad", "keys", "login"].map(
 				step => ({
 					id: "setup-" + step, name: "setup.sh " + step, about: "In a terminal", symbol: "build",
 					run: inTerminal('cd -- "$1" && ./setup.sh "$2"', repo, step)

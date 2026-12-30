@@ -58,7 +58,7 @@ watari() {
   else skip "cargo is not installed" watari; fi
 }
 
-# The Rust tests of Utakata and Minato, built like the programs themselves: with the libraries from .tools if they
+# The Rust tests of Utakata, Rokoku and Minato, built like the programs themselves: with the libraries from .tools if they
 # are there, and for Utakata also those from UTAKATA_TOOLS, as in tests/check/w-utakata.
 rust_tests() { # folder, tools...
   local folder=$1 t libs= pkg=; shift
@@ -74,6 +74,11 @@ utakata() {
   part "Utakata"
   if has cargo; then rust_tests utakata "${UTAKATA_TOOLS:-$HOME/utakata-tools}" "$here/.tools"
   else skip "cargo is not installed" utakata; fi
+}
+rokoku() {
+  part "Rokoku"
+  if has cargo; then rust_tests rokoku "$here/.tools"
+  else skip "cargo is not installed" rokoku; fi
 }
 minato() {
   part "Minato"
@@ -354,7 +359,7 @@ for f in "$here"/w-*; do
   eval "$n() { part '$n'; if has cargo && has qs && has grim && has ghc && has wtype && has python3; then check \"\$(sed -n '2s/^# //p' '$f')\" '$f'; else skip 'desktop test tools are missing' $n; fi; }"
 done
 
-all=(contracts style keys themes wallpapers watari utakata minato motion island palette shell lock focus clipboard drag room notices picks programs accents curtain browse smaller flow smooth weather widgets collect living living_still glimpse shot follow away stream "${own[@]}")
+all=(contracts style keys themes wallpapers watari utakata rokoku minato motion island palette shell lock focus clipboard drag room notices picks programs accents curtain browse smaller flow smooth weather widgets collect living living_still glimpse shot follow away stream "${own[@]}")
 for p in "$@"; do [ "$(type -t "$p")" = function ] || { echo "there is no part called $p. There are: ${all[*]}"; exit 2; }; done
 [ $# -gt 0 ] && all=("$@")
 took=()

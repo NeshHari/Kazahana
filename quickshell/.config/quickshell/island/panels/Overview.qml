@@ -75,7 +75,7 @@ Item {
 	Timer { id: begin; interval: 240; running: true; onTriggered: root.next() }
 	function next() {
 		if (camera.running) return;
-		const due = Desk.windows.filter(w => w.shot && w.w && taken[w.id] !== look(w));
+		const due = Desk.windows.filter(w => w.shot && (w.w || w.tile) && taken[w.id] !== look(w));
 		const w = due.find(w => w.ws === at) ?? due[0];
 		if (!w) return;
 		taken[w.id] = look(w);
@@ -187,10 +187,15 @@ Item {
 			id: win_
 			required property var modelData
 			readonly property var win: modelData?.item ?? ({ ws: 0 })
-			// Where it is on its screen, or in a cascade if it was never shown.
+			// Where it is on its screen. One that was never shown lies in a cascade, and so does one that
+			// niri has scrolled out of view: it says how large that one is, but not where. The cascade
+			// stays inside the picture of its workspace.
 			readonly property var screen: Desk.screens.find(s => win.x >= s.x && win.x < s.x + s.w) ?? root.shape
-			readonly property real px: root.left_(win.ws) - root.middle + (win.w ? (win.x - screen.x) * root.part : 10 + win.nth * 26)
-			readonly property real py: root.top_(win.ws) + (win.w ? (win.y - screen.y) * root.part : 10 + win.nth * 20)
+			readonly property real px: root.left_(win.ws) - root.middle + (win.w ? (win.x - screen.x) * root.part : aside(26, screen.w, wide.to))
+			readonly property real py: root.top_(win.ws) + (win.w ? (win.y - screen.y) * root.part : aside(20, screen.h, high.to))
+			function aside(step: real, room: real, own: real): real {
+				return Math.max(4, Math.min(10 + win.nth * step, room * root.part - own - 4));
+			}
 			readonly property bool seen: face.there
 			// Dropped on another workspace, it stays there until the desktop says where it is now.
 			property bool waits: false
@@ -204,8 +209,8 @@ Item {
 			Component.onCompleted: flies = false
 			Spring { id: across; to: win_.waits ? win_.laid.x : win_.px; onMovingChanged: if (!moving) win_.flies = false }
 			Spring { id: down; to: win_.waits ? win_.laid.y : win_.py }
-			Spring { id: wide; to: Math.max(18, (win_.win.w ?? 900) * root.part - 1) }
-			Spring { id: high; to: Math.max(16, (win_.win.h ?? 620) * root.part - 1) }
+			Spring { id: wide; to: Math.max(18, (win_.win.w ?? win_.win.tile?.[2] ?? 900) * root.part - 1) }
+			Spring { id: high; to: Math.max(16, (win_.win.h ?? win_.win.tile?.[3] ?? 620) * root.part - 1) }
 			x: root.middle + across.value; y: down.value; width: wide.value; height: high.value
 			z: drag.drag.active ? root.n + 2 : flies && across.moving || waits ? root.n + 1 : win.ws + (win.front ? 0.7 : 0.5)
 			// Goes on from where it was let go, above the others.

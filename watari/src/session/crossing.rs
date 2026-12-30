@@ -51,7 +51,7 @@ pub(super) fn cross(
     let env = s.env.clone().filter(|_| s.from.is_none()).ok_or("the desktop is still starting")?;
     let asked = Instant::now();
     // Asking the old desktop and preparing the next one run at the same time.
-    let leaving = still::Leaving::of(&env, still::Sign::put(wm, &env, to));
+    let leaving = still::Leaving::of(wm, &env, to);
     let made = beside(move || ready(to, false));
     let known = env.clone();
     let mut desk = match beside(move || wm.desk(&known))
@@ -65,8 +65,7 @@ pub(super) fn cross(
             Value::Null
         }
         Err(e) => {
-            leaving.nothing();
-            still::Sign::away(wm, &env);
+            leaving.nothing(wm, &env);
             let why =
                 format!("{} does not answer: {e}. \"watari to {} now\" goes without asking it", wm.name(), to.name());
             say(&env, &format!("Still on {}", wm.name()), &why);
@@ -290,6 +289,7 @@ pub(super) fn cross(
         drop(over);
     }
     keep::crossing::off();
+    crate::bridge::forget(wm, &env);
     s.from = Some(wm);
     s.wm = to;
     s.open = open;

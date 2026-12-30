@@ -1,0 +1,21 @@
+[Desktop Entry]
+Type=Application
+Name=Rokoku
+GenericName=Clock
+Comment=A clock that shows how long something has run
+Exec=rokoku
+Icon=rokoku
+Terminal=false
+Categories=Utility;Clock;
+Keywords=clock;time;timer;stopwatch;seconds;recording;
+StartupWMClass=rokoku
+StartupNotify=false
+Actions=restart;toggle;
+
+[Desktop Action restart]
+Name=Start anew
+Exec=rokoku restart
+
+[Desktop Action toggle]
+Name=Stop, or go on
+Exec=rokoku toggle

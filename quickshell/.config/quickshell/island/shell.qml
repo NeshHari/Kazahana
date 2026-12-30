@@ -31,7 +31,7 @@ ShellRoot {
 	readonly property bool noting: Utakata.ready
 	readonly property var stream: Stream
 	// ISLAND_MOTION_SPEED=0.1 is slow motion, to look closely at how it moves.
-	Component.onCompleted: { Arrival.step("island_loaded"); Water.speed = Number(Quickshell.env("ISLAND_MOTION_SPEED") || 1); Own.begin(); }
+	Component.onCompleted: { Desk.hears = true; Arrival.step("island_loaded"); Water.speed = Number(Quickshell.env("ISLAND_MOTION_SPEED") || 1); Own.begin(); }
 	// No popup when the island reloads after an edit to these files.
 	Connections {
 		target: Quickshell

@@ -269,7 +269,7 @@ PanelWindow {
 		Rectangle {
 			x: ball.dest.x - root.screen.x; y: ball.dest.y - root.screen.y
 			width: ball.dest.width; height: ball.dest.height; radius: 11
-			color: Theme.alpha(Theme.accent, 0.18)
+			color: Theme.alpha(Theme.dye, 0.18)
 			border { width: 4; color: Theme.accent }
 			visible: ball.ready && opacity > 0
 			opacity: ball.phase === "" ? 0 : ball.mix * (1 - ball.down)

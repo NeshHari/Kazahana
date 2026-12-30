@@ -270,6 +270,12 @@ fn change(name: &str, asked: SystemTime) -> Result<(), String> {
         }
     });
     timeline::end("done");
+    // A window out of sight draws in the new colours only once it is asked to, and since 26.12 niri asks it no
+    // more by itself. An older niri does not know the word. It does not reach a program that sleeps while it is
+    // out of sight, as Ghostty does: that one changes when you go there, 0.08 s after at most.
+    if let Some((Niri, env)) = &here {
+        let _ = Niri.action(env, "ForceSendFrameCallbacks", serde_json::json!({}));
+    }
     crate::pointer::finish();
     changed.and(pointer.into_inner().map_or(Ok(()), |p| p.map(drop)))
 }

@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# The card that says which desktop is starting is never cut into pieces that glide apart with the windows under it.
+# Two windows come back late, so that the picture opens while both are still pictures of themselves.
+#   SIZE=1600x1000  SPEED=1    the island's movements at that speed
+#   LATE=8     how many seconds late the windows are
+#   SLOW=3     Watari and the island wait this many times as long: on a busy machine the card is late otherwise
+#   FILM=1     keeps every picture, in card-DESKTOP and panel-DESKTOP
+here=$(cd "$(dirname "$0")" && pwd); . "$here/crossing.sh"
+crossing_ready
+export WATARI_SLOW=${SLOW:-3} SIZE=${SIZE:-1600x1000} ISLAND_MOTION_SPEED=${SPEED:-1}
+crossing_begin xmonad
+# Watari starts a program again by the name it was started with, and finds this one first.
+printf '#!/usr/bin/env bash\nsleep "$(cat "%s/late" 2>/dev/null || echo 0)"\nexec -a pane "%s" "$@"\n' "$h" "$(type -P pane)" >"$h/.local/bin/pane"
+chmod +x "$h/.local/bin/pane"
+_both() { [ "$(desk_says 'len(wins)' 2>/dev/null)" = 2 ]; }
+pane one 3a5a8a; pane two 8a3a5a; sleep 1; lifted
+echo "${LATE:-8}" >"$h/late"
+swap() { # how it is asked for, to
+  local d=$out/$1-$2 n film
+  inside qs ipc -c island call island close >/dev/null 2>&1 || true; sleep 1
+  inside grim -c -t ppm "$d-bare.ppm"
+  if [ "$1" = panel ]; then
+    inside qs ipc -c island call island open desktops >/dev/null; sleep 1.5
+    inside wtype "$([ "$2" = niri ] && echo 2 || echo 1)"; sleep 1
+  fi
+  n=$(said "^watari: $2 is ready, ")
+  film "$d" & film=$!; sleep 0.4
+  if [ "$1" = panel ]; then inside wtype -k Return; else inside watari to "$2" >/dev/null; fi
+  until_ 60 _said_more "^watari: $2 is ready, " "$n" || fail "$2 was not ready in time"
+  now=$2; until_ 20 _both || fail "not both windows are back on $2"
+  lifted; sleep 3
+  touch "$d/stop"; wait "$film" || true; rm -f "$d/stop"
+  echo "   $(timeline)"
+  python3 "$here/whole-card.py" "$1" "$d" || fail "to $2 by the $1"
+  ok "to $2 by the $1: nothing glides with a part of the card on it"
+}
+for way in ${WAYS:-card panel}; do swap "$way" niri; swap "$way" xmonad; done
+[ -n "${FILM:-}" ] || rm -rf "$out"/*-niri "$out"/*-xmonad "$out"/*.ppm

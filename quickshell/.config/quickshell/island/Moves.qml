@@ -110,7 +110,7 @@ PanelWindow {
 		visible: seen.value > 0.002
 		opacity: seen.value
 		radius: 12
-		color: Theme.alpha(Theme.accent, 0.18)
+		color: Theme.alpha(Theme.dye, 0.18)
 		border { width: 2; color: Theme.alpha(Theme.accent, 0.85) }
 	}
 

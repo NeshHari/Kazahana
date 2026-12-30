@@ -178,6 +178,8 @@ pub struct Words {
     laid: HashMap<u64, (Arc<Laid>, u64)>,
     turn: u64,
     faces: [String; 4],
+    /// The weights each face has a file for.
+    weights: [Vec<u16>; 4],
     weight: u16,
     body: u16,
     grow: f32,
@@ -196,6 +198,16 @@ fn eastern(text: &str) -> Vec<Range<usize>> {
     found
 }
 
+/// The weight there is a file for that comes nearest, the bolder one of two: cosmic-text takes another font altogether
+/// when the very weight is missing. One file alone may be a variable font, which has them all.
+fn near(there: &[u16], want: u16) -> u16 {
+    if there.len() < 2 {
+        want
+    } else {
+        there.iter().copied().min_by_key(|w| (w.abs_diff(want), u16::MAX - w)).unwrap_or(want)
+    }
+}
+
 impl Words {
     /// Reads which faces there are. This takes a while, once.
     pub fn new(look: &Look) -> Words {
@@ -206,6 +218,7 @@ impl Words {
             laid: HashMap::new(),
             turn: 0,
             faces: Default::default(),
+            weights: Default::default(),
             weight: 500,
             body: 400,
             grow: 1.0,
@@ -250,6 +263,10 @@ impl Words {
                 eprintln!("utakata: the face \"{want}\" is not installed");
                 want.clone()
             }
+        });
+        self.weights = self.faces.each_ref().map(|want| {
+            let files = self.fonts.db().faces().filter(|f| f.style == Style::Normal);
+            files.filter(|f| f.families.iter().any(|(name, _)| name == want)).map(|f| f.weight.0).collect()
         });
         (self.weight, self.axes) = (look.weight, look.axes.clone());
         (self.body, self.grow, self.spacing) = (look.body, look.grow, look.spacing);
@@ -313,8 +330,8 @@ impl Words {
     }
 
     fn make(&mut self, w: Wish) -> Laid {
-        let (faces, heading, body, grow, spacing) =
-            (self.faces.clone(), self.weight, self.body, self.grow, self.spacing);
+        let (faces, weights) = (self.faces.clone(), self.weights.clone());
+        let (heading, body, grow, spacing) = (self.weight, self.body, self.grow, self.spacing);
         let attrs = |h: &Hand, i: usize| {
             let mut f = FontFeatures::new();
             // Numbers under each other stand under each other.
@@ -327,11 +344,14 @@ impl Words {
             }
             let a = Attrs::new()
                 .family(Family::Name(&faces[h.face as usize]))
-                .weight(Weight(match h.face {
-                    Face::Display => heading,
-                    Face::Text => h.weight + body - 400,
-                    _ => h.weight,
-                }))
+                .weight(Weight(near(
+                    &weights[h.face as usize],
+                    match h.face {
+                        Face::Display => heading,
+                        Face::Text => h.weight + body - 400,
+                        _ => h.weight,
+                    },
+                )))
                 .metadata(i)
                 .font_features(f)
                 .style(if h.italic { Style::Italic } else { Style::Normal })
@@ -507,6 +527,12 @@ mod tests {
     fn japanese_in_a_heading_is_found_in_one_piece() {
         assert_eq!(eastern("渡り Watari, シャボン"), [0..6, 15..27]);
         assert!(eastern("Seseragi, déjà vu").is_empty());
+    }
+    #[test]
+    fn a_weight_that_is_missing_stays_in_its_font() {
+        // M PLUS Rounded, which Ukiyo writes in: its answers ask for 600.
+        assert_eq!([400, 500, 600, 640, 900].map(|w| near(&[800, 500, 400, 700], w)), [400, 500, 700, 700, 800]);
+        assert_eq!((near(&[400], 600), near(&[], 600)), (600, 600), "one file may be variable");
     }
     #[test]
     fn long_lines_do_not_pile_up() {

@@ -36,6 +36,16 @@ PanelWindow {
 		return { at: i, x: (w.x - s.x) * k, y: (w.y - s.y) * l, w: w.w * k, h: w.h * l };
 	})
 		.filter(p => p.x < root.width && p.y < root.height && p.x + p.w > 0 && p.y + p.h > 0)
+		.filter(p => !card || !(p.x < card.x + card.w && p.y < card.y + card.h && p.x + p.w > card.x && p.y + p.h > card.y))
+	// What they are cut out of: the picture without the card that says which desktop is starting. Where there is none,
+	// a window with the card on it does not glide, or it would take a part of the card along.
+	readonly property string bare: Arrival.before.bare ? picture.replace(/[^/]*$/, "bare.ppm") : picture
+	readonly property var card: {
+		const c = Arrival.before.over;
+		if (!c || !mine) return null;
+		const k = width / mine.w, l = height / mine.h;
+		return { x: (c[0] - mine.x) * k, y: (c[1] - mine.y) * l, w: c[2] * k, h: c[3] * l };
+	}
 	// How many of them are still seen. Each says so for itself, also one that is made anew
 	// because the screen has changed: the curtain may never wait for one that is not there.
 	property int flying: 0
@@ -173,6 +183,49 @@ PanelWindow {
 	function exact(dots: real, units: real): real { const u = dots / devicePixelRatio; return Math.abs(u - units) < 1 ? u : units; }
 	readonly property real across: exact(part.width, width)
 	readonly property real down: exact(part.height, height)
+	// Below the picture of everything: that has the card on it, and goes as a whole.
+	Repeater {
+		model: root.pieces
+		ClippingRectangle {
+			id: piece
+			required property var modelData
+			readonly property bool waited: root.late.includes(modelData.at)
+			readonly property var goal: waited ? Arrival.now[modelData.at] ?? null : null
+			// Where that is. Of a tile niri says it only nearly (watari/src/wm.rs, niri_near).
+			readonly property var place: goal?.w > 1 ? goal
+				: goal?.near ?? ({ x: modelData.x + root.screen.x, y: modelData.y + root.screen.y, w: modelData.w, h: modelData.h })
+			// Its window is there and this lies on it, or it did not come.
+			readonly property bool done: waited && (goal !== null || Arrival.over)
+			x: left.value; y: up.value
+			width: Math.max(1, wide.value); height: Math.max(1, high.value)
+			radius: 8
+			color: "transparent"
+			opacity: seen.value
+			visible: waited && opacity > 0.002
+			// Once it has arrived it goes with its window, wherever that is moved.
+			Spring { id: left; to: piece.place.x - root.screen.x; feel: Water.calm }
+			Spring { id: up; to: piece.place.y - root.screen.y; feel: Water.calm }
+			Spring { id: wide; to: piece.place.w; feel: Water.calm }
+			Spring { id: high; to: piece.place.h; feel: Water.calm }
+			Spring { id: seen; to: piece.done ? 0 : 1; feel: Water.calm; epsilon: 0.002 }
+			readonly property bool here: waited && (!done || seen.value > 0.002)
+			property bool told: false
+			function tell(now: bool) { if (now !== told) { told = now; root.flying += now ? 1 : -1; Arrival.flying += now ? 1 : -1; } }
+			onHereChanged: tell(here)
+			Component.onCompleted: tell(here)
+			Component.onDestruction: tell(false)
+			Picture {
+				source: root.bare
+				readonly property real across: piece.width / piece.modelData.w
+				readonly property real down: piece.height / piece.modelData.h
+				x: -piece.modelData.x * across; y: -piece.modelData.y * down
+				width: root.across * across; height: root.down * down
+				// All of them share one picture in memory.
+				cache: true
+			}
+		}
+	}
+
 	Picture {
 		id: still
 		width: root.across; height: root.down
@@ -233,47 +286,6 @@ PanelWindow {
 
 	// The drop of a new theme and its ring.
 	Wash { id: wash; width: root.exact(root.part.width, root.wide); height: root.exact(root.part.height, root.high); before: still; rim: Theme.goal }
-
-	Repeater {
-		model: root.pieces
-		ClippingRectangle {
-			id: piece
-			required property var modelData
-			readonly property bool waited: root.late.includes(modelData.at)
-			readonly property var goal: waited ? Arrival.now[modelData.at] ?? null : null
-			// Where that is. Of a tile niri says it only nearly (watari/src/wm.rs, niri_near).
-			readonly property var place: goal?.w > 1 ? goal
-				: goal?.near ?? ({ x: modelData.x + root.screen.x, y: modelData.y + root.screen.y, w: modelData.w, h: modelData.h })
-			// Its window is there and this lies on it, or it did not come.
-			readonly property bool done: waited && (goal !== null || Arrival.over)
-			x: left.value; y: up.value
-			width: Math.max(1, wide.value); height: Math.max(1, high.value)
-			radius: 8
-			color: "transparent"
-			opacity: seen.value
-			visible: waited && opacity > 0.002
-			// Once it has arrived it goes with its window, wherever that is moved.
-			Spring { id: left; to: piece.place.x - root.screen.x; feel: Water.calm }
-			Spring { id: up; to: piece.place.y - root.screen.y; feel: Water.calm }
-			Spring { id: wide; to: piece.place.w; feel: Water.calm }
-			Spring { id: high; to: piece.place.h; feel: Water.calm }
-			Spring { id: seen; to: piece.done ? 0 : 1; feel: Water.calm; epsilon: 0.002 }
-			readonly property bool here: waited && (!done || seen.value > 0.002)
-			property bool told: false
-			function tell(now: bool) { if (now !== told) { told = now; root.flying += now ? 1 : -1; } }
-			onHereChanged: tell(here)
-			Component.onCompleted: tell(here)
-			Component.onDestruction: tell(false)
-			Picture {
-				readonly property real across: piece.width / piece.modelData.w
-				readonly property real down: piece.height / piece.modelData.h
-				x: -piece.modelData.x * across; y: -piece.modelData.y * down
-				width: root.across * across; height: root.down * down
-				// All of them share one picture in memory.
-				cache: true
-			}
-		}
-	}
 
 	// The wave the new desktop comes with. It lies on everything, and there is nothing of it before and after.
 	Plunge {

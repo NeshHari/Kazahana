@@ -18,10 +18,13 @@ Singleton {
 	// Once: the same curtain opens again with every new theme.
 	property bool said: false
 	function open() { if (coming && !said) { said = true; seen(); } }
+	// How many windows are still seen as their pictures, on all screens (Curtain.qml).
+	property int flying: 0
 	// The screens its picture lies over, by name: what the island draws there is not seen yet.
 	property var laid: []
 	function lays(screen: ShellScreen) { if (coming && screen && !laid.includes(screen.name)) laid = [...laid, screen.name]; }
-	// Its screens and the windows one could see on them, the one in front last.
+	// Its screens and the windows one could see on them, the one in front last. `bare`: there is a second picture of
+	// it, from before the card with the next one's name hung there. `over`: there is none, and where the card is.
 	property var before: ({ screens: [], windows: [] })
 	// Quick windows are back before the island is: then nothing on the desktop changes any more.
 	onBeforeChanged: Qt.callLater(match)

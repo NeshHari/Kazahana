@@ -180,7 +180,7 @@ Item {
 	Symbol {
 		id: mark
 		readonly property bool says: root.spilt || root.broken || root.marked
-		visible: says && root.r > 20 && opacity > 0
+		visible: says && !root.wall.plain && root.r > 20 && opacity > 0
 		opacity: root.broken || !root.spilt ? 1 : root.clear
 		x: { root.foam.steps; return root.foam.at(root.i).x - width / 2; }
 		y: { root.foam.steps; return root.foam.at(root.i).y - height / 2 + (root.marked && !root.spilt ? root.r * 0.68 : 0); }

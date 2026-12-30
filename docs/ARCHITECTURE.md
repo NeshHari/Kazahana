@@ -174,6 +174,7 @@ Every Rust file says in its first line what it holds. This lists them:
 | `watari/src/` | one file, or a folder of the same name with its parts, for each `watari` command. `session/` is the crossing from desktop to desktop, `wm/` what each desktop is asked, `put/` how windows are put back, `keep/` the terminals that go on, `update/` new versions, which `watari/release` signs | `main.rs`, with the table of all commands, then `session.rs` |
 | `suikin/src/` | the sounds: `score.rs` has the notes, `voice.rs` the drop, `mixer.rs` makes sound of both | `lib.rs` |
 | `utakata/` | the scratchpad and what it can work out | [its README](../utakata/README.md) |
+| `rokoku/src/` | the clock: `run.rs` counts, `face.rs` moves and paints the figures, `window.rs` shows them, `stay.rs` outlives a change of desktop | `lib.rs` |
 | `xmonad/.config/xmonad/` | xmonad's config, in Haskell: `xmonad.hs`, and a module for each thing in `lib/Custom/` | `xmonad.hs` |
 | `quickshell/.config/quickshell/island/` | the island, in QML and JavaScript | [the next section](#the-islands-files) |
 | `seseragi/` | how everything moves: the numbers, the springs and the shaders | [MOTION.md](../seseragi/MOTION.md) |

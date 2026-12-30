@@ -22,7 +22,7 @@ use crate::wire::{Arg::*, DISPLAY, Said, Wire};
 use crate::wm::*;
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use std::io::{self, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -35,6 +35,10 @@ use std::{fs, thread};
 
 pub fn file() -> PathBuf {
     own().join("last.ppm")
+}
+/// The same desktop a moment earlier, before the island said on it which one is starting: what the windows glide as.
+fn bare() -> PathBuf {
+    own().join("bare.ppm")
 }
 fn places() -> PathBuf {
     own().join("last.json")
@@ -156,6 +160,47 @@ impl Picture {
             .fold((0, 0.0), |a, b| if b.1 > a.1 * 1.05 { b } else { a });
         (best.1 >= 1.5).then_some(best.0)
     }
+    /// Whether the windows stood here where they stand in the later picture `there`, by their edges: one that was still
+    /// on its way would be cut out of here at the wrong place. The card covers a part of an edge or two. Without windows
+    /// nobody needs this picture.
+    fn same_places(&self, later: &Picture, there: &Value) -> bool {
+        let list = |k: &str| there[k].as_array().cloned().unwrap_or_default();
+        if (self.w, self.h) != (later.w, later.h) || list("windows").is_empty() {
+            return false;
+        }
+        let n = |v: &Value, k: &str| v[k].as_f64().unwrap_or(0.0);
+        let least = |k: &str| list("screens").iter().map(|s| n(s, k)).fold(f64::MAX, f64::min);
+        let (x0, y0) = (least("x"), least("y"));
+        let k =
+            self.w as f64 / (list("screens").iter().map(|s| n(s, "x") + n(s, "w")).fold(0.0, f64::max) - x0).max(1.0);
+        let dot =
+            |p: &Picture, x: usize, y: usize| -> [u8; 3] { std::array::from_fn(|i| p.rgb[(y * p.w + x) * 3 + i]) };
+        list("windows").iter().all(|w| {
+            let (x, y) = ((n(w, "x") - x0) * k, (n(w, "y") - y0) * k);
+            let (wide, high) = (n(w, "w") * k, n(w, "h") * k);
+            // Across each edge, from a little outside to a little inside.
+            let spots = (0..32).flat_map(|i| {
+                let part = 0.05 + 0.9 * i as f64 / 31.0;
+                (-3..=3).flat_map(move |by| {
+                    let by = by as f64;
+                    [
+                        (x + by, y + high * part),
+                        (x + wide + by, y + high * part),
+                        (x + wide * part, y + by),
+                        (x + wide * part, y + high + by),
+                    ]
+                })
+            });
+            let seen: Vec<bool> = spots
+                .filter(|(x, y)| *x >= 0.0 && *y >= 0.0 && *x < self.w as f64 && *y < self.h as f64)
+                .map(|(x, y)| {
+                    let (a, b) = (dot(self, x as usize, y as usize), dot(later, x as usize, y as usize));
+                    a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 24)
+                })
+                .collect();
+            seen.iter().filter(|s| **s).count() * 4 >= seen.len() * 3
+        })
+    }
     /// Where on that part the pointer was, from 0 to 1 each way. None if it was elsewhere.
     pub fn pointed(&self, (x, y, w, h): (f64, f64, f64, f64)) -> Option<(f64, f64)> {
         let (px, py) = (*self.pointer.lock().ok()?)?;
@@ -182,7 +227,7 @@ impl Picture {
 const SIGN: u64 = 600;
 pub struct Sign(Option<UnixListener>);
 impl Sign {
-    pub fn put(wm: Wm, env: &Env, to: Wm) -> Sign {
+    fn put(wm: Wm, env: &Env, to: Wm) -> Sign {
         let path = own().join("leaves.sock");
         let _ = fs::remove_file(&path);
         let door = UnixListener::bind(&path).and_then(|d| d.set_nonblocking(true).map(|()| d));
@@ -190,45 +235,101 @@ impl Sign {
         Sign(door.ok().filter(|_| told.is_ok()))
     }
     /// The crossing is off before there was a picture.
-    pub fn away(wm: Wm, env: &Env) {
+    fn away(wm: Wm, env: &Env) {
         let _ = crate::bridge::tell(wm, env, "leaves");
     }
-    fn seen(self) {
-        let Some(door) = self.0 else { return };
+    fn seen(self) -> Card {
+        let mut card = Card::default();
+        let Some(door) = self.0 else { return card };
         let end = Instant::now() + patience(SIGN);
-        while door.accept().is_err() && Instant::now() < end {
+        while Instant::now() < end {
+            if let Ok((s, _)) = door.accept() {
+                card.hear(s, end);
+                break;
+            }
             thread::sleep(Duration::from_millis(4));
         }
         let _ = fs::remove_file(own().join("leaves.sock"));
+        card
+    }
+}
+/// What the island says of it, in two lines: at once whether nothing but the windows was to be seen before, "bare" or
+/// "over", and once it can be read, where it is. On a busy machine the second may not come in time.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+struct Card {
+    bare: bool,
+    at: Option<[i32; 4]>,
+}
+impl Card {
+    fn hear(&mut self, island: UnixStream, end: Instant) {
+        let _ = island.set_nonblocking(false);
+        let mut lines = BufReader::new(island);
+        // An island from before an update connects when it can be read, and says nothing.
+        for wait in [patience(50), end.saturating_duration_since(Instant::now())] {
+            let mut line = String::new();
+            let _ = lines.get_ref().set_read_timeout(Some(wait.max(Duration::from_millis(1))));
+            if !lines.read_line(&mut line).is_ok_and(|n| n > 0) {
+                return;
+            }
+            self.line(&line);
+        }
+    }
+    fn line(&mut self, line: &str) {
+        let at: Option<Vec<i32>> = line.split_whitespace().map(|n| n.parse().ok()).collect();
+        match at.and_then(|at| at.try_into().ok()) {
+            Some(at) => self.at = Some(at),
+            None => self.bare = line.trim() == "bare",
+        }
     }
 }
 
 /// Take the picture. A crossing works without one, so nobody waits long for it.
-fn take(env: &Env) -> bool {
-    forget();
+fn take(env: &Env, to: &Path) -> bool {
     if fs::create_dir_all(own()).is_err() {
         return false;
     }
-    let taken = answer(Command::new("grim").args(["-t", "ppm"]).arg(file()).envs(env), b"", patience(500)).is_ok();
+    let taken = answer(Command::new("grim").args(["-t", "ppm"]).arg(to).envs(env), b"", patience(500)).is_ok();
     if !taken {
-        forget();
+        let _ = fs::remove_file(to);
     }
     taken
 }
+/// The same beside everything else. This returns as soon as the desktop has given the picture away, or after a quarter
+/// of a second: grim opens its file only then, and has most of its work before it.
+fn take_bare(env: &Env) -> Option<mpsc::Receiver<Option<Picture>>> {
+    let env = env.clone();
+    let picture = beside(move || take(&env, &bare()).then(|| fs::read(bare()).ok()).flatten().and_then(Picture::read));
+    let end = Instant::now() + patience(250);
+    while fs::metadata(bare()).map_or(0, |m| m.len()) == 0 {
+        // Then the card would be in it.
+        if Instant::now() > end {
+            return None;
+        }
+        thread::sleep(Duration::from_millis(1));
+    }
+    Some(picture)
+}
 /// What has to be known of the old desktop, all of it asked at once.
 pub struct Leaving {
-    picture: mpsc::Receiver<Option<Arc<Picture>>>,
+    picture: mpsc::Receiver<Option<(Arc<Picture>, Option<Picture>, Card)>>,
     pub screens: mpsc::Receiver<Vec<Screen>>,
     pub client: mpsc::Receiver<Option<Client>>,
 }
 impl Leaving {
-    pub fn of(env: &Env, sign: Sign) -> Leaving {
+    pub fn of(wm: Wm, env: &Env, to: Wm) -> Leaving {
         let (one, two, three) = (env.clone(), env.clone(), env.clone());
         let (tell, picture) = mpsc::channel();
         thread::spawn(move || {
-            sign.seen();
-            let picture = take(&one).then(|| fs::read(file()).ok()).flatten().and_then(Picture::read).map(Arc::new);
-            let _ = tell.send(picture.clone());
+            forget();
+            let before = take_bare(&one);
+            let card = Sign::put(wm, &one, to).seen();
+            let picture =
+                take(&one, &file()).then(|| fs::read(file()).ok()).flatten().and_then(Picture::read).map(Arc::new);
+            if picture.is_none() {
+                forget();
+            }
+            let before = before.and_then(|b| b.recv_timeout(patience(50)).ok().flatten());
+            let _ = tell.send(picture.clone().map(|p| (p, before, card)));
             // Painted for the desktops now, before anybody needs it.
             if let Some(p) = picture {
                 let _ = p.shared();
@@ -242,16 +343,25 @@ impl Leaving {
     }
     /// The picture, with where the windows are in it written beside it.
     pub fn picture(&self, desk: &Value, patience: Duration) -> Option<Arc<Picture>> {
-        let picture = self.picture.recv_timeout(patience).ok().flatten()?;
+        let (picture, before, card) = self.picture.recv_timeout(patience).ok().flatten()?;
         renew();
-        let _ = write(&places(), &seen(desk, Some(&picture)).to_string());
+        let mut there = seen(desk, Some(&picture));
+        if before.is_some_and(|b| card.bare && b.same_places(&picture, &there)) {
+            there["bare"] = json!(true);
+        } else {
+            let _ = fs::remove_file(bare());
+            there["over"] = json!(card.at);
+        }
+        let _ = write(&places(), &there.to_string());
         Some(picture)
     }
     /// The crossing is off: this desktop stays.
-    pub fn nothing(self) {
+    pub fn nothing(self, wm: Wm, env: &Env) {
+        let env = env.clone();
         thread::spawn(move || {
             let _ = self.picture.recv();
             forget();
+            Sign::away(wm, &env);
         });
     }
 }
@@ -284,8 +394,9 @@ fn old(made: std::time::SystemTime, now: std::time::SystemTime) -> bool {
     now.duration_since(made).is_ok_and(|e| e > patience(120_000))
 }
 pub fn forget() {
-    let _ = fs::remove_file(file());
-    let _ = fs::remove_file(places());
+    for f in [file(), bare(), places()] {
+        let _ = fs::remove_file(f);
+    }
 }
 
 /// The windows that could be seen, and where. One that lies over another comes after it.
@@ -843,7 +954,8 @@ pub fn under_curtain<T>(env: &Env, change: impl FnOnce() -> T) -> T {
         let (door, end) = (Covered::listen().ok()?, Instant::now() + patience(900));
         let mut all = island("curtain").then(|| door.all(screens, end))??;
         timeline::mark("still");
-        if !take(env) {
+        forget();
+        if !take(env, &file()) {
             return None;
         }
         timeline::mark("picture");
@@ -933,6 +1045,39 @@ mod tests {
         // Never outside of it: the desktop would end the connection for that.
         let (x, y, w, h) = p.part(&s(500, 900, 100, 100), &all);
         assert!(x + w <= 400.0 && y + h <= 200.0 && w >= 1.0 && h >= 1.0);
+    }
+    #[test]
+    fn windows_that_were_still_moving_do_not_glide_from_the_earlier_picture() {
+        let picture = |at: usize| {
+            let mut p = Picture { w: 200, h: 100, rgb: vec![20; 200 * 100 * 3], ..small() };
+            (30..90).for_each(|y| p.rgb[(y * 200 + at) * 3..(y * 200 + at + 80) * 3].fill(200));
+            p
+        };
+        let there = json!({"screens": [{"x": 0, "y": 0, "w": 200, "h": 100}],
+            "windows": [{"x": 40, "y": 30, "w": 80, "h": 60}]});
+        let mut later = picture(40);
+        // The card, over a third of its upper edge.
+        (20..45).for_each(|y| later.rgb[(y * 200 + 90) * 3..(y * 200 + 120) * 3].fill(90));
+        assert!(picture(40).same_places(&later, &there));
+        assert!(!picture(60).same_places(&later, &there));
+        assert!(!small().same_places(&later, &there), "another size");
+    }
+    #[test]
+    fn the_island_says_where_the_card_is() {
+        let hear = |said: &str| {
+            let (mut one, two) = UnixStream::pair().unwrap();
+            one.write_all(said.as_bytes()).unwrap();
+            drop(one);
+            let mut card = Card::default();
+            card.hear(two, Instant::now() + Duration::from_millis(200));
+            card
+        };
+        assert_eq!(hear("bare\n640 52 320 82\n"), Card { bare: true, at: Some([640, 52, 320, 82]) });
+        assert_eq!(hear("over\n-9 0 1 2\n"), Card { bare: false, at: Some([-9, 0, 1, 2]) });
+        assert_eq!(hear("bare\n"), Card { bare: true, at: None }, "too late to be read");
+        for odd in ["", "\n", "over\n1 2 3\n", "over\n1 2 3 4 5\n", "else\na 2 3 4\n"] {
+            assert_eq!(hear(odd), Card::default(), "{odd:?}");
+        }
     }
     #[test]
     fn the_picture_says_how_far_niri_has_scrolled() {

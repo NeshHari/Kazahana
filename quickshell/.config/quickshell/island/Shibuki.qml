@@ -29,7 +29,7 @@ Scope {
 		if (!s) return false;
 		if (Desk.panel !== "" && Desk.isHere(screen)) return true;
 		return s.over !== true && !Focus.on(ws?.layout ?? "")
-			&& !(ws?.wins ?? []).some(w => w.x <= s.x && w.y <= s.y && w.w >= s.w && w.h >= s.h);
+			&& !Desk.seen(s.ws).some(w => w.x <= s.x && w.y <= s.y && w.w >= s.w && w.h >= s.h);
 	}
 
 	// The screens it plays on, and the one it fell on.

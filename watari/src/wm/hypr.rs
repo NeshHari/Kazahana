@@ -95,8 +95,7 @@ pub const BORDER: f64 = 2.0;
 fn hypr_window(c: &Value) -> Value {
     let mut v = json!({"id": c["address"], "app": program(&c["class"]), "title": c["title"], "pid": c["pid"],
         "x": c["at"][0], "y": c["at"][1], "w": c["size"][0], "h": c["size"][1]});
-    // The name under which a picture of it can be asked for, as xmonad gives River's. niri can only
-    // put such a picture on the clipboard, so it has no such name.
+    // The name under which a picture of it can be asked for, as xmonad gives River's. For niri see `niri_shots`.
     if let Some(name) = c["stableId"].as_str().filter(|n| !n.is_empty()) {
         v["shot"] = json!(name);
     }

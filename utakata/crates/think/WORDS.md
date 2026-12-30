@@ -537,6 +537,7 @@ hours until 18:00                 → 4.9167 hours
 17時30分 + 1 h
 3pm London                        → 16:00
 3pm London in New York            → 10:00
+3pm in London in New York         → 10:00
 now in Tokyo                      → Tuesday 22 December, 21:05
 what time is it in Tokyo?         → 21:05
 Monday 10:00 London               → Monday 28 December, 11:00

@@ -148,6 +148,8 @@ def load(name):
             fail(f"{where}: {k} is missing, or not words without a quote or a backslash")
     if not is_a(t.get("light"), bool):
         fail(f"{where}: light has to be true or false")
+    if "gilt" in t and t["gilt"] not in NAMES:
+        fail(f"{where}: gilt has to be one of the theme's colours: {', '.join(NAMES)}")
     if not is_a(t.get("opacity"), (int, float)) or not 0 <= t["opacity"] <= 1:
         fail(f"{where}: opacity has to be a number from 0 to 1")
     c = table_of(t, "colours", where)
@@ -295,6 +297,7 @@ def island(t):
     return json.dumps({
         "note": HEADER.format(t["name"] + ".toml"),
         "name": t["name"], "title": t["title"], "light": t["light"], "opacity": t["opacity"],
+        **({"gilt": t["gilt"]} if "gilt" in t else {}),
         "colours": c, "roles": t["role"], "accent": c[t["accent"]],
         "accents": [c[a] for a in t["roles"]["accents"]],
         "accentNames": t["roles"]["accents"], "accentLabels": t["names"], "wears": t["wears"],

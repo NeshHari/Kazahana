@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A carried tile: how it wobbles in the hand, and the rarer ways to let it go (a hand that stops at once, its own place, grabbed again, two in a row, another accent, narrow, wide, another screen).
+# A carried tile: how it wobbles in the hand, and the rarer ways to let it go (a hand that stops at once, its own place, grabbed again, two in a row, another one at once, another accent, narrow, wide, another screen).
 #
 #   tests/check/w-bubble-cases            all of them, and that nothing stays over the windows
 #   ONLY="own again" …                    only these
@@ -153,6 +153,20 @@ if wants row; then
   wait_ swapped one "$b" || fail "the first did not land"
   lift three 250; over two; let_; film row; still row
   { [ "$(place three)" = "$a" ] && [ "$(place two)" = "$c" ]; } || fail "the second did not land"; ok "two in a row"
+fi
+if wants second; then
+  # Picked up while the one before still runs out, in slow motion so that it surely does. What is in the drop: how many
+  # pixels round the hand have the first tile's colour, and how many its own.
+  drop() { "$desk" run grim -t png -l 1 "$out/second.png"; magick "$out/second.png" -crop "120x120+$((X - 60))+$((Y - 60))" +repage -depth 8 rgb:- | python3 -c '
+import sys
+b = sys.stdin.buffer.read()
+print(*(sum(sum(abs(b[i + k] - c[k]) for k in range(3)) < 50 for i in range(0, len(b), 3)) for c in ((0x89, 0xb4, 0xfa), (0xf9, 0xe2, 0xaf))))'; }
+  own_() { read -r first its < <(drop); echo "second: $first of the first, $its of its own" >>"$out/log"; [ "$its" -gt 2000 ] && [ "$first" -lt 200 ]; }
+  b=$(place two); lift one; over two; ask speed 0.15; let_
+  { wait_ swapped one "$b" || wait_ swapped one "$b"; } || fail "the first did not land"
+  lift three 250; kin "m 1000 480 $wide $high" "s 60"; X=1000 Y=480
+  { wait_ own_ || wait_ own_ || wait_ own_; } || fail "another tile picked up at once shows the picture of the one before ($first of the first, $its of its own)"
+  kin "d 1" "s 30" "u 1" "s 30"; ask speed 1; let_; still second; ok "another one picked up at once shows its own picture"
 fi
 if wants accent; then
   b=$(place two); lift one; over two; ask speed 0.1; let_; wait_ gone || fail "it was not let go"; sleep 2

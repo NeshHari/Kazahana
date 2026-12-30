@@ -10,7 +10,7 @@ Copyright (C) 2026 NeshHari, except for third-party work. This page is a summary
 
 | What | Licence |
 | --- | --- |
-| **Original code:** Minato, Watari, Utakata, Suikin, Seseragi, the island, scripts, configs, themes and docs | GPL-3.0-or-later |
+| **Original code:** Minato, Watari, Utakata, Rokoku, Suikin, Seseragi, the island, scripts, configs, themes and docs | GPL-3.0-or-later |
 | **Minato's own protocol,** `minato/protocols/minato-looks-v1.xml` | MIT |
 | **`patches/` and `xmonad/`,** which derive from xmonad | BSD-3-Clause |
 | **Rendered images:** static wallpapers, banners, screenshots | CC BY-SA 4.0 |

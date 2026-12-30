@@ -288,7 +288,8 @@ def ground(theme):
 def r_accents():
     """in every theme with every accent all text is readable: contrast 7 to 1 for body text, 4.5 for the rest, on ground, card, selection, switched-on tiles and both ends of the hero"""
     text = read(ISLAND / "Look.qml")
-    tint, step, dim, on = by_day("real leastTint:"), by_day("real pointedStep:"), by_day("real leastDim:"), by_day("color lively:")
+    tint, step, dim, on = by_day("real leastTint:"), by_day("real pointedStep:"), by_day("real leastDim:"), by_day("real live:")
+    steep = float(re.search(r"real steep:.*\? ([\d.]+) : dim", text)[1])
 
     deep = by_day("color deep:", "parts/Danger.qml")
 
@@ -312,23 +313,27 @@ def r_accents():
                     got, part = mix(c, [0, 0, 0] if t["light"] else [1, 1, 1], part), part + 0.04
                 return got
 
+            # A theme with a colour for its washes (`gilt`) has that in them, and what is on is the accent itself.
+            wash = rgb(t["colours"][t["gilt"]]) if t.get("gilt") else lead
             below, card = lean(role["ground"]), lean(role["raised"])
             part, was = tint[n], lightness(below)
-            while part < 0.4 and abs(lightness(mix(below, lead, part)) - was) < abs(lightness(card) - was) + step[n]:
+            while part < 0.4 and abs(lightness(mix(below, wash, part)) - was) < abs(lightness(card) - was) + step[n]:
                 part += 0.01
-            picked = mix(below, lead, part)
+            picked = mix(below, wash, part)
             papers = [below, card, picked]
             quiet, sheet = dim[n], lean(role["surface"])
-            while t["light"] and quiet < 0.3 and lightness(mix(sheet, lead, quiet)) > lightness(card) - 0.02:
+            while t["light"] and quiet < (0.6 if t.get("gilt") else 0.3) and lightness(mix(sheet, wash, quiet)) > lightness(card) - 0.02:
                 quiet += 0.01
-            marked = [*papers, mix(card, lead, quiet)]
-            lively = mix(card, lead, on[n])
+            if t.get("gilt") and not t["light"]:
+                quiet = steep
+            marked = [*papers, mix(card, wash, quiet), mix(sheet, wash, quiet)]
+            lively = lead if t.get("gilt") else mix(card, lead, on[n])
             dark = rgb("#11111b")
             red = readable(role["error"], 4.5, papers)
             ink = role["ground"] if contrast(role["ground"], lead) >= 4.5 else max((role["ground"], role["surface"], dark), key=lambda c: contrast(c, lead))
             says = [("writing", readable(role["text"], 7, papers), papers, 7), ("soft words", readable(lean(role["soft"]), 5.8, papers), papers, 4.5),
                     ("faint words", readable(lean(role["faint"]), 4.5, papers), papers, 4.5), ("the accent", readable(lead, 4.5, marked), marked, 4.5),
-                    ("its companion", readable(end, 4.5, marked), marked, 4.5), ("the sign of what is on", readable(lead, 4.5, [lively]), [lively], 4.5),
+                    ("its companion", readable(end, 4.5, marked), marked, 4.5), ("the sign of what is on", ink if t.get("gilt") else readable(lead, 4.5, [lively]), [lively], 4.5),
                     ("writing on the hero", ink, [lead, mix(lead, end, 0.5), end], 4.5),
                     ("what asks for the second press", below, [red, mix(red, readable(role["text"], 7, papers), deep[n])], 4.5)]
             for what, c, on_, need in says:
@@ -522,7 +527,7 @@ def r_sounds():
     sets, ours = re.findall(r"\w+", re.search(r"var sets: \[(.*?)\]", qml, re.S)[1]), re.findall(r'^    \(\s*"(\w+)",\s*Voice', voice, re.M)
     if [s for s in sets if s != "off"] != ours:
         out.append(f"Sounds.qml has the sets {sets}, suikin/src/voice.rs {ours}")
-    for name, p in {**island(".qml"), **{str(p.relative_to(ROOT)): p for d in ("watari/src", "utakata/crates", "scripts/scripts") for p in (ROOT / d).rglob("*") if p.is_file() and "target" not in p.parts}}.items():
+    for name, p in {**island(".qml"), **{str(p.relative_to(ROOT)): p for d in ("watari/src", "utakata/crates", "rokoku/src", "scripts/scripts") for p in (ROOT / d).rglob("*") if p.is_file() and "target" not in p.parts}}.items():
         if re.search(rb"\b(pw-play|paplay|aplay|canberra-gtk-play|mpg123)\b|\bSoundEffect\b", p.read_bytes()):
             out.append(f"{name}: it plays a sound past the engine: use Sounds.play, watari sounds or the library suikin")
     return out
@@ -564,7 +569,7 @@ def r_shell():
 def r_dashes():
     """what a notice says comes after "--": a text that begins with a dash is an option to notify-send otherwise, and the notice is lost"""
     out = []
-    tops = [ROOT / d for d in ("scripts/scripts", "xmonad/.config/xmonad", "watari/src", "utakata/crates", "quickshell")]
+    tops = [ROOT / d for d in ("scripts/scripts", "xmonad/.config/xmonad", "watari/src", "utakata/crates", "rokoku/src", "quickshell")]
     for p in sorted(q for top in tops for q in top.rglob("*") if q.is_file() and not {"target", ".stack-work", "dist-newstyle"} & set(q.parts)):
         text = read(p)
         for m in re.finditer(r"""notify-send(?:["']\)?(?:\.args\()?,?\s*(?:&?\[)?\s*["']-|\s+-)""", text):
@@ -824,7 +829,9 @@ def r_told():
     stack = int(re.search(r"load=\$\(\(load \+ (\d+)\)\)", setup)[1])
     load, room = (f"{(sum(c[i] for c in cost.values()) + stack) / 1000:.1f}" for i in (0, 1))
     out = []
-    for p in [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md")), *sorted((ROOT / "site").glob("*/*.page"))]:
+    # What was said of a release stays true of that release.
+    out_already = ROOT / "site/releases/first.page"
+    for p in [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md")), *(p for p in sorted((ROOT / "site").glob("*/*.page")) if p != out_already)]:
         text = read(p)
         out += [f"{p.relative_to(ROOT)}: GHC {v}, and versions.toml has {ghc}" for v in re.findall(r"GHC (\d+\.\d+\.\d+)", text) if v != ghc]
         for said, is_ in ((r"downloads (?:about|up to) ([\d.]+) GB|Download\W+about ([\d.]+) GB|a ([\d.]+) GB download", load), (r"(?:takes about|needs about|needs up to) ([\d.]+) GB|(?:Disk|Room)\W+about ([\d.]+) GB", room)):

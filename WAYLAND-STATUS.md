@@ -31,7 +31,7 @@ window in its place. [Watari](watari) moves between xmonad, niri and Hyprland wi
 - **The lock while a real monitor's cable is pulled**, and after waking from sleep. In the film a play of it is seen, which locks nothing.
 - **Starting a PC that is not a virtual machine into this desktop** after `setup.sh`.
 - **More than 60 Hz on a real monitor**, two screens of different scale, and niri or Hyprland on two screens.
-- **Long use.** This is the first release: months of use on many machines are still to come.
+- **Long use.** This is an early version: months of use on many machines are still to come.
 - **Real sound, Wi-Fi, Bluetooth, brightness, Spotify, headsets and calendars:** the checks use stand-ins.
 
 The rest of this page gives the details and the numbers, all from December 2026. The full lists are at the end, under
@@ -52,7 +52,7 @@ In the keys M is Super, S Shift, C Ctrl and M1 Alt.
 | xmonad-extras | [xmonad/xmonad-extras](https://github.com/xmonad/xmonad-extras) `680adc28` and [this patch](patches/xmonad-extras-river.patch) |
 | Compiler and libraries | GHC 9.12.4, Stack snapshot lts-25.2 |
 | Compositor | [Minato](minato), from this repo. It uses River's published protocol files and one protocol of its own; no source code in it comes from River |
-| The other desktops | niri 26.04 and Hyprland 0.57 |
+| The other desktops | niri 26.12 and Hyprland 0.57 |
 
 The other programs are whatever versions Arch has on the day.
 
@@ -225,8 +225,15 @@ compares what it shows with what the system reports. All were looked at in the f
   `ext_foreign_toplevel_image_capture_source_manager_v1`. The overview takes pictures of its windows through them, with `grim -T`: once as it opens and then once a
   second while it is visible (`Glimpse.qml`). xmonad and Watari's bridge pass on the identifier each window has in `ext_foreign_toplevel_list_v1`, as `shot`.
   `tests/check/glimpse` checks it on Minato without a screen, for windows on a hidden workspace.
-- **niri 26.04 has neither protocol**, so its overview shows boxes with icons. Its `screenshot-window` always puts the picture on the clipboard as well
-  (`save_screenshot` in its `src/niri.rs`), and the alternative, a PipeWire stream, needs a library Watari does not have.
+- **niri supports both protocols since 26.12** (29 December). A window's identifier there is its id in niri's IPC, which Watari passes on as `shot`
+  (`niri_shots` in `watari/src/wm/niri.rs`). Older versions support neither, so their overview shows boxes with icons.
+- **Other changes in 26.12 that matter here:** the IPC reports the position of every visible tile, so a window coming from another desktop flies to its exact
+  place instead of the one Watari estimates (`niri_near`). Hidden windows no longer get a frame callback every second, so `watari theme` requests one after a
+  change (`ForceSendFrameCallbacks`). Windows that are hidden for 3 seconds are also set to `suspended`. Programs that honour this, e.g. Ghostty, don't redraw
+  until they are visible again, so their preview keeps the old theme until then, and the old colours show for up to 0.08 s on the way there. Our niri config
+  needed no changes.
+- **Tested on 26.12** in the VMware VM on 30 December: previews in the bar and the overview (hidden workspaces and windows scrolled out of view), a theme
+  change, and switching to xmonad and back with five windows. Earlier dates in this file refer to 26.04.
 
 ### Bubbles, wallpapers and the splash
 

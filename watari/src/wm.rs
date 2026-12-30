@@ -16,7 +16,7 @@ use crate::util::*;
 pub use columns::niri_columns;
 pub use hypr::{BORDER, hypr_desk};
 pub use niri::niri_desk;
-use niri::{in_short, niri_spaces, no_own};
+use niri::{in_short, niri_captures, niri_shots, niri_spaces, no_own};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -303,11 +303,17 @@ impl Wm {
                 let text = std::fs::read_to_string(runtime().join("xmonad/_DESK"))?;
                 Ok(serde_json::from_str(&text)?)
             }
-            Niri => Ok(niri_desk(
-                &self.niri(env, json!("Outputs"))?["Outputs"],
-                &self.niri(env, json!("Workspaces"))?["Workspaces"],
-                &self.niri(env, json!("Windows"))?["Windows"],
-            )),
+            Niri => {
+                let mut desk = niri_desk(
+                    &self.niri(env, json!("Outputs"))?["Outputs"],
+                    &self.niri(env, json!("Workspaces"))?["Workspaces"],
+                    &self.niri(env, json!("Windows"))?["Windows"],
+                );
+                if self.captures(env)? {
+                    niri_shots(&mut desk);
+                }
+                Ok(desk)
+            }
             Hyprland => Ok(hypr_desk(
                 &self.hypr(env, "monitors")?,
                 &self.hypr(env, "workspaces")?,
@@ -315,6 +321,18 @@ impl Wm {
                 &self.hypr(env, "activewindow").unwrap_or(Value::Null),
             )),
         }
+    }
+    /// Asked once: a niri keeps its version for as long as it runs.
+    fn captures(self, env: &Env) -> io::Result<bool> {
+        static SAID: Mutex<Option<(PathBuf, bool)>> = Mutex::new(None);
+        let path = self.socket(env).unwrap_or_default();
+        let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, can)) = said.as_ref().filter(|(p, _)| *p == path) {
+            return Ok(*can);
+        }
+        let can = niri_captures(self.niri(env, json!("Version"))?["Version"].as_str().unwrap_or(""));
+        *said = Some((path, can));
+        Ok(can)
     }
     /// Every window, including scratchpads that are out of sight.
     pub fn windows(self, env: &Env) -> io::Result<Vec<Win>> {

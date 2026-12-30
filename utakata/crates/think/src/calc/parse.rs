@@ -592,6 +592,10 @@ impl Work<'_, '_> {
                 Ok(Val::Day(d))
             }
             T::Clock(c) => {
+                // "9:40 in Tokyo in Berlin" means 9:40 there, as "9:40 Tokyo in Berlin" does.
+                if self.peek() == Some(&T::Op("in")) && self.place_after(1) {
+                    self.i += 1;
+                }
                 if let Some(T::Place(p)) = self.peek() {
                     // "15:00 Tokyo" is a time there; the answer is the time here.
                     let p = *p;

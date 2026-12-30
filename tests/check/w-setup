@@ -101,7 +101,7 @@ tries cargo
 [ ! -e "$T/slow" ] || { awk '{ print $6 }' /proc/$$/stat >"$T/session"; sleep 60 & echo "$$ $!" >"$T/builds"; wait; }
 to=${CARGO_TARGET_DIR:-target}; while (($#)); do [ "$1" != --target-dir ] || to=$2; shift; done; to=$to/release; mkdir -p "$to"
 if [ "${PWD##*/}" = watari ]; then echo veil >"$to/libveil.so"; printf '#!/bin/sh\n# MINATO_GUARD\ntries "watari $1"\n' >"$to/watari"; chmod +x "$to/watari"
-else printf '#!/bin/sh\ntries "utakata $1"\necho "$@"\n' >"$to/utakata"; chmod +x "$to/utakata"; fi
+else n=${PWD##*/}; printf '#!/bin/sh\ntries "%s $1"\necho "$@"\n' "$n" >"$to/$n"; chmod +x "$to/$n"; fi
 P
 play gsettings <<'P'
 #!/usr/bin/env bash
@@ -148,7 +148,7 @@ cd "$from"; find . -type f ! -path './LICENSE*' ! -path './README*' ! -path './C
 P
 
 # A clone of this repo, with only the files the steps look at and one commit.
-for f in $(cat "$repo/stow-packages" "$repo/demo-packages") watari/greetd.toml watari/watari.desktop utakata/pkg keyd stow-packages demo-packages parts.toml .gitignore; do
+for f in $(cat "$repo/stow-packages" "$repo/demo-packages") watari/greetd.toml watari/watari.desktop utakata/pkg rokoku/pkg keyd stow-packages demo-packages parts.toml .gitignore; do
   mkdir -p "$d/$(dirname "$f")"; cp -R "$repo/$f" "$d/$(dirname "$f")/"
 done
 mkdir -p "$d/minato/pkg"; rm -rf "$d"/xmonad/.config/xmonad/{xmonad,xmonad-contrib,xmonad-extras,.stack-work}
@@ -169,7 +169,7 @@ echo mine >"$HOME/.config/btop/notes"; echo mine >"$HOME/.local/share/fonts/mine
 echo "'Somebody'" >"$t/gtk-cursor-theme"
 tree_ "$HOME" >"$t/home-before"; tree_ "$r" >"$t/root-before"
 
-setup packages minato watari utakata dotfiles || fail "a first setup ended with $?"
+setup packages minato watari utakata rokoku dotfiles || fail "a first setup ended with $?"
 [ -e "$t/has/pipewire-jack" ] || fail "pacman asks which jack, and offers the wrong one first"
 ! grep -E "^pacman -(S |U|R)" "$t/done" | grep -v -- --noconfirm || fail "pacman asks again after the yes to the step"
 fonts=$HOME/.local/share/fonts/ukiyo; mkdir -p "$fonts"/{nunito,bagelfatone,mochiypopone,mplusrounded1c}
@@ -467,7 +467,7 @@ command() { [ "$1 $2" != "-v $WITHOUT" ] && builtin command "$@"; }
 P
 without() { WITHOUT=$1 BASH_ENV=$t/without setup "${@:2}"; }
 tree_ "$r" >"$t/full"
-for one in "cargo watari" "cargo utakata" "cargo minato" "gcc vmware" "git xmonad" "bsdtar fonts" "stow dotfiles"; do
+for one in "cargo watari" "cargo utakata" "cargo rokoku" "cargo minato" "gcc vmware" "git xmonad" "bsdtar fonts" "stow dotfiles"; do
   # shellcheck disable=SC2086
   ! without $one && grep -q "^${one% *} is not installed. Run the step \"packages\" first" "$t/log" || fail "without ${one% *} the step ${one#* } does not say so"
 done
@@ -482,8 +482,8 @@ echo "ok: missing programs are named before a step begins"
 cat >"$t/no-sudo" <<'P'
 sudo() { echo "me is not in the sudoers file." >&2; return 1; }
 P
-rm -rf "$d"/{watari,utakata}/target
-for one in watari utakata minato; do
+rm -rf "$d"/{watari,utakata,rokoku}/target
+for one in watari utakata rokoku minato; do
   : >"$t/done"; ! BASH_ENV=$t/no-sudo setup $one && grep -q "Nothing was built" "$t/log" && [ ! -e "$d/$one/target" ] && ! grep -q makepkg "$t/done" || fail "$one is built for somebody who cannot install it"
 done
 cp -R "$d" "$t/a folder's"; ! "$t/a folder's/setup.sh" login vmware >"$t/log" 2>&1 </dev/null || fail "it took the step login for done without watari"
@@ -714,7 +714,7 @@ grep -q "\[ \] Two-in-one keys" "$t/log" && grep -q "\[x\] niri" "$t/log" || fai
 # The last desktop cannot be taken out; what is chosen is said again before it begins, and nothing is done after a no.
 : >"$t/done"; answers "$niri $hypr $xmo" 99 "" n | all_ || fail "after a no it ended with $?"
 grep -q "One desktop has to stay" "$t/log" && grep -q "There is no number 99" "$t/log" || fail "it takes away the last desktop, or a number that does not exist"
-for one in "Built here .*xmonad, Minato, Watari, Utakata" "Left out .*niri, Hyprland" "Room .*B.*free" "Time .*minutes" "Download .*[MG]B" "a login screen" "GTK programs take its fonts"; do grep -q "$one" "$t/log" || fail "before it begins it does not say: $one"; done
+for one in "Built here .*xmonad, Minato, Watari, Utakata, Rokoku" "Left out .*niri, Hyprland" "Room .*B.*free" "Time .*minutes" "Download .*[MG]B" "a login screen" "GTK programs take its fonts"; do grep -q "$one" "$t/log" || fail "before it begins it does not say: $one"; done
 ! grep -qv "sudo -k" "$t/done" || fail "it did something after a no: $(cat "$t/done")"
 [ ! -e "$whole/.config/watari/without" ] || fail "the choice is kept though nothing was begun"
 # Now with a failure in the middle.
@@ -779,22 +779,29 @@ all_ with clipboard-history </dev/null || fail "with clipboard-history ended wit
 mkdir -p "$whole/.local/share/utakata"; echo note >"$whole/.local/share/utakata/n"
 # For "watari update" the steps build into a folder: without sudo (with -n it is one of the strangers above that tries), and nothing that is installed changes.
 mkdir "$t/no"; printf '#!/bin/sh\ncase $1 in -k) ;; -n) exit 1 ;; *) echo "$*" >>"$T/asked" ;; esac\n' >"$t/no/sudo"; chmod +x "$t/no/sudo"
-into_() { PATH=$t/no:$PATH KAZAHANA_INTO=$t/made all_ packages minato watari utakata </dev/null; }
+into_() { PATH=$t/no:$PATH KAZAHANA_INTO=$t/made all_ packages minato watari utakata rokoku </dev/null; }
 # What is left out is not asked for either.
 echo clipboard-history >>"$whole/.config/watari/without"; rm "$t/has/cliphist"
 mkdir "$t/made"; (tree_ "$r"; tree_ "$whole") >"$t/full"
 rm "$t/has/cage"; ! into_ && grep -q "also needs these packages: cage$" "$t/log" && grep -q "go on with: watari update$" "$t/log" || fail "it does not say that the new version needs another package"; : >"$t/has/cage"
 into_ || fail "for an update it ended with $?"
 (tree_ "$r"; tree_ "$whole") | diff "$t/full" - || fail "building an update changed what is installed"; [ ! -e "$t/asked" ] || fail "building an update uses sudo: $(cat "$t/asked")"
-for one in local/bin/watari local/bin/utakata local/lib/watari/veil.so share/watari/island/greeter.qml; do [ -f "$t/made$r/usr/$one" ] || fail "an update is built without $one"; done
+for one in local/bin/watari local/bin/utakata local/bin/rokoku local/lib/watari/veil.so share/watari/island/greeter.qml; do [ -f "$t/made$r/usr/$one" ] || fail "an update is built without $one"; done
+# The Watari that updates asks for what it knows. A program that is newer comes along, unless it is left out.
+cp "$r/usr/local/bin/watari" "$t/watari"; printf '\nname = "utakata"\n' >>"$r/usr/local/bin/watari"
+along_() { rm -rf "$t/new"; PATH=$t/no:$PATH KAZAHANA_INTO=$t/new all_ packages watari </dev/null || fail "for an update by an older Watari it ended with $?"; [ -x "$t/new$r/usr/local/bin/rokoku" ]; }
+along_ || fail "an update does not bring a program that is new"; [ ! -e "$t/new$r/usr/local/bin/utakata" ] || fail "an update brings a program that its Watari knows and did not ask for"
+cp "$whole/.config/watari/without" "$t/without"; echo rokoku >>"$whole/.config/watari/without"; ! along_ || fail "an update brings a new program that is left out"; cp "$t/without" "$whole/.config/watari/without"
+echo 'name = "rokoku"' >>"$r/usr/local/bin/watari"; ! along_ || fail "an update brings the clock although its Watari knows it and did not ask"; cp "$t/watari" "$r/usr/local/bin/watari"
 # Once it is on, what is installed are links into it, and another version is kept.
 v=$r/usr/local/lib/kazahana; for one in 1 2; do mkdir -p "$v/$one"; cp -r "$t/made/." "$v/$one/"; done; ln -s 2 "$v/now"
 (cd "$t/made"; find ".$r/usr/local" -type f | cut -c2-; echo "$r/usr/share/watari/island") | while read -r f; do rm -rf "${f:?}"; ln -s "$v/now$f" "$f"; done
 gone_ utakata login-screen || fail "without utakata ended with $?"
+gone_ rokoku || fail "without rokoku ended with $?"; [ -z "$(find "$r/usr/local" -name '*rokoku*')" ] && [ ! -e "$d/rokoku/target" ] || fail "without rokoku something is left of it"
 [ -z "$(find "$r/usr/local" -name '*utakata*')" ] && [ ! -e "$d/utakata/target" ] && [ "$(cat "$whole/.local/share/utakata/n")" = note ] || fail "without utakata something is left of it, or its notes are gone"
 [ -z "$(find "$v" -name island)" ] && [ -f "$v/1$r/usr/local/bin/watari" ] || fail "going back to an older version would bring the login screen back, or that version is gone"
 [ ! -e "$t/on/greetd" ] && grep -q agreety "$r/etc/greetd/config.toml" && [ ! -e "$r/usr/share/watari/island" ] && [ -e "$r/usr/local/bin/watari" ] || fail "without the login screen it is still on, or the old settings of greetd are lost"
-all_ again </dev/null || fail "again ended with $?"; [ ! -e "$t/has/niri" ] && [ ! -e "$t/on/greetd" ] && [ -z "$(find "$r/usr/local" -name utakata)" ] || fail "an update brings back what is not wanted"
+all_ again </dev/null || fail "again ended with $?"; [ ! -e "$t/has/niri" ] && [ ! -e "$t/on/greetd" ] && [ -z "$(find "$r/usr/local" -name utakata -o -name rokoku)" ] || fail "an update brings back what is not wanted"
 echo "ok: without takes a part off the disk after one yes, never the last or the running desktop, and an update does not bring it back"
 echo "ok: for watari update it builds into a folder without sudo and changes nothing, and what an update installed goes too"
 
@@ -865,7 +872,7 @@ kit=$t/kit-home; mkdir -p "$kit/.local/share/fonts"; cp -r "$t/got" "$kit/.local
 for one in niri hyprland xdg-desktop-portal-hyprland cliphist keyd minato greetd cage slurp; do rm -f "${t:?}/has/$one"; done; rm -rf "${t:?}/on" "${d:?}"/{watari,utakata}/target; mkdir "$t/on"
 lacks_() { [ ! -e "$t/has/niri" ] && [ ! -e "$t/has/hyprland" ] && [ ! -e "$t/has/xdg-desktop-portal-hyprland" ] && [ ! -e "$kit/.config/niri" ] && [ ! -e "$kit/.config/hypr" ]; }
 : >"$t/done"; answers n | kit_ kit || fail "after a no the kit ended with $?"; [[ $(ends) == *"Nothing was done." ]] && [ ! -e "$kit/.config" ] && ! grep -qv "sudo -k" "$t/done" || fail "the kit did something after a no"
-for one in "XMonad Starter Kit" "Built here .*xmonad, Minato, Watari, Utakata" "Left out .*niri, Hyprland" "with niri" "a login screen" "Time .*minutes"; do grep -q "$one" "$t/log" || fail "before it begins the kit does not say: $one"; done
+for one in "XMonad Starter Kit" "Built here .*xmonad, Minato, Watari, Utakata, Rokoku" "Left out .*niri, Hyprland" "with niri" "a login screen" "Time .*minutes"; do grep -q "$one" "$t/log" || fail "before it begins the kit does not say: $one"; done
 ! grep -q "What do you want\|installed and stays" "$t/log" || fail "the kit asks what is given already, or names a desktop that is not here"
 # Cut off, and once more: it goes on, and with a desktop still left out.
 : >"$t/no-stack"; ! { answers "" | kit_ kit; } || fail "the kit took a failed build of xmonad for a good one"; rm "${t:?}/no-stack"

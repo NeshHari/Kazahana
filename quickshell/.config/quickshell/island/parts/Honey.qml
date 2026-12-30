@@ -100,10 +100,10 @@ Item {
 	}
 	property color was: colour
 	// The colour at its far end: the companion, for a hero.
-	readonly property color far: hero && ours ? Theme.alpha(Theme.companion, colour.a) : colour
+	readonly property color far: hero && ours && !(Theme.gilt && colour.a < 1) ? Theme.alpha(Theme.companion, colour.a) : colour
 	// Whether it has the accent. Only a hero needs to know, and one that moves: there are hundreds of these, and an accent
 	// that fades would ask all of them in every frame.
-	readonly property bool ours: (hero || pour.moving) && [Theme.accent, Theme.mark].some(
+	readonly property bool ours: (hero || pour.moving) && [Theme.accent, Theme.mark, Theme.dye].some(
 		c => Math.abs(c.r - colour.r) + Math.abs(c.g - colour.g) + Math.abs(c.b - colour.b) < 0.02
 	)
 	property color wasFar: far
@@ -172,6 +172,16 @@ Item {
 			orientation: Gradient.Horizontal
 			GradientStop { position: 0; color: root.colour }
 			GradientStop { position: 1; color: root.far }
+		}
+	}
+	// Where a wash cannot be in the accent, the accent goes round it as a line.
+	Loader {
+		active: Theme.gilt && root.colour.a < 1 && Qt.colorEqual(Qt.rgba(root.colour.r, root.colour.g, root.colour.b, 1), Theme.dye)
+		sourceComponent: Rectangle {
+			x: pour.x; y: pour.y; width: pour.width; height: pour.height; radius: Math.min(pour.radius, height / 2)
+			color: "transparent"; border { width: 1.5; color: Theme.accent }
+			opacity: pour.shown ? rim.value : 0; visible: opacity > 0
+			Spring { id: rim; to: pour.shown && !pour.moving ? 1 : 0; feel: Water.still; epsilon: 0.004 }
 		}
 	}
 	// Made the first time it moves, and kept.

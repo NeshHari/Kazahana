@@ -136,7 +136,7 @@ Item {
 		width: root.standing ? 30 : month.x + month.width + pad
 		height: root.standing ? 47 : root.large ? Math.round(root.type * 1.9) : 24
 		radius: root.round
-		color: Theme.mix(Theme.raised, Theme.accent, Theme.dim * (0.7 + lifted))
+		color: Theme.mix(Theme.raised, Theme.dye, Theme.steep * (0.7 + lifted))
 		Word {
 			id: week
 			text: page.told?.week[root.brief] ?? ""

@@ -22,3 +22,10 @@ function Entity:icon()
 	local icon = th.icon:match(self._file, { hovered = self._file.is_hovered })
 	return icon and icon.text .. " " or ""
 end
+
+-- Only the selected row is a pill. The rows in the other two columns have no ground of their own, and yazi would
+-- draw their round ends in the colour of the text: two loose half discs.
+local ends = Entity.style_rev
+function Entity:style_rev()
+	return self._file.in_current and ends(self) or nil
+end

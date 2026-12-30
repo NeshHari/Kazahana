@@ -16,6 +16,8 @@ Scope {
 	readonly property bool wanted: Desk.panel === "wallpapers"
 	property bool there: false
 	property var strand: null
+	// Only the bubbles and the wall, for a picture or a film of them: no words, no keys, no tick, no pointer.
+	property bool plain: false
 	// The strand that is still being made.
 	property var coming: null
 	// A strand dropped for another screen lives on for a moment and must not open too.
@@ -24,6 +26,7 @@ Scope {
 		Strand {
 			id: one
 			open: root.wanted && root.there && root.strand === one
+			plain: root.plain
 			onGone: if (root.strand === one) Qt.callLater(root.ended)
 		}
 	}
@@ -110,5 +113,6 @@ Scope {
 		// How many of the steps were drawn ahead.
 		function ready(): string { return (root.ready?.step ?? 0) + " of " + (root.ready?.things.length ?? 0); }
 		function frames(): int { return root.strand?.counted.frames ?? 0; }
+		function plain(on: bool): void { root.plain = on; }
 	}
 }

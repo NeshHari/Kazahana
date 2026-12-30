@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # A wallpaper bursts out of a bubble onto the wall and goes back into it: at the bubble's place and size, turned round halfway, and nothing of it is left.
-#   w-shabon-burst [first back turn other windows deep less quiet screens]
+#   w-shabon-burst [first back turn other windows plain deep less quiet screens]
 #   SCENES=open,back SPEED=0.12 SIZE=1280x800 FROM=640,400,200 w-shabon-burst film    one sheet of stills for each scene
 here=$(cd "$(dirname "$0")" && pwd); . "$here/common.sh"
-parts=("$@"); [ $# -gt 0 ] || parts=(first back turn other windows deep less quiet screens)
+parts=("$@"); [ $# -gt 0 ] || parts=(first back turn other windows plain deep less quiet screens)
 wall() { timeout 10 "$desk" run qs ipc -c island call wallpaper "$@"; }
 # The state of Wallpaper, for python: o is opening, e the edge, c the name of the picture, k how many are kept, d all of it.
 _wall() { wall state | python3 -c 'import json,sys; d=json.load(sys.stdin); o,e,k,c=d["opening"],d["edge"],d["kept"],d["current"].split("/")[-1]; sys.exit(0 if eval(sys.argv[1]) else 1)' "$1"; }
@@ -110,6 +110,10 @@ other() {
 }
 covered() { [[ $(colour) == *"(137,180,250"* ]]; }
 bared() { ! covered; }
+row() { timeout 10 "$desk" run qs ipc -c island call shabon state; }
+chosen() { row | python3 -c 'import json,sys; print(json.load(sys.stdin)["path"])'; }
+spilt() { [ "$(row | python3 -c 'import json,sys; print(json.load(sys.stdin)["spilt"])')" = "$1" ]; }
+tried() { key -M logo -M shift -k w -m shift -m logo; opened wallpapers; "$desk" keyed wallpapers; rest; key -k Right; rest; key -k space; rest; }
 windows() {
   to "$P/blue.png"
   QT_QUICK_BACKEND=software WINDOW_COLOUR="#89b4fa" "$desk" run setsid qs -p "$here/window.qml" >/dev/null 2>&1 &
@@ -117,8 +121,23 @@ windows() {
   # The bubble is hidden by the window: this only checks that it finishes and keeps one picture.
   wall open "$P/red.png" HEADLESS-1 420 470 150; is "o>0"; alone; is "o==1"
   wall back "$P/blue.png" HEADLESS-1 420 470 150; alone; is "o==0"
+  # Tried on in the row, the picture leaves its bubble only where the wall can be seen: not with a window behind it, but with one that is put away.
+  tried; spilt "" || fail "with a window behind it the bubble is empty: $(row)"; key -k Escape; opened ""; rest
+  key -M logo -k minus -m logo; wait_ bared || fail "the window is not put away"; rest
+  tried; wait_ spilt "$(chosen)" || fail "a window put away keeps the picture in its bubble: $(row)"; "$desk" shot "$out/tried.png"; key -k Escape; opened ""; rest
+  key -M logo -k equal -m logo; wait_ covered || fail "the window does not come back"; rest
   key -M logo -k c -m logo; wait_ bared || fail "the window does not close"; rest; wears blue
-  ok "it works behind windows too"
+  ok "it works behind windows too, and one put away is not in its way"
+}
+# For a picture of the row alone: below the bubbles there is only the darkened wall, here one plain blue, so each line of it has one colour.
+below() { "$desk" shot "$out/$1.png"; magick "$out/$1.png" -crop 1280x200+0+600 +repage -colorspace Gray -format '%[fx:int(1000*standard_deviation)]' info:; }
+plain() {
+  local with without; to "$P/blue.png"
+  key -M logo -M shift -k w -m shift -m logo; opened wallpapers; "$desk" keyed wallpapers; rest; with=$(below words)
+  timeout 10 "$desk" run qs ipc -c island call shabon plain true; rest; without=$(below plain)
+  [ "$with" -gt 30 ] && [ "$without" -le 6 ] || fail "below the bubbles the picture varies by $with with words and $without without"
+  timeout 10 "$desk" run qs ipc -c island call shabon plain false; rest; [ "$(below again)" = "$with" ] || fail "the words do not come back"
+  key -k Escape; opened ""; rest; ok "the row can be seen without its words, and they come back"
 }
 deep() {
   to "$P/blue.png"; key -M logo -M ctrl -k f -m ctrl -m logo; sleep 4.5; rest

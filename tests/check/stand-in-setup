@@ -19,6 +19,7 @@ for step; do case $step in
     put usr/local/lib/watari/veil.so "$v"; put usr/share/watari/island/greeter.qml "$v" ;;
   minato) put usr/bin/minato "echo WAYLAND_DISPLAY=x $v" ;;
   utakata) put usr/local/bin/utakata "echo utakata $v"; put "usr/local/share/only-$v" "$v" ;;
+  rokoku) put usr/local/bin/rokoku "echo rokoku $v" ;;
   xmonad)
     x=$here/xmonad/.config/xmonad
     # The stamp comes last, as it does there: what is newer was changed by somebody.

@@ -1,4 +1,4 @@
-# The steps "minato", "watari", "utakata" and "xmonad", each of which builds a program from the source in this folder.
+# The steps "minato", "watari", "utakata", "rokoku" and "xmonad", each of which builds a program from the source in this folder.
 # xmonad's own source is fetched first, and gets our patches.
 
 before_minato() {
@@ -51,6 +51,17 @@ after_utakata() {
 	aside "$utakata" finish bash >"$made"; place 644 "$made" /usr/local/share/bash-completion/completions/utakata
 	aside "$utakata" finish zsh >"$made"; place 644 "$made" /usr/local/share/zsh/site-functions/_utakata
 	rm "$made"
+}
+
+build_rokoku() {
+	wants cargo
+	# --target-dir, because your own cargo settings may name another, and then an old build from here would be installed.
+	apart "$here/rokoku" cargo build --release --locked --target-dir "$here/rokoku/target"
+}
+after_rokoku() {
+	place 755 "$here/rokoku/target/release/rokoku" /usr/local/bin/rokoku
+	place 644 "$here/rokoku/pkg/rokoku.desktop" /usr/local/share/applications/rokoku.desktop
+	place 644 "$here/rokoku/pkg/rokoku.svg" /usr/local/share/icons/hicolor/scalable/apps/rokoku.svg
 }
 
 # tree FOLDER PATCH: the git tree hash of the commit in FOLDER with the patch applied

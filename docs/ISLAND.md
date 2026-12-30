@@ -126,7 +126,7 @@ Of the programs in the tray three are shown, and the others tuck away by themsel
 
 **Time is water in a round glass.** The wet part of the wall is the share, and half is a level line. A timer runs out: it swings a little with the seconds, what you add is poured in, and in its last ten seconds it rocks to and fro until the last drop falls. A focus session is a tide: it comes in slowly until the ring closes, and its break is the ebb. Paused, the water lies flat. In To-dos each one done falls in as a drop and makes the day's pool rise. In the bar the glass is too small for waves, so there it moves only when something happens to it, and in a timer's last seconds.
 
-**Point at a workspace** to see small live pictures of its windows, also on a workspace that is hidden. You can drag a program's icon to another workspace. On niri the windows are boxes with icons, because niri 26.04 cannot take a picture of a window without putting it on your clipboard.
+**Point at a workspace** to see small live pictures of its windows, also on a workspace that is hidden. You can drag a program's icon to another workspace. On niri this needs 26.12 or newer. An older one cannot take a picture of a window without putting it on your clipboard, so there they are boxes with icons.
 
 ## How it moves and sounds
 

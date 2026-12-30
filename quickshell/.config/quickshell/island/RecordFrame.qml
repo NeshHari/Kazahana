@@ -37,7 +37,7 @@ PanelWindow {
 	readonly property var offers: {
 		const mine = Desk.on(screen);
 		return [
-			...(Desk.ws[mine?.ws]?.wins ?? []).filter(w => w.w).sort((a, b) => (b.focus ?? false) - (a.focus ?? false)).map(
+			...Desk.seen(mine?.ws).filter(w => w.w).sort((a, b) => (b.focus ?? false) - (a.focus ?? false)).map(
 				w => Sums.within({ x: w.x - screen.x, y: w.y - screen.y, width: w.w, height: w.h }, width, height, 1)
 			).filter(r => r.width >= 32 && r.height >= 32),
 			{ x: 0, y: 0, width: width, height: height }];

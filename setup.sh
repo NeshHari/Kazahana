@@ -29,6 +29,7 @@
 # minato      builds Minato, the compositor that xmonad runs on
 # watari      builds Watari, which starts the desktops and moves between them
 # utakata     builds Utakata, the scratchpad
+# rokoku      builds Rokoku, the clock that shows how long something has run
 # dotfiles    links the configs into your home with stow; never overwrites a file
 # fonts       downloads the themes' fonts and all the sets of "watari fonts"
 #             (about 40 MB) into ~/.local/share/fonts/ukiyo, and checks their
@@ -134,7 +135,7 @@ if [[ ! -e $here/parts.toml || ! -e $here/setup/work.sh ]]; then
 fi
 if ((EUID == 0)); then echo "Run this as yourself, not as root: it asks for your password when it needs it."; exit 1; fi
 
-names="packages quickshell minato watari utakata dotfiles fonts xmonad vmware keys login demo rex remove"
+names="packages quickshell minato watari utakata rokoku dotfiles fonts xmonad vmware keys login demo rex remove"
 steps=()
 case ${1-} in
 	"" | kit | again | choose | without | with) ;;
@@ -179,6 +180,8 @@ done
 if ((${#rest[@]} == 0)); then exit; fi
 steps=("${rest[@]}")
 
+# An update also brings the programs that are new.
+if [[ -n $into_folder && -e /usr/local/bin/watari && " ${steps[*]} " == *" watari "* ]]; then read -ra steps <<<"${steps[*]} $(new_steps | tr '\n' ' ')"; fi
 # What belongs to the packages but is built here.
 asked_for_quickshell=
 if [[ " ${steps[*]} " == *" quickshell "* ]]; then [[ -n $full ]] || asked_for_quickshell=1

@@ -83,6 +83,7 @@ impl Place {
         for (step, is) in [
             ("minato", self.root.join("usr/bin/minato")),
             ("utakata", self.root.join("usr/local/bin/utakata")),
+            ("rokoku", self.root.join("usr/local/bin/rokoku")),
             ("fonts", self.data.join("fonts/ukiyo")),
         ] {
             if is.exists() {
@@ -160,6 +161,7 @@ impl Place {
         for (step, name, file, args) in [
             ("minato", "Minato", "usr/bin/minato", "--headless -c true"),
             ("utakata", "Utakata", "usr/local/bin/utakata", "version"),
+            ("rokoku", "Rokoku", "usr/local/bin/rokoku", "version"),
             ("xmonad", "xmonad", "home/compiled", "--check"),
         ] {
             if steps.contains(&step) {

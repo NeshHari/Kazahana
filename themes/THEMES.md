@@ -40,33 +40,33 @@ The WCAG 2 contrast of each theme, measured by `themes/build`, which stops if on
 
 | Colour | On | Needs | Has |
 |---|---|---|---|
-| text `#ebe3d2` | ground `#07131c` | 7:1 | 14.70:1 |
-| text `#ebe3d2` | terminal `#07131c` | 7:1 | 14.70:1 |
-| text `#ebe3d2` | surface `#122634` | 7:1 | 12.16:1 |
-| soft `#b9b1a2` | ground `#07131c` | 4.5:1 | 8.82:1 |
-| soft `#b9b1a2` | surface `#122634` | 4.5:1 | 7.30:1 |
-| error `#f08069` | ground `#07131c` | 4.5:1 | 7.15:1 |
-| warning `#ecd386` | ground `#07131c` | 4.5:1 | 12.72:1 |
-| success `#97cd8c` | ground `#07131c` | 4.5:1 | 10.21:1 |
-| focus `#ecd386` | ground `#07131c` | 3:1 | 12.72:1 |
-| faint `#556e80` | ground `#07131c` | 2.5:1 | 3.51:1 |
-| text on it `#07131c` | accent `#ecd386` | 4.5:1 | 12.72:1 |
+| text `#efe5d2` | ground `#041228` | 7:1 | 14.98:1 |
+| text `#efe5d2` | terminal `#041228` | 7:1 | 14.98:1 |
+| text `#efe5d2` | surface `#132c51` | 7:1 | 11.16:1 |
+| soft `#bfb59f` | ground `#041228` | 4.5:1 | 9.20:1 |
+| soft `#bfb59f` | surface `#132c51` | 4.5:1 | 6.85:1 |
+| error `#ff795b` | ground `#041228` | 4.5:1 | 7.25:1 |
+| warning `#fecb45` | ground `#041228` | 4.5:1 | 12.33:1 |
+| success `#95d873` | ground `#041228` | 4.5:1 | 11.00:1 |
+| focus `#fecb45` | ground `#041228` | 3:1 | 12.33:1 |
+| faint `#4b6a97` | ground `#041228` | 2.5:1 | 3.39:1 |
+| text on it `#041228` | accent `#fecb45` | 4.5:1 | 12.33:1 |
 
 ## Ukiyo, by day (`ukiyo-light`)
 
 | Colour | On | Needs | Has |
 |---|---|---|---|
-| text `#2b2830` | ground `#f3ecdf` | 7:1 | 12.34:1 |
-| text `#2b2830` | terminal `#faf6ee` | 7:1 | 13.45:1 |
-| text `#2b2830` | surface `#faf6ee` | 7:1 | 13.45:1 |
-| soft `#423e48` | ground `#f3ecdf` | 4.5:1 | 8.87:1 |
-| soft `#423e48` | surface `#faf6ee` | 4.5:1 | 9.67:1 |
-| error `#b3321f` | ground `#f3ecdf` | 4.5:1 | 5.27:1 |
-| warning `#6c5400` | ground `#f3ecdf` | 4.5:1 | 6.15:1 |
-| success `#2e7343` | ground `#f3ecdf` | 4.5:1 | 4.90:1 |
-| focus `#b3321f` | ground `#f3ecdf` | 3:1 | 5.27:1 |
-| faint `#8a848d` | ground `#f3ecdf` | 2.5:1 | 3.10:1 |
-| text on it `#f3ecdf` | accent `#b3321f` | 4.5:1 | 5.27:1 |
+| text `#1c1c2c` | ground `#f7efde` | 7:1 | 14.66:1 |
+| text `#1c1c2c` | terminal `#fdf9f0` | 7:1 | 15.96:1 |
+| text `#1c1c2c` | surface `#fdf9f0` | 7:1 | 15.96:1 |
+| soft `#393748` | ground `#f7efde` | 4.5:1 | 10.12:1 |
+| soft `#393748` | surface `#fdf9f0` | 4.5:1 | 11.02:1 |
+| error `#c52904` | ground `#f7efde` | 4.5:1 | 4.97:1 |
+| warning `#886600` | ground `#f7efde` | 4.5:1 | 4.65:1 |
+| success `#136b2d` | ground `#f7efde` | 4.5:1 | 5.79:1 |
+| focus `#c52904` | ground `#f7efde` | 3:1 | 4.97:1 |
+| faint `#7e7d8b` | ground `#f7efde` | 2.5:1 | 3.53:1 |
+| text on it `#f7efde` | accent `#c52904` | 4.5:1 | 4.97:1 |
 
 ## Rosé Pine (`rose-pine`)
 

@@ -12,6 +12,8 @@ import qs.seseragi
 Item {
 	id: root
 	property bool open: false
+	// Without the words, the keys, the tick and the pointer (Shabon.qml).
+	property bool plain: false
 	signal gone()
 
 	// The window it hangs in, and that window's screen.
@@ -93,7 +95,7 @@ Item {
 	function behind(b: var): bool {
 		const bar = Activities.bar, m = bar?.mine;
 		return !!m && (
-			Desk.ws[m.ws]?.wins.some(w => w.x < m.x + b.x && w.y < m.y + b.y && w.x + w.w > m.x + b.x && w.y + w.h > m.y + b.y) ?? false
+			Desk.seen(m.ws).some(w => w.x < m.x + b.x && w.y < m.y + b.y && w.x + w.w > m.x + b.x && w.y + w.h > m.y + b.y)
 		);
 	}
 	function put() {
@@ -253,10 +255,13 @@ Item {
 		visible: veil.value > 0
 		opacity: veil.value
 		gradient: Gradient {
-			GradientStop { position: 0; color: root.dark(0.6, 0.56, 0.86) }
-			GradientStop { position: 0.62; color: root.dark(0.72, 0.6, 0.97) }
-			GradientStop { position: 0.8; color: root.dark(0.96, 0.14, 1) }
-			GradientStop { position: 1; color: root.dark(0.99, 0.03, 1) }
+			id: shades
+			// Without words there is nothing to read on it, and the wallpaper keeps its colours.
+			readonly property color light: root.dark(0.34, 0.31, 0.6)
+			GradientStop { position: 0; color: root.plain ? shades.light : root.dark(0.6, 0.56, 0.86) }
+			GradientStop { position: 0.62; color: root.plain ? shades.light : root.dark(0.72, 0.6, 0.97) }
+			GradientStop { position: 0.8; color: root.plain ? shades.light : root.dark(0.96, 0.14, 1) }
+			GradientStop { position: 1; color: root.plain ? shades.light : root.dark(0.99, 0.03, 1) }
 		}
 	}
 
@@ -286,7 +291,7 @@ Item {
 			if (was !== over && was >= 0) strand.poke(was, x, y, 0);
 			if (over >= 0) strand.poke(over, x, y, -0.4);
 		}
-		cursorShape: drags ? Qt.ClosedHandCursor : over >= 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
+		cursorShape: root.plain ? Qt.BlankCursor : drags ? Qt.ClosedHandCursor : over >= 0 ? Qt.PointingHandCursor : Qt.ArrowCursor
 		onExited: hover(0, 0)
 		onPressed: e => {
 			from = Qt.point(e.x, e.y);
@@ -409,7 +414,7 @@ Item {
 		anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
 		height: root.height * 0.27
 		opacity: Math.max(0, veil.value * 2 - 1)
-		visible: opacity > 0
+		visible: opacity > 0 && !root.plain
 		enabled: root.open
 		Column {
 			visible: root.n > 0

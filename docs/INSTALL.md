@@ -8,8 +8,8 @@ You need Arch Linux, or Arch Linux ARM, already installed and online, and an ord
 
 | | |
 | --- | --- |
-| Download | about 1.3 GB: 800 MB of packages, the rest mostly Haskell's compiler |
-| Room | about 10.6 GB: 4.7 GB of packages, 0.8 of it pacman's downloads, 4.2 GB for xmonad and its compiler, the rest for the other builds. On ARM about 4 GB more while Ghostty is built, which are free again afterwards |
+| Download | about 1.4 GB: 800 MB of packages, the rest mostly Haskell's compiler |
+| Room | about 11.0 GB: 4.7 GB of packages, 0.8 of it pacman's downloads, 4.2 GB for xmonad and its compiler, the rest for the other builds. On ARM about 4 GB more while Ghostty is built, which are free again afterwards |
 | Time | Roughly 20 to 30 minutes on an ordinary PC with 4 processors, which is an estimate. Measured on a fresh x86_64 Arch: 31 minutes with 4 slow processors (a Xeon at 2.2 GHz), and 5 minutes on a fast rented machine (a Ryzen 9 9950X) whose package mirror was already warm. The 31 minutes include building Quickshell, which is only needed when Arch's own was made for an older Qt. On ARM Ghostty is built too: the Starter Kit took 23 minutes in a virtual machine with 4 processors on an Apple M5 Max, the last 12 of them for Ghostty alone |
 | Memory | 8 GB is comfortable. With less, fewer programs are built at once |
 
@@ -36,7 +36,7 @@ It asks no list of parts, says what it will do, and asks once whether to begin. 
 
 **Everything it asks comes first**, in this order:
 
-1. **What do you want?** A list with xmonad, niri, Hyprland, Utakata, the clipboard history, the login screen and the two-in-one keys. A number takes one out or puts it back, Enter goes on. All are on but the two-in-one keys, which change the keyboard everywhere. One desktop always stays. The widgets are not in this list: you take those out later, in the island's settings.
+1. **What do you want?** A list with xmonad, niri, Hyprland, Utakata, Rokoku, the clipboard history, the login screen and the two-in-one keys. A number takes one out or puts it back, Enter goes on. All are on but the two-in-one keys, which change the keyboard everywhere. One desktop always stays. The widgets are not in this list: you take those out later, in the island's settings.
 2. **Only if it concerns you:** whether it may replace PulseAudio with PipeWire, and what to do with settings of your own that are in the way.
 3. **Begin?** Before that it says what it will install, how much it downloads, how much room it takes and how much there is, and about how long it takes. Until you say yes nothing is changed.
 4. **Your password,** once, through `sudo` itself. The setup never sees it. sudo forgets it when the setup ends, and programs that are being built or downloaded cannot use it.
@@ -52,7 +52,7 @@ Then it works alone, and you can leave. Each step has a line that says what it i
 
 ## The first start
 
-The setup's last line says what to do now: restart, if the kernel was updated or the login screen is new, or else log in on a text console (Ctrl+Alt+F2 opens one) and run `watari run`. If the desktop still needs a step, that line names it. The desktop runs without `utakata`, `fonts`, `keys` and `login`.
+The setup's last line says what to do now: restart, if the kernel was updated or the login screen is new, or else log in on a text console (Ctrl+Alt+F2 opens one) and run `watari run`. If the desktop still needs a step, that line names it. The desktop runs without `utakata`, `rokoku`, `fonts`, `keys` and `login`.
 
 **Never used a desktop like this?** Read [the first hour](FIRST-HOUR.md): eight keys, and how to get out of anything. **Super+Shift+/** shows every key. Some pages and the list of keys write them short, with M for Super, S for Shift, C for Ctrl and M1 for Alt: M-S-/ is that same key.
 
@@ -77,6 +77,7 @@ The whole setup, with all three desktops, was last run on ARM before Minato was 
 | `minato` | builds the compositor, which draws the windows where xmonad puts them |
 | `watari` | builds the program that starts the desktops and moves between them |
 | `utakata` | builds the scratchpad |
+| `rokoku` | builds the clock that shows how long something has run |
 | `dotfiles` | links the settings into your home folder, and sets the fonts of GTK programs. `remove` restores the old ones |
 | `fonts` | downloads the fonts of the themes, about 40 MB |
 | `xmonad` | fetches, patches and builds xmonad, xmonad-contrib and xmonad-extras. The longest step. It stops if there is an xmonad config in `~/.xmonad`, because xmonad would use that one; `./setup.sh` offers to put it aside |

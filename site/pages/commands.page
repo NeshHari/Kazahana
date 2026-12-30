@@ -2,8 +2,8 @@ title: Command line
 short: Commands
 group: Every day
 order: 350
-says: Everything that can be scripted: `watari`, `utakata`, `xmonad --send` and the island's IPC.
-find: terminal cli watari utakata xmonad send script shell ipc
+says: Everything that can be scripted: `watari`, `utakata`, `rokoku`, `xmonad --send` and the island's IPC.
+find: terminal cli watari utakata rokoku clock stopwatch timer xmonad send script shell ipc
 ---
 ## watari
 
@@ -66,3 +66,17 @@ utakata export --all --out all.tar
 ```
 
 `utakata help` lists the rest. Refer to [Utakata](utakata) for the syntax.
+
+## rokoku
+
+Rokoku is a clock in its own window. It shows hours, minutes and seconds since you started it, and follows the theme.
+
+```sh
+rokoku            # opens it, and starts it if it has never run
+rokoku restart    # from 00:00:00
+rokoku toggle     # stops it, or goes on
+rokoku time       # prints the time
+rokoku quit       # ends it; the time is kept, and goes on if it was running
+```
+
+In the window {=Space} or a click stops it and goes on, and {=R} starts anew.

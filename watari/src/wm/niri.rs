@@ -65,9 +65,11 @@ pub fn niri_desk(outputs: &Value, spaces: &Value, wins: &Value) -> Value {
                     w["id"].as_u64(),
                 )
             });
-            let screen = screens.iter().find(|x| x["ws"] == json!(i));
+            let shown = screens.iter().find(|x| x["ws"] == json!(i));
             let home = named.iter().position(|o| o["name"] == s["output"]);
-            let near = screen.map_or_else(Vec::new, |x| niri_near(&mine, x));
+            // Where it lies, or would if its workspace were shown.
+            let screen = home.map(|i| &screens[i]);
+            let near = shown.map_or_else(Vec::new, |x| niri_near(&mine, x));
             let list: Vec<Value> = mine
                 .iter()
                 .map(|w| {
@@ -143,13 +145,27 @@ pub fn niri_desk(outputs: &Value, spaces: &Value, wins: &Value) -> Value {
     json!({"screens": screens, "focus": focus, "layout": "Scroll", "ws": ws, "app": app})
 }
 
+/// Whether this niri can take a picture of one window: 26.12 is the first that has the protocols.
+pub(super) fn niri_captures(version: &str) -> bool {
+    let mut parts = version.split(['.', ' ']).map(|n| n.parse::<u32>().unwrap_or(0));
+    (parts.next().unwrap_or(0), parts.next().unwrap_or(0)) >= (26, 12)
+}
+/// The name under which a picture of a window can be asked for. In ext_foreign_toplevel_list_v1 niri
+/// calls it by the number it has here (`to_protocol_identifier` in niri's src/window/mapped.rs).
+pub(super) fn niri_shots(desk: &mut Value) {
+    let spaces = desk["ws"].as_array_mut().into_iter().flatten();
+    for w in spaces.filter_map(|s| s["wins"].as_array_mut()).flatten() {
+        w["shot"] = w["id"].clone();
+    }
+}
+
 /// Between tiles and around them, as config.kdl has it.
 const GAP: f64 = 10.0;
 /// The width the island keeps free on the left, when it stands there (Bar.qml).
 const RAIL: f64 = 46.0;
 
-/// Where the tiles of a workspace ought to be. niri gives the size and the column of each, but
-/// not how far the row has been scrolled. Assumed is: as far as it takes to see the focused
+/// Where the tiles of a workspace ought to be. Before 26.12 niri gives the size and the column of
+/// each, but not how far the row has been scrolled. Assumed is: as far as it takes to see the focused
 /// column, coming from the left. The tiles reach down to the bottom of the screen.
 fn niri_near(wins: &[&Value], screen: &Value) -> Vec<(Value, Value)> {
     let n = |v: &Value| v.as_f64().unwrap_or(0.0);
@@ -299,6 +315,15 @@ mod tests {
                 ..Win::default()
             }]
         );
+    }
+    #[test]
+    fn pictures_only_from_a_niri_that_takes_them() {
+        let can = ["26.12 (1a2b3c4)", "26.12.1 (x)", "27.04 (x)"];
+        assert!(can.iter().all(|v| niri_captures(v)));
+        assert!(!["26.04 (x)", "25.11.1", "", "next"].iter().any(|v| niri_captures(v)));
+        let mut d = json!({"ws": [{"wins": [{"id": "7"}]}, {"wins": []}]});
+        niri_shots(&mut d);
+        assert_eq!(d["ws"][0]["wins"][0]["shot"], "7");
     }
     #[test]
     fn no_two_workspaces_of_niri_have_one_name() {

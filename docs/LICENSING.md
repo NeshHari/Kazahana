@@ -5,7 +5,7 @@ texts themselves. Nobody who wrote it is a lawyer.
 
 | What | Licence | Its text |
 | --- | --- | --- |
-| **All code of our own**: Minato, Watari, Utakata, Seseragi, Suikin, the island, the scripts, settings, themes, checks and docs, and whatever no other line here names | GPL-3.0-or-later | [LICENSE](../LICENSE) |
+| **All code of our own**: Minato, Watari, Utakata, Rokoku, Seseragi, Suikin, the island, the scripts, settings, themes, checks and docs, and whatever no other line here names | GPL-3.0-or-later | [LICENSE](../LICENSE) |
 | `patches/` and `xmonad/`, which build on xmonad | BSD-3-Clause | [patches/LICENSE](../patches/LICENSE), [xmonad/LICENSE](../xmonad/LICENSE) |
 | **The finished pictures**: the still wallpapers in `wallpapers/wallpapers/` and their small copies in `site/assets/walls/` and the island's `door/small/`, the banners, social card, diagram and animations in `docs/art/`, the screenshots in `docs/shots/` | CC BY-SA 4.0 | [wallpapers/LICENSE](../wallpapers/LICENSE), the same in `docs/art/` and `docs/shots/` |
 | The name Kazahana, the logo and Enaga the bird as its mascot | not given with any of these | [BRANDING.md](../BRANDING.md) |

@@ -11,17 +11,17 @@ function xw_colours --on-variable xw_theme --description 'The colours of the the
         set bat xw-light
         set pager "delta --line-numbers --navigate --hyperlinks --minus-style='syntax #f1d3db' --minus-emph-style='syntax #ebadbc' --plus-style='syntax #dce7db' --plus-emph-style='syntax #c0d6bd' --file-style='13 bold' --file-decoration-style='#bcc0cc ul' --hunk-header-style='file line-number syntax' --hunk-header-decoration-style='#ccd0da box'"
     case ukiyo
-        set colours normal=ebe3d2 command=70afe9 param=e4b9ab keyword=c5b8ff quote=97cd8c redirection=ffa2c3 end=eea25e error=f08069 gray=556e80 comment=738b9d operator=ffa2c3 escape=e4b9ab autosuggestion=556e80 cancel=f08069 cwd=ecd386 user=8dd2c0 host=70afe9 option=8dd2c0
-        set hover 1b3547; set soft 738b9d; set text ebe3d2
-        set fzf "--height 40% --color=bg+:#1b3547,spinner:14,hl:14,fg:#ebe3d2,header:#b9b1a2,info:#738b9d,pointer:13,marker:14,fg+:#ebe3d2,prompt:13,hl+:13,border:#556e80,label:#ebe3d2"
+        set colours normal=efe5d2 command=69a6ff param=f0b3a4 keyword=ceb5ff quote=95d873 redirection=ff9abd end=ff9e4d error=ff795b gray=4b6a97 comment=6e89b1 operator=ff9abd escape=f0b3a4 autosuggestion=4b6a97 cancel=ff795b cwd=fecb45 user=6ae2c0 host=69a6ff option=6ae2c0
+        set hover 1e3b67; set soft 6e89b1; set text efe5d2
+        set fzf "--height 40% --color=bg+:#1e3b67,spinner:14,hl:14,fg:#efe5d2,header:#bfb59f,info:#6e89b1,pointer:13,marker:14,fg+:#efe5d2,prompt:13,hl+:13,border:#4b6a97,label:#efe5d2"
         set bat xw-ukiyo
-        set pager "delta --line-numbers --navigate --hyperlinks --minus-style='syntax #2c2428' --minus-emph-style='syntax #523635' --plus-style='syntax #1b2d2c' --plus-emph-style='syntax #2f473b' --line-numbers-zero-style='#556e80' --line-numbers-minus-style='#f08069' --line-numbers-plus-style='#97cd8c' --file-style='13 bold' --file-decoration-style='#2a475b ul' --hunk-header-style='file line-number syntax' --hunk-header-decoration-style='#1b3547 box'"
+        set pager "delta --line-numbers --navigate --hyperlinks --minus-style='syntax #2c2230' --minus-emph-style='syntax #543338' --plus-style='syntax #182e32' --plus-emph-style='syntax #2d493d' --line-numbers-zero-style='#4b6a97' --line-numbers-minus-style='#ff795b' --line-numbers-plus-style='#95d873' --file-style='13 bold' --file-decoration-style='#2f5183 ul' --hunk-header-style='file line-number syntax' --hunk-header-decoration-style='#1e3b67 box'"
     case ukiyo-light
-        set colours normal=2b2830 command=28418b param=ad6457 keyword=6456b1 quote=2e7343 redirection=95366b end=a54e2f error=b3321f gray=8a848d comment=726c76 operator=95366b escape=ad6457 autosuggestion=8a848d cancel=b3321f cwd=6c5400 user=195b54 host=28418b option=195b54
-        set hover ddd5c6; set soft 726c76; set text 2b2830
-        set fzf "--height 40% --color=bg+:#ddd5c6,spinner:14,hl:14,fg:#2b2830,header:#423e48,info:#726c76,pointer:13,marker:14,fg+:#2b2830,prompt:13,hl+:13,border:#8a848d,label:#2b2830"
+        set colours normal=1c1c2c command=133daa param=b05649 keyword=7741bc quote=136b2d redirection=a7135d end=983803 error=c52904 gray=7e7d8b comment=656473 operator=a7135d escape=b05649 autosuggestion=7e7d8b cancel=c52904 cwd=886600 user=096558 host=133daa option=096558
+        set hover e2d4bc; set soft 656473; set text 1c1c2c
+        set fzf "--height 40% --color=bg+:#e2d4bc,spinner:14,hl:14,fg:#1c1c2c,header:#393748,info:#656473,pointer:13,marker:14,fg+:#1c1c2c,prompt:13,hl+:13,border:#7e7d8b,label:#1c1c2c"
         set bat xw-ukiyo-light
-        set pager "delta --line-numbers --navigate --hyperlinks --minus-style='syntax #efd7cd' --minus-emph-style='syntax #e3b7ac' --plus-style='syntax #dde4d6' --plus-emph-style='syntax #c1d1be' --file-style='13 bold' --file-decoration-style='#cdc5b7 ul' --hunk-header-style='file line-number syntax' --hunk-header-decoration-style='#ddd5c6 box'"
+        set pager "delta --line-numbers --navigate --hyperlinks --minus-style='syntax #f4d8ca' --minus-emph-style='syntax #ebb6a4' --plus-style='syntax #dce5d5' --plus-emph-style='syntax #bbd1b9' --file-style='13 bold' --file-decoration-style='#d0bea1 ul' --hunk-header-style='file line-number syntax' --hunk-header-decoration-style='#e2d4bc box'"
     case rose-pine
         set colours normal=e0def4 command=3e8fb0 param=ebbcba keyword=c4a7e7 quote=95b1ac redirection=ebbcba end=ee9f82 error=eb6f92 gray=6e6a86 comment=908caa operator=ebbcba escape=ebbcba autosuggestion=6e6a86 cancel=eb6f92 cwd=f6c177 user=9ccfd8 host=3e8fb0 option=9ccfd8
         set hover 33304a; set soft 908caa; set text e0def4

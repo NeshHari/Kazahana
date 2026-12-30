@@ -43,6 +43,7 @@ Rectangle {
 | **[Seseragi](../seseragi)** | the murmur of a small stream | the fluid motion engine behind everything that moves |
 | **[Suikin](../suikin)** (水琴) | a jar buried in a garden, in which drops of water ring | the engine behind everything that sounds: `watari sounds`, M-C-S-s |
 | **[Utakata](../utakata)** | bubbles on water, and so what doesn't last | the scratchpad: `utakata`, M-C-n |
+| **[Rokoku](../rokoku)** (漏刻) | the water clock by which Japan first told the time | the clock that shows how long something has run: `rokoku` |
 | **Shabon** (シャボン) | soap bubbles | the wallpapers to choose from: M-S-w |
 | **Shibuki** (飛沫) | the spray of a wave that breaks | the splash of a new accent: M-C-a |
 | **Uneri** | a swell, a long wave | the ring that moves with the music: M-C-r |

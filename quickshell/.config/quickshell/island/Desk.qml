@@ -59,6 +59,9 @@ Singleton {
 	property bool ready: false
 	readonly property var here: screens[focus] ?? null
 	readonly property var windows: [].concat(...ws.map((w, i) => w.wins.map(x => Object.assign({ ws: i, wsName: w.name }, x))))
+	// The windows of a workspace that can be seen on it. Those put away (Super+-) are still in its list,
+	// with the place they had, but hide nothing.
+	function seen(i: int): var { return (ws[i]?.wins ?? []).filter(w => !w.min); }
 	// A workspace's name as a title: its config writes it small.
 	function titled(name: string): string { return name.replace(/^./, c => c.toUpperCase()); }
 	readonly property var active: windows.find(w => w.focus) ?? null
@@ -205,14 +208,29 @@ Singleton {
 	property bool asked: false
 	property bool signed: false
 	onLeavesChanged: if (!leaves) asked = signed = false
+	// Where that is said, on all screens together, and whether nothing but the windows was to be seen before: the
+	// bar knows (Bar.qml). Watari hears it, for a window may only glide as its picture without a card in it.
+	property bool clear: false
+	property bool bare: false
+	property rect sign
 	function leaving(to: string) {
+		bare = to !== "" && clear;
 		if (to && panel && panel !== "desktops") close();
 		leaves = to;
 		asked = to !== "";
 	}
 	// Nothing came of it, and nobody said so.
 	Timer { running: root.leaves !== ""; interval: 8000 * (Number(Quickshell.env("WATARI_SLOW")) || 1); onTriggered: root.leaves = "" }
-	Socket { path: root.runtime + "/watari/leaves.sock"; connected: root.asked && root.signed; onError: {} }
+	Socket {
+		path: root.runtime + "/watari/leaves.sock"
+		connected: root.asked
+		// The first at once, the other when it can be read.
+		readonly property bool there: connected && root.signed
+		function say(line: string) { write(line + "\n"); flush(); }
+		onConnectedChanged: if (connected) say(root.bare ? "bare" : "over")
+		onThereChanged: if (there) Qt.callLater(() => say([root.sign.x, root.sign.y, root.sign.width, root.sign.height].map(Math.round).join(" ")))
+		onError: {}
+	}
 	// The curtain of this screen has drawn the picture (Curtain.qml).
 	function stood(screen: ShellScreen) { if (isHere(screen)) covers(); }
 	Process {
@@ -275,11 +293,14 @@ Singleton {
 
 	// Keys that were pressed, the last few, each on its line with its moment:
 	// "launcher @1700000000000". Two close together are both there.
+	// Only the island hears them (shell.qml). Uneri and the lock are programs of their own with this in them too:
+	// one key would mute and unmute, and take two screenshots.
+	property bool hears: false
 	Watched {
 		property double last: 0
 		property double born: 0
 		Component.onCompleted: if (!born) born = Date.now()
-		path: root.words
+		path: root.hears ? root.words : ""
 		onLoaded: {
 			// The first reading may come before this is complete, so it is noted here.
 			if (!born) born = Date.now();

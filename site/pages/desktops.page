@@ -28,7 +28,7 @@ Switching restarts your programs, except for whatever runs in a terminal. If a p
 | **Tabs within a tile** | yes | tabbed columns | groups |
 | **Configuration** | Haskell | KDL, reloaded on save | Lua |
 | **User config** | [a module and two lines](config#adding-a-part) | `~/.config/niri/own.kdl` | `~/.config/hypr/own.lua` |
-| **Window previews in the bar** | yes | boxes with icons | yes |
+| **Window previews in the bar** | yes | yes, from 26.12 on | yes |
 | **Restart after a crash** | by a supervisor, and locked if it was locked | by Watari | by Watari |
 
 Bindings that are missing on one of them are marked in the [key list](keys), along with what they do instead.

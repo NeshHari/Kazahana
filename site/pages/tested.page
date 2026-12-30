@@ -75,7 +75,7 @@ None of this has been tested:
 
 - With two GPUs, only one is used.
 - No tearing for games and no HDR. VRR and 10-bit colour are implemented, but unconfirmed for lack of hardware that supports them.
-- niri cannot capture a window without also writing it to the clipboard, so window previews there are boxes with icons.
+- Window previews on niri need niri 26.12 or newer. An older one cannot capture a window without also writing it to the clipboard, so they are boxes with icons.
 - `setup.sh` is for Arch Linux only. The Rust and QML parts can be built separately on other distributions.
 - Umbriel is planned as a fourth desktop and not included yet.
 

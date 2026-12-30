@@ -9,7 +9,7 @@ says where to change what.
 Nobody takes your X11 kit away. It stays whole on its branch, `x11`, and its last state has the tag `x11-last`. Nothing here changes a
 desktop that you already run.
 
-**Look first, change over later.** This is the first release, so try it in a virtual machine or on a spare computer before you change over.
+**Look first, change over later.** This is an early version, so try it in a virtual machine or on a spare computer before you change over.
 [WAYLAND-STATUS.md](../WAYLAND-STATUS.md) says what was tried and what was not.
 
 ## What is the same

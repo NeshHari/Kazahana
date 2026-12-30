@@ -61,8 +61,17 @@ pub fn ui(words: &str) -> io::Result<()> {
 }
 /// The same for the island of a desktop that is not that of this process.
 pub fn tell(wm: Wm, env: &Env, words: &str) -> io::Result<()> {
-    let path = if wm == Xmonad { runtime().join("xmonad/_ISLAND") } else { file("ui", env) };
+    let path = words_of(wm, env);
     write(&path, &queue(&fs::read_to_string(&path).unwrap_or_default(), words, now_ms()))
+}
+fn words_of(wm: Wm, env: &Env) -> PathBuf {
+    if wm == Xmonad { runtime().join("xmonad/_ISLAND") } else { file("ui", env) }
+}
+/// Called once this desktop is gone. The next one may have a display of the same name, and its island takes
+/// what was asked for a moment ago as meant for itself: the card with the desktops, open for an instant, had
+/// the keyboard there, and Hyprland then refused every change of focus while the windows were put in order.
+pub fn forget(wm: Wm, env: &Env) {
+    let _ = write(&words_of(wm, env), "");
 }
 /// The last eight requests, a line for each with its time, so that the island misses none
 /// when two come close together. No two have the same time. xmonad writes the file in the

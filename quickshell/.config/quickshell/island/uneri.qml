@@ -32,7 +32,7 @@ ShellRoot {
 			return JSON.stringify({
 				ground: String(Theme.base), first: win.first, moving: uneri.moving, sounds: uneri.sounds, frames: win.frames, accent: String(Theme.accent), ring: String(uneri.color),
 				crest: String(uneri.crest), title: name.text, artist: by.text, began: all.began, tells: tells.value, cover: Music.own,
-				wall: wall.visible ? wall.source.toString() : "", lost: wall.lost, hears: Hearing.hears
+				wall: wall.visible ? wall.source.toString() : "", lost: wall.lost, hears: Hearing.hears, hyper: Desk.hyper
 			});
 		}
 		function hear(line: string): void { uneri.hear("[" + line.replace(/ /g, ",") + "]"); }

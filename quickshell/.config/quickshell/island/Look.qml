@@ -61,12 +61,19 @@ QtObject {
 		const ground = breathe(roles.ground ?? "#11111b"), from = lightness(ground),
 			need = Math.abs(lightness(breathe(roles.raised ?? "#181825")) - from) + pointedStep;
 		let part = leastTint;
-		while (part < 0.4 && Math.abs(lightness(mix(ground, goal, part)) - from) < need) part += 0.01;
+		while (part < 0.4 && Math.abs(lightness(mix(ground, dye, part)) - from) < need) part += 0.01;
 		return part;
 	}
+	// Gold ink on indigo paper, a vermilion seal on white. A thin layer of an accent is not always that accent: gold on
+	// Ukiyo's indigo is olive, and vermilion on its paper salmon. A theme can name one of its colours for the washes
+	// (`gilt` in themes/*.toml): what is chosen has that colour then, and the accent lies on it pure, as a line, a sign
+	// or a filled drop, never thinned.
+	readonly property bool gilt: !!colours[data.gilt]
+	// What a wash is made of: the accent, or that colour.
+	readonly property color dye: gilt ? colours[data.gilt] : goal
 	readonly property var papers: {
 		const ground = breathe(roles.ground ?? "#11111b");
-		return [ground, breathe(roles.raised ?? "#181825"), mix(ground, goal, tint)];
+		return [ground, breathe(roles.raised ?? "#181825"), mix(ground, dye, tint)];
 	}
 	function readable(colour: color, need: real, on: var): color {
 		const to = Qt.color(lightTheme ? "#000000" : "#ffffff"), all = on ?? papers;
@@ -136,12 +143,12 @@ QtObject {
 		});
 		return near;
 	}
-	property color mark: readable(goal, 4.5, [...marked, mix(breathe(roles.surface ?? "#1e1e2e"), goal, dim)])
+	property color mark: readable(goal, 4.5, [...marked, mix(breathe(roles.surface ?? "#1e1e2e"), dye, steep)])
 	// The same on a quiet button under the pointer, which has a little more of the accent. Taken from
 	// `goal`, not `mark`: `mark` is still fading while the theme changes, and this would lag behind it.
 	property color pressed: readable(
 		goal, 4.5,
-		[...marked, mix(breathe(roles.surface ?? "#1e1e2e"), goal, dim), mix(breathe(roles.surface ?? "#1e1e2e"), goal, dim * 1.35)]
+		[...marked, mix(breathe(roles.surface ?? "#1e1e2e"), dye, steep), mix(breathe(roles.surface ?? "#1e1e2e"), dye, steep * 1.35)]
 	)
 	// The red of an urgent notification, readable on that notification's own red light.
 	property color overUrgent: {
@@ -149,7 +156,7 @@ QtObject {
 		return readable(own, 4.5, [base, raised].map(c => mix(c, own, lightTheme ? 0.2 : 0.24)));
 	}
 	// The last is the chosen one in a row of parts on a card (stream/Clock.qml): the row has a little of the text in it.
-	readonly property var marked: [...papers, mix(papers[1], goal, dim), mix(mix(papers[1], text, 0.055), goal, dim)]
+	readonly property var marked: [...papers, mix(papers[1], dye, steep), mix(mix(papers[1], text, 0.055), dye, steep)]
 	property color overAccent: {
 		// The ground, or, where that is too close to the accent, the surface or a dark ink.
 		const ground = roles.ground ?? "#11111b";
@@ -167,13 +174,16 @@ QtObject {
 		if (!lightTheme) return leastDim;
 		const under = breathe(roles.surface ?? "#1e1e2e"), most = lightness(breathe(roles.raised ?? "#181825")) - 0.02;
 		let part = leastDim;
-		while (part < 0.3 && lightness(mix(under, goal, part)) > most) part += 0.01;
+		while (part < (gilt ? 0.6 : 0.3) && lightness(mix(under, dye, part)) > most) part += 0.01;
 		return part;
 	}
+	// How much of `dye` is in `quiet`: a ground near the card's own has to be stronger than the accent would be.
+	readonly property real steep: gilt && !lightTheme ? 0.4 : dim
 	// The ground of a switch that is on, solid, so that on and off differ at a glance, and the
 	// symbol on it.
-	readonly property color lively: mix(raised, accent, lightTheme ? 0.34 : 0.45)
-	readonly property color overLively: readable(goal, 4.5, [mix(papers[1], goal, lightTheme ? 0.34 : 0.45)])
+	readonly property real live: gilt ? 1 : lightTheme ? 0.34 : 0.45
+	readonly property color lively: mix(raised, accent, live)
+	readonly property color overLively: gilt ? overAccent : readable(goal, 4.5, [mix(papers[1], goal, live)])
 
 	readonly property var fontSets: data.fontSets ?? []
 	readonly property string fontsFor: lightTheme ? data.pair ?? data.name ?? "" : data.name ?? ""

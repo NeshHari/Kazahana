@@ -93,8 +93,19 @@ impl Work<'_, '_> {
             Val::Q(_) | Val::Text(..) => return Err(Stop::Bad),
         })
     }
+    /// A place comes `n` tokens on, and "in" or "to" another place after it.
+    pub(super) fn place_after(&self, n: usize) -> bool {
+        matches!(
+            (self.next_is(n), self.next_is(n + 1), self.next_is(n + 2)),
+            (Some(T::Place(_)), Some(T::Op("in" | "to" | "as")), Some(T::Place(_)))
+        )
+    }
     /// What comes after "in".
     pub(super) fn turn(&mut self, v: Val) -> Got<Val> {
+        // "now in Tokyo in Berlin": only the last place counts, as the time in between is not one of ours.
+        while self.place_after(0) {
+            self.i += 2;
+        }
         if let Some(T::Place(p)) = self.peek() {
             let p = *p;
             self.i += 1;

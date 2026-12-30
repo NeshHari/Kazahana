@@ -1,5 +1,5 @@
-"""Yazi's status line draws no half disc in the colour of the text: yazi-ends.py CONFIG FOLDER. The rounded
-ends belong to the words on the accent, which is colour 13. Prints each other end, and fails if there is one."""
+"""Yazi draws no half disc in the colour of the text: yazi-ends.py CONFIG FOLDER. The rounded ends belong to the
+words on the accent, which is colour 13. If the first thing in the folder is a folder, its first row in the preview counts too. Prints each other end, and fails if there is one."""
 import fcntl, os, pty, re, select, struct, sys, termios, time
 
 config, folder = sys.argv[1:]
@@ -9,7 +9,7 @@ if pid == 0:
     os.execvp("yazi", ["yazi", folder])
 fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 1000, 480))
 said, until = b"", time.monotonic() + 8
-while time.monotonic() < until and "-rw" not in re.sub(r"\x1b\[[\d;:]*m", "", said.decode(errors="replace")):
+while time.monotonic() < until and not re.search("[d-]rw", re.sub(r"\x1b\[[\d;:]*m", "", said.decode(errors="replace"))):
     if select.select([fd], [], [], 0.2)[0]:
         new = os.read(fd, 65536)
         said += new

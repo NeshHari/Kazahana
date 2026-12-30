@@ -104,7 +104,7 @@ Singleton {
 	// curtain waits for nothing else (`awaited`). The last few turns are for what is hidden (`unseen`), as most widgets
 	// are: they come one by one when the curtain has gone and nothing moves. Whatever is shown before that has the new
 	// look at once.
-	readonly property int seen: 48
+	readonly property int seen: 49
 	readonly property int turns: seen + 3
 	readonly property bool dressing: waits !== null || turned % turns > 0 && turned % turns < seen
 	property bool awaited: false
@@ -248,7 +248,12 @@ Singleton {
 	property color pressed: of(18).pressed
 	property color overUrgent: of(19).overUrgent
 	property color overAccent: of(20).overAccent
-	readonly property color picked: alpha(accent, wash)
+	// What a wash is made of: the accent, or, where a thin layer of that would be muddy, another colour (Look.qml, `gilt`).
+	property color dye: of(48).dye
+	readonly property bool gilt: of(48).gilt
+	readonly property real steep: of(48).steep
+	Behavior on dye { ColorAnimation { duration: root.fade } }
+	readonly property color picked: alpha(dye, wash)
 	// `tint`, fading along with the accent.
 	readonly property real tint: of(21).tint
 	property real wash: tint
@@ -264,7 +269,7 @@ Singleton {
 	property color companion: of(23).beside
 	property color companionMark: of(24).companionMark
 	readonly property real dim: of(25).dim
-	readonly property color quiet: alpha(accent, dim)
+	readonly property color quiet: alpha(dye, steep)
 	property color lively: of(26).lively
 	property color overLively: of(27).overLively
 	// The glow below the hero: its colour and its strength.

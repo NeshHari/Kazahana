@@ -21,7 +21,7 @@ struct Look {
 }
 
 /// Programs, what they are for, and the step of setup.sh that installs them.
-const PROGRAMS: [(&str, &str, &str); 23] = [
+const PROGRAMS: [(&str, &str, &str); 24] = [
     ("grim", "the picture held between two desktops, and screenshots", "packages"),
     ("wlr-randr", "the scale of xmonad's screens", "packages"),
     ("wl-paste", "the clipboard's history", "packages"),
@@ -45,6 +45,7 @@ const PROGRAMS: [(&str, &str, &str); 23] = [
     ("brightnessctl", "the brightness of a laptop's screen", "packages"),
     ("gammastep", "warmer colours in the evening", "packages"),
     ("utakata", "the scratchpad", "utakata"),
+    ("rokoku", "the clock that counts", "rokoku"),
 ];
 
 const LOOKS: &[Look] = &[
@@ -352,7 +353,7 @@ fn programs() -> Found {
         .iter()
         .filter(|(p, ..)| {
             !found(p)
-                && !(*p == "utakata" && crate::without::out(p))
+                && !(matches!(*p, "utakata" | "rokoku") && crate::without::out(p))
                 && !(*p == "cliphist" && crate::without::out("clipboard-history"))
         })
         .collect();

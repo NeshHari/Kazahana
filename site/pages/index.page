@@ -81,14 +81,14 @@ Kazahana has {count parts} parts. Its wallpapers, effects and sounds are [code, 
 | --- | --- |
 | **OS** | Arch Linux or Arch Linux ARM, already installed. `setup.sh` does not support other distributions |
 | **Computer** | ARM or x86_64. 8 GB of memory is comfortable. Laptops, and Intel and AMD graphics, are [not tested yet](tested) |
-| **Disk** | about 10.6 GB, and a 1.3 GB download |
+| **Disk** | about 11.0 GB, and a 1.4 GB download |
 | **Time** | 20 to 30 minutes on an ordinary PC. It asks everything first, then works alone |
 | **Rollback** | `./setup.sh remove` uninstalls it and lists what is left. [Uninstalling](install#uninstalling) |
 
-[Install it](install), then learn the [eight keys](first-hour) to get around on day one. The [changelog](changelog) has everything in the first release.
+[Install it](install), then learn the [eight keys](first-hour) to get around on day one. The [changelog](changelog) says what is new in each version.
 
 ::act dark garyu | M-<Escape>
 
 ## Status
 
-Version 0.1.0 is the first release. The desktop has run on eight real NVIDIA cards, beside Intel and AMD processors, but not on AMD or Intel graphics yet. Refer to [test coverage](tested) for the details, and to the [installation](install) for what it takes.
+Kazahana is young: the first version came out on 28 December 2026. The desktop has run on eight real NVIDIA cards, beside Intel and AMD processors, but not on AMD or Intel graphics yet. Refer to [test coverage](tested) for the details, and to the [installation](install) for what it takes.

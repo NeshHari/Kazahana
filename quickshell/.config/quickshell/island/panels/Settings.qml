@@ -536,7 +536,7 @@ Item {
 		radius: Theme.round.card
 		// It begins in the colour of the highlight on its line, and fades into the ground.
 		drawn: moving
-		color: Theme.mix(Theme.base, Theme.accent, Theme.tint * Math.max(0, 1 - shown)); Item {
+		color: Theme.mix(Theme.base, Theme.dye, Theme.tint * Math.max(0, 1 - shown)); Item {
 		id: sheet
 		implicitWidth: view.width; implicitHeight: view.height
 		// Keeps its rows while it closes.
