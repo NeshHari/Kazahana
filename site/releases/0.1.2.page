@@ -1,0 +1,18 @@
+title: 0.1.2
+date: 2027-01-01
+---
+On xmonad, programs can go fullscreen by themselves, and the setup is more careful with the login screen.
+
+### Fixed
+
+- **Fullscreen on xmonad:** a program that asks for the whole screen after it has opened now gets it, such as a video in the browser, F11 or mpv. When it's done, its window goes back to its tile, or to its place if it floated. Before, only {M-S-f} worked.
+- xmonad: a program's own minimise button works. {M-=} brings the window back.
+- xmonad with two monitors: a dialog opens in the middle of its window, also while you are on the other monitor.
+- Today drew the sun of your weather place in that place's time. If it's in another time zone, the sun is now left out.
+- `setup.sh`: if Quickshell can't start, greetd and its settings are left alone. Before, you could end up with a black login screen. With another login screen in use, such as SDDM, they aren't touched either.
+- `setup.sh`: if it goes on after a stop and the disk has too little room left, Enter no longer goes on. It asks first.
+- `watari doctor` names the screens that stay dark on xmonad because they are on a second graphics card, and says how to try that card.
+
+### Known Limits
+
+- xmonad: while a floating window is above a fullscreen one, the bar stays visible.

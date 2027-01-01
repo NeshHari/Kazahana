@@ -218,7 +218,7 @@ The compiler and every library come from the snapshot in `stack.yaml`, {version 
 
 ::: customs
 Put together | MyPart MyCheck MyCommands MyKeys MyKeyList MyOwnKeys
-Windows and layouts | MyLayouts MyTiles MyRound MyManagement MyWindows MyPlaces MyEverywhere MyFocus MyMax MyLone MyMouse MyEdges MyNumbers MyScratchpads
+Windows and layouts | MyLayouts MyTiles MyRound MyManagement MyWindows MyPlaces MyEverywhere MyFocus MyFullscreen MyMax MyLone MyMouse MyEdges MyNumbers MyScratchpads
 Workspaces and screens | MyWorkspaces MyScreen MyDesktops MyCrossing
 Look | MyDecorations MyEffects MyAir MyAccent MyCatppuccin MyMotion MyLayoutRoom
 Menus, keys and programs | MyIsland MyBar MyDesk MyAsk MyChords MySearch MyHyper MyPrograms MyTerminal MyStartupApps

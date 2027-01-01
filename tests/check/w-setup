@@ -124,7 +124,11 @@ while [ "$1" != -o ]; do shift; done; echo library >"$2"
 P
 # ghostty is among these so that the setup does not build it on ARM.
 play sync <<<'#!/bin/sh'
-for one in greetd cage keyd qs fc-cache python3 bsdtar ghostty; do play "$one" <<<'#!/bin/sh'; done
+for one in greetd cage keyd fc-cache python3 bsdtar ghostty; do play "$one" <<<'#!/bin/sh'; done
+play qs <<'P'
+#!/bin/sh
+[ "$1" != -p ] || echo "it starts"
+P
 # The Stack that is there is new enough, unless $T/stack-is says another version.
 play stack <<'P'
 #!/bin/sh
@@ -344,10 +348,15 @@ echo "ok: remove names the packages that only a build needed"
 
 # Another login screen is in use.
 setup packages watari || fail "a setup after the removal ended with $?"; : >"$t/other-login"
-! setup login && grep -q "greetd could not be turned on" "$t/log" && ! grep -q "Another login" "$t/log" || fail "it mentions another login screen where there is none"
+tree_ "$r/etc/greetd" >"$t/before-login"
 mkdir -p "$r/etc/systemd/system"; ln -s /usr/lib/systemd/system/sddm.service "$r/etc/systemd/system/display-manager.service"
 setup login && grep -q "Another login screen is in use, sddm, and stays" "$t/log" && [ ! -e "$t/on/greetd" ] || fail "it does not say that another login screen stays"
-rm -r "$t/other-login" "$r/etc/systemd"; took || fail "remove ended with $?"
+tree_ "$r/etc/greetd" | cmp -s - "$t/before-login" || fail "with sddm on it changed greetd's settings"
+rm -r "$r/etc/systemd"; mkdir -p "$r/etc/systemd/system/multi-user.target.wants"; ln -s /usr/lib/systemd/system/ly@.service "$r/etc/systemd/system/multi-user.target.wants/ly@tty2.service"
+setup login && grep -q "in use, ly@tty2, and stays" "$t/log" && grep -q "only looks in /usr/share" "$t/log" || fail "it does not see that ly is on"
+rm -r "$r/etc/systemd"
+! setup login && grep -q "greetd could not be turned on" "$t/log" && ! grep -q "Another login" "$t/log" || fail "it mentions another login screen where there is none"
+rm "$t/other-login"; took || fail "remove ended with $?"
 
 # keyd and greetd were on before us: they stay on.
 : >"$t/on/keyd"; : >"$t/on/greetd"; : >"$t/runs-keyd"; setup packages watari keys login || fail "keys and login ended with $?"; : >"$t/done"
@@ -596,14 +605,17 @@ rm "$t/bin/mktemp"
 echo "ok: a Quickshell that was built but not installed is kept, comes without a debug package, and is built from the source that fits Arch's checksum"
 
 # In the step packages it comes last. If the build fails but Arch's own Quickshell starts, the setup goes on.
-rm "$t/fits"; : >"$t/broken"; : >"$t/has/quickshell"
 play qs <<<'#!/bin/sh
 tries "qs $1"
 case $* in *--version*) [ -e "$T/fits" ] || echo "  Qt: 6.12.1 (built against 6.12.0)" ;; *) [ ! -e "$T/starts" ] || echo "it starts" ;; esac'
+tree_ "$r/etc/greetd" >"$t/before-login"
+! setup login && grep -q "Quickshell does not start" "$t/log" || fail "it put a broken Quickshell on the login screen"
+rm "$t/fits"; : >"$t/broken"; : >"$t/has/quickshell"
+! setup packages login && grep -q "does not start with the Qt" "$t/log" && grep -q "Not begun because of that: Login screen" "$t/log" || fail "login did not wait for Quickshell"
+tree_ "$r/etc/greetd" | cmp -s - "$t/before-login" && [ ! -e "$t/on/greetd" ] || fail "without Quickshell it changed greetd"
 : >"$t/starts"; mkdir -p "$r/sys/class/bluetooth/hci0"; rm -f "$t/on/bluetooth"
-setup packages || fail "a failed build of Quickshell stops the setup although Arch's own starts: $?"
+setup packages login && [ -e "$t/on/greetd" ] || fail "a failed build of Quickshell stops login although Arch's own starts"
 [ -e "$t/on/bluetooth" ] && grep -q "the setup goes on with it" "$t/log" && tail -1 "$t/log" | grep -q "Build it when you can: .*/setup.sh quickshell$" || fail "it does not say that Arch's own is used, or what is left to do: $(tail -3 "$t/log")"
-rm "$t/starts"; ! setup packages && grep -q "does not start with the Qt" "$t/log" || fail "it accepts a Quickshell that does not start"
 rm -r "$r/sys" "$t/broken"
 echo "ok: if Quickshell cannot be built but Arch's own starts, the setup goes on and says what is left to do"
 
@@ -725,7 +737,13 @@ grep -qx niri "$whole/.config/watari/without" && grep -qx hyper-keys "$whole/.co
 [ ! -e "$whole/.config/niri" ] || fail "the settings of a desktop that is not wanted were linked"
 [ "$(sed -n 2p "$d/.setup/left")" = xmonad ] || fail "it does not remember that only xmonad is left: $(cat "$d/.setup/left")"
 ! grep -q "Compiling\|Connection refused" "$t/log" || fail "what the compilers say is on the screen"
-# Again: it goes on there and asks nothing else.
+: >"$t/small"; answers "" | all_ || fail "after Enter it ended with $?"
+grep -q "more than is free" "$t/log" && [[ $(ends) == *"Nothing was done." ]] && [ ! -e "$d/.setup/tight" ] || fail "with too little room Enter goes on"
+answers n | all_ && [[ $(ends) == *"Nothing was done." ]] || fail "with too little room n goes on"
+answers c "" n | all_ || fail "choosing anew ended with $?"
+grep -q "What do you want" "$t/log" && [ -s "$d/.setup/left" ] || fail "with too little room c does not let one choose anew"
+# With room again, even if a previous run left its warning behind.
+rm "$t/small"; : >"$d/.setup/tight"
 rm "${t:?}/no-stack"; : >"$t/done"; : >"$t/tried"; answers "" | all_ || fail "going on ended with $?"
 grep -q "goes on where it stopped" "$t/log" && ! grep -q "What do you want" "$t/log" && ! grep -qx cargo "$t/tried" && ! grep -q makepkg "$t/done" || fail "it does what is done already a second time, or asks again"
 [[ $(ends) == *"Start the machine again: the login screen"* ]] && [ ! -e "$d/.setup/left" ] || fail "after everything is done it says: $(ends)"

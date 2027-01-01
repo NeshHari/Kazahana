@@ -23,10 +23,11 @@ import Custom.MyPart
 import Data.Char (isDigit)
 import Data.List (find)
 import Data.Map.Strict qualified as M
+import Data.Monoid (All (..))
 import Data.Set qualified as Set
 import XMonad
 import XMonad.Actions.GroupNavigation (Direction (History), nextMatch)
-import XMonad.Actions.Minimize (maximizeWindow, withMinimized)
+import XMonad.Actions.Minimize (maximizeWindow, minimizeWindow, withMinimized)
 import XMonad.Actions.RotSlaves (rotSlavesDown, rotSlavesUp)
 import XMonad.Actions.SwapPromote (masterHistoryHook, swapHybrid)
 import XMonad.Hooks.UrgencyHook (readUrgents)
@@ -126,9 +127,19 @@ mainPart = (part "main place") {changed = masterHistoryHook}
 -- | Picking a window in the island also brings it back if it was put away: ewmh only
 -- focuses it, and does nothing if it has the focus already. And when a window
 -- closes, the focus can land on one that is put away, so move it to a visible one.
+-- A program's own button for it does what M-- does.
 awayPart :: Part
-awayPart = (part "windows put away") {hears = [("_NET_ACTIVE_WINDOW", back)], changed = shown}
+awayPart = (part "windows put away") {hears = [("_NET_ACTIVE_WINDOW", back)], happens = asked, changed = shown}
   where
+    asked event = case event of
+      -- a second time it would forget where the window floated
+      WindowMinimizeRequested w -> All True <$ whenX (isClient w <&&> XS.gets (notElem w . minimizedStack)) (putAway w)
+      _ -> pure (All True)
+    -- Another window that is in use stays so.
+    putAway w = do
+      used <- gets (W.peek . windowset)
+      minimizeWindow w
+      whenJust used $ \u -> when (u /= w) $ windows (W.focusWindow u)
     back ws = case ws of
       w : _ -> XS.gets minimizedStack >>= mapM_ comeTo . filter (calledSo w)
       [] -> pure ()

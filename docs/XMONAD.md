@@ -210,7 +210,7 @@ A program that reads the file late sees only the last state. This lists the prog
 | `_NET_CLOSE_WINDOW ID` | close it |
 | `_NET_WM_DESKTOP ID N` | move it to workspace N, counted from 0 |
 | `_NET_CURRENT_DESKTOP N` | show workspace N |
-| `_NET_WM_STATE ID toggle _NET_WM_STATE_FULLSCREEN` | fullscreen; also `add` and `remove` |
+| `_NET_WM_STATE ID add _NET_WM_STATE_FULLSCREEN` | give that window the whole screen, as if its program had asked; `remove` puts it back where it was |
 | `_XW_FOCUS toggle` | deep focus; also `in`, `out`, and `again` after its size was changed |
 | `_XW_CALM on` | less motion: windows move without springs; `off` turns the springs on again |
 | `XMONAD_COMMAND NAME WORDS` | anything in the list of Super+Alt+X; the names are in `Custom/MyCommands.hs` |

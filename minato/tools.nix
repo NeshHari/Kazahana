@@ -1,6 +1,6 @@
 # What minato/check needs beyond tests/check/tools.nix: programs for screens, night light, idle
-# time, recording and X11, and a browser with the portal and PipeWire to share a screen
-# (checks/portal).
+# time, recording and X11, a browser (checks/browser), and the portal and PipeWire to share a
+# screen with it (checks/portal).
 #   nix-build minato/tools.nix -o minato/.tools
 let pkgs = import (import ../tests/nixpkgs.nix) { };
 in pkgs.symlinkJoin {

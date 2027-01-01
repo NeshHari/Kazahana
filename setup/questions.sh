@@ -181,6 +181,7 @@ plan() {
 	echo "  Time           about $minutes minutes, longer if the machine or the network is slow"
 	echo "  Details        in $work/log"
 	free="$(free_room "$here")"
+	rm -f "${work:?}/tight"
 	if ((room > free)); then
 		: >"$work/tight"
 		echo
@@ -215,7 +216,11 @@ whole_setup() {
 			if [[ $commit != "$(this_version)" ]]; then every_step; fi
 			plan
 			echo
-			read -rp "Enter goes on, c lets you choose anew, n stops: " answer || return 1
+			if [[ -e $work/tight ]]; then
+				rm -f "${work:?}/tight"
+				read -rp "c lets you choose anew, n stops. Go on all the same? [y/N] " answer || return 1
+				answer="${answer:-n}"
+			else read -rp "Enter goes on, c lets you choose anew, n stops: " answer || return 1; fi
 			case $answer in "" | [yY]*) mode=on ;; [cC]*) mode=choose kit= ;; *) return 1 ;; esac
 		else
 			if [[ -n $kit ]]; then say "The XMonad Starter Kit: Kazahana with xmonad as its only desktop, from $here"
@@ -235,7 +240,7 @@ whole_setup() {
 			# The list of what you do without is needed to know the steps, so it is only tried here.
 			(
 				without_file="$work/try"
-				mkdir -p "$work"; : >"$without_file"; rm -f "${work:?}/tight"
+				mkdir -p "$work"; : >"$without_file"
 				for name in "${chosen_out[@]}"; do leave_out "$name"; done
 				every_step
 				printf '%s\n' "${steps[@]}" >"$work/steps"

@@ -521,22 +521,54 @@ fn card() -> Found {
         .collect();
     if all.is_empty() {
         return wrong(
-            "none found, so the processor draws everything",
-            "In VMware: ./setup.sh vmware. Otherwise install the driver for your card",
+            "none found in /dev/dri, so no desktop can use a screen",
+            "Check that the driver for your card is loaded. In a virtual machine, check its display settings too",
         );
     }
     let open = |p: &PathBuf| fs::OpenOptions::new().read(true).write(true).open(p).is_ok();
     if let Some(wrong) = nvidia(Path::new("/sys")) {
         return Err(wrong);
     }
-    if all.iter().any(open) {
-        Ok(String::new())
-    } else {
+    if !all.iter().any(open) {
         wrong(
             "you have no access to it, so the screen is dark for a moment between two desktops",
             "Log in at the machine itself, not over the network",
         )
+    } else if crate::without::out("xmonad") {
+        // Hyprland and niri use every card.
+        Ok(String::new())
+    } else {
+        // it may be a name that stays the same after a restart, as in /dev/dri/by-path
+        let chosen = var("MINATO_CARD").map(|c| fs::canonicalize(&c).map_or(c, |p| p.display().to_string()));
+        other_screens(Path::new("/sys"), chosen.as_deref())
     }
+}
+
+/// Minato tries the boot card first, then the others by name, until one has a screen.
+fn other_screens(sys: &Path, chosen: Option<&str>) -> Found {
+    let drm = sys.join("class/drm");
+    let mut screens = vec![];
+    for e in fs::read_dir(&drm).into_iter().flatten().flatten() {
+        let name = e.file_name();
+        let Some((card, plug)) = name.to_str().and_then(|s| s.split_once('-')) else { continue };
+        if !card.strip_prefix("card").is_some_and(|n| n.parse::<u32>().is_ok()) {
+            continue;
+        }
+        if fs::read_to_string(e.path().join("status")).is_ok_and(|s| s.trim() == "connected") {
+            let boot = fs::read_to_string(drm.join(card).join("device/boot_vga")).is_ok_and(|s| s.trim() == "1");
+            screens.push((!boot, format!("/dev/dri/{card}"), plug.to_string()));
+        }
+    }
+    screens.sort();
+    let Some((_, first, _)) = screens.first() else { return Ok(String::new()) };
+    let here = chosen.unwrap_or(first);
+    let mut there = screens.iter().filter(|(_, card, _)| card != here).peekable();
+    let Some((_, other, _)) = there.peek().copied() else { return Ok(String::new()) };
+    let dark = there.map(|(_, card, plug)| format!("{plug} on {card}")).collect::<Vec<_>>().join(", ");
+    wrong(
+        format!("Minato drives one card. With {here} these screens stay dark: {dark}"),
+        format!("To try another card from a text console: MINATO_CARD={other} watari run xmonad"),
+    )
 }
 
 /// An NVIDIA card without NVIDIA's own driver, or without its mode setting: with both, its device
@@ -575,6 +607,35 @@ mod tests {
         let command = "/a folder/setup.sh packages fonts dotfiles utakata";
         assert_eq!(to_do(command, Some(40)), command);
         assert_eq!(to_do(&format!("So it goes: {command}"), Some(40)), format!("So it goes:\n      {command}"));
+    }
+    #[test]
+    fn minato_drives_the_screens_of_one_card() {
+        let sys = std::env::temp_dir().join(format!("watari-screens-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&sys);
+        let drm = sys.join("class/drm");
+        let plug = |name: &str, state: &str| {
+            fs::create_dir_all(drm.join(name)).unwrap();
+            fs::write(drm.join(name).join("status"), state).unwrap();
+        };
+        assert!(other_screens(&sys, None).is_ok());
+        plug("card1-eDP-1", "connected\n");
+        plug("card1-DP-1", "connected\n");
+        plug("card10-HDMI-A-1", "disconnected\n");
+        assert!(other_screens(&sys, None).is_ok());
+        plug("card10-HDMI-A-1", "connected\n");
+        let first = other_screens(&sys, None).unwrap_err();
+        assert!(first.0.ends_with("HDMI-A-1 on /dev/dri/card10"));
+        assert!(first.1.ends_with("MINATO_CARD=/dev/dri/card10 watari run xmonad"));
+        fs::create_dir_all(drm.join("card10/device")).unwrap();
+        fs::write(drm.join("card10/device/boot_vga"), "1\n").unwrap();
+        let (what, mend) = other_screens(&sys, None).unwrap_err();
+        assert!(what.ends_with("DP-1 on /dev/dri/card1, eDP-1 on /dev/dri/card1"));
+        assert!(mend.ends_with("MINATO_CARD=/dev/dri/card1 watari run xmonad"));
+        assert_eq!(other_screens(&sys, Some("/dev/dri/card1")).unwrap_err(), first);
+        plug("card10-HDMI-A-1", "disconnected\n");
+        assert!(other_screens(&sys, None).is_ok());
+        assert!(other_screens(&sys, Some("/dev/dri/card10")).is_err());
+        fs::remove_dir_all(&sys).unwrap();
     }
     #[test]
     fn a_card_of_nvidia_wants_its_driver() {

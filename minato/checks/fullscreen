@@ -1,0 +1,46 @@
+# A program that asks for the whole screen gets it, and gives it back: a video in a browser, F11.
+. "$MINATO_HERE/checks/common"
+"$try" start 1280x720
+patch() { "$try" run python3 "$MINATO_HERE/checks/patch.py" "$1" "$2" 0 "$1" </dev/null >"$TRY_DIR/$1.log" 2>&1 & }
+# want on|off: window two's program asks, and it goes on once Minato has heard that
+heard() { grep -c '^heard' "$TRY_DIR/two.log" || true; }; more() { [ "$(heard)" -gt "$1" ]; }
+want() { local n; n=$(heard); kill "-$([ "$1" = on ] && echo USR1 || echo USR2)" "$two"; until_ more "$n"; rest; }
+place() { window "$1" | sed 's/ drawn.*//'; }
+full() { window "$1" | grep -o 'full [a-z]*'; }
+middle() { look; at 640,360; }
+patch one ff89b4fa; until_ are 1; patch two ffa6e3a1; two=$!; until_ are 2; rest; tile=$(place 2); left=$(place 1)
+
+want on; is "a tile that asks has the whole screen" "$(full 2)" "full true"
+look; is "up to its corners, over the bar and the other window" "$(at 2,2) $(at 1277,717) $(at 300,360)" "a6e3a1 a6e3a1 a6e3a1"
+want off; is "and goes back to its tile" "$(full 2) $(place 2)" "full false $tile"
+is "where the other one never moved" "$(place 1)" "$left"
+want off; is "a program that gives back what it does not have changes nothing" "$(place 2)" "$tile"
+
+o key logo+shift+t; rest; float=$(place 2); is "it floats" "$([ "$float" != "$tile" ] && echo yes)" yes
+want off; is "nor does one that floats and never asked" "$(place 2)" "$float"
+want on; is "one that floats gets the screen too" "$(full 2)" "full true"
+want on; want off; is "and after asking twice it is back in its place" "$(full 2) $(place 2)" "full false $float"
+want on; o key logo+shift+t; rest; is "you may put it into the tiles yourself" "$(full 2) $(place 2)" "full false $tile"
+want off; is "and it stays there when the program is done" "$(place 2)" "$tile"
+
+want on; o key logo+j; rest; is "the focus can go to the window behind" "$(window 1 | grep -o 'focused .*')" "focused true"
+want off; is "the program is done without it, and its tile is there" "$(full 2) $(place 2)" "full false $tile"
+
+o key logo+j; want on; o key logo+-; rest; is "it can be put away" "$(window 2 | grep -o 'hidden [a-z]*')" "hidden true"
+want off; o key logo+=; rest
+is "done while its window was away, it comes back to its tile" "$(full 2) $(place 2)" "full false $tile"
+o key logo+-; want on; is "one that is away stays away when it asks" "$(middle)" 89b4fa
+o key logo+=; rest; is "and has the screen when you call it back" "$(full 2)" "full true"; want off
+
+# On a workspace out of sight nothing comes to the front.
+o key logo+2; rest; want on; is "who asks out of sight stays there" "$(middle)" 000000
+o key logo+1; rest; is "and has the screen when you go there" "$(full 2)" "full true"
+
+# M-q starts xmonad again, and so does Minato when it falls over: it still knows who asked.
+sleep 2; rm "$TRY_DIR/run/xmonad/_DESK"; kill -9 "$(pgrep -P "$(cat "$TRY_DIR/pid")")"; until_ [ -s "$TRY_DIR/run/xmonad/_DESK" ]; rest
+is "after a new start of xmonad it still has the screen" "$(full 2)" "full true"
+want off; is "and still goes back to its tile" "$(full 2) $(place 2)" "full false $tile"
+
+want on; kill "$two"; until_ are 1; rest; look
+is "one that closes in fullscreen leaves the screen to the other" "$(full 1) $(at 300,360) $(at 1000,360)" "full false 89b4fa 89b4fa"
+clean

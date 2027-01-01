@@ -1,0 +1,44 @@
+# Firefox on xmonad: F11, a video's own fullscreen, its minimise button, and its file dialog on a smaller second screen.
+. "$MINATO_HERE/checks/common"
+more=$(cd "$MINATO_HERE/.tools" 2>/dev/null && pwd -P) || true
+[ -x "$more/bin/firefox-esr" ] || more=$(nix-build "$MINATO_HERE/tools.nix" --no-out-link)
+"$try" start 1280x720,1024x600
+"$try" window one '#cba6f7'; until_ are 1; o pointer 1700 300; o key logo+e; rest
+b=$TRY_DIR/browser; rm -rf "$b"; mkdir -p "$b"; mkfifo "$b/orders"
+MOZ_ENABLE_WAYLAND=1 GDK_BACKEND=wayland DBUS_SESSION_BUS_ADDRESS=unix:path=/nowhere DBUS_SYSTEM_BUS_ADDRESS=unix:path=/nowhere \
+  "$try" run python3 "$MINATO_HERE/checks/browser.py" "$b" "$more/bin/firefox-esr" <"$b/orders" >"$b/said" 2>"$b/errors" 9>&- &
+exec 8>"$b/orders"; trap 'exec 8>&-; pkill -f "^python3 .*browser.py $b " || true; sleep 1; "$try" stop' EXIT
+lines() { wc -l <"$b/said"; }; newer() { [ "$(lines)" -gt "$1" ]; }
+tell() { local n; n=$(lines); echo "$1" >&8; until_ newer "$n"; tail -1 "$b/said"; }
+place() { window 2 | grep -o 'x: .*' | sed 's/ drawn.*//'; }
+# now_ NAME WHAT: what the browser thinks in the end. Its bars and its size take a moment.
+state_is() { [ "$(tell state)" = "$1" ]; }
+now_() { until_ state_is "$2"; rest; is "$1" "$(tell state)" "$2"; }
+tap() { o pointer "$1" "$2"; sleep 0.2; o press left; o release left; }
+until_ newer 0; until_ are 2; rest; is "the browser is there" "$(cat "$b/said")" ready
+tile=$(place); small=$(tell state); small=${small##* }
+
+o key '#87'; now_ "F11 gives it the whole screen" "browser true page false 1024x600"
+look HEADLESS-2; is "up to the corners" "$(at 3,597) $(at 1021,3) $(at 1021,597)" "89dceb 89dceb 89dceb"
+# Firefox does this without asking anyone, and takes the first screen's size for it, so only that is not asked here.
+in_it() { tell state | grep -q '^browser true page true '; }
+tap 1330 50; until_ in_it; rest; is "a video in it as well" "$(tell state | cut -d' ' -f1-4)" "browser true page true"
+look HEADLESS-2; is "which is all there is to see" "$(at 3,597) $(at 1021,3) $(at 600,300)" "fab387 fab387 fab387"
+o key escape; now_ "Escape ends the video, not F11" "browser true page false 1024x600"
+o key '#87'; now_ "and F11 ends it" "browser false page false $small"; is "back in its tile" "$(place)" "$tile"
+read -r x y < <(place | sed -E 's/x: ([0-9]+), y: ([0-9]+).*/\1 \2/')
+tap $((x + 50)) $((y + 130)); now_ "a video from the tile" "browser true page true 1024x600"
+o key escape; now_ "and back with Escape" "browser false page false $small"; is "to the tile" "$(place)" "$tile"
+
+o key logo+shift+t; rest; float=$(place)
+o key '#87'; now_ "F11 while it floats" "browser true page false 1024x600"
+o key '#87'; back() { [ "$(place)" = "$float" ]; }; until_ back; rest; is "and back to its place" "$(place)" "$float"; o key logo+shift+t; rest
+
+away() { window 2 | grep -q "hidden $1"; }
+tell minimise >/dev/null; until_ away true; is "its minimise button puts it away" "$(window 2 | grep -o 'hidden [a-z]*')" "hidden true"
+o key logo+=; until_ away false; rest; is "and it comes back into its tile" "$(place)" "$tile"
+
+o key ctrl+o; until_ are 3; rest
+is "its file dialog is on its screen, and fits" "$(ask windows | grep '^window' | tail -1 | sed -E 's/.*drawn.*x: ([0-9]+)[^,]*, y: (-?[0-9]+)[^,]*, width: ([0-9]+)[^,]*, height: ([0-9]+).*/\1 \2 \3 \4/' | awk '{ print ($1 >= 1280 && $2 >= 0 && $1 + $3 <= 2304 && $2 + $4 <= 600) ? "yes" : $0 }')" yes
+o key escape; until_ are 2; is "and Escape closes it" "$(ask windows | grep -c '^window')" 2
+clean

@@ -82,6 +82,9 @@ The other programs are whatever versions Arch has on the day.
     settings; a graphics card, a screen, a kernel update.
 - **Arch Linux ARM lacks a package for Ghostty.** `setup.sh` downloads the Zig that it is built with from its makers and builds
   Ghostty from Arch's recipe. One of Ghostty's files takes 5 GB of memory to compile.
+  - **The whole setup on 31 December,** with 0.1.2: plain `setup.sh` on a new Arch Linux ARM (kernel 7.4, 6 processors, 10 GB) in a VMware VM took 13 minutes, without
+    an error. After a restart the login screen came up, xmonad started, and logging out and in again worked. niri and Hyprland were installed, but not started. An update from
+    0.1.1 took 4 minutes, and `watari update back` brought it back.
 - **Kernels:** CachyOS has none for ARM. On x86_64 nothing here needs a certain kernel, but CachyOS was not tried.
 - **In a VMware VM** Hyprland and the login screen need `./setup.sh vmware`, a small library that Watari preloads (`vmware/vmware.c`). Without
   it the screen stays black, because VMware's graphics driver cannot draw into RGBA buffers and closes its buffers differently. Minato does not need it.
@@ -148,8 +151,9 @@ Also checked:
   swaps the two windows on release. `tests/check/landing` follows a landing at a tenth of the speed: the drop keeps its size until it touches,
   then its window is there. If either window moves in the meantime, the swap is cancelled. The arrow also follows swaps reported by the desktop. The delay with a
   real mouse was not measured.
-- **Fullscreen:** M-S-f covers the bar as well, M-f does not. A program that opens in fullscreen gets it. One that asks for it later does
-  not, because the xmonad config does not handle that request.
+- **Fullscreen:** M-S-f covers the bar as well, M-f does not. A program that opens in fullscreen gets it. So does one that asks for it later, a video in a
+  browser for one, and its window then goes back to where it was. `minato/check fullscreen` tests that with a small program of its own, and
+  `minato/check browser` with Firefox, which was also tried on two screens of a VMware VM on 31 December 2026. If you start a video in Firefox after F11 on a second screen, Firefox takes the size of the first one for it, without asking the desktop.
 - **The previous window, a free workspace, a window put away** (M-;, M-0, M--): `tests/check/away` tests them with the keys on Minato without a screen, and
   with the same commands in niri. M-' (the window that asks for attention) is checked in niri there, and on Minato by `minato/check windows`, with a window that really asks. In the VMware VM
   (22 December) all these keys were pressed on xmonad, before Minato, and on Hyprland. Hyprland's own `last`
@@ -525,10 +529,8 @@ None of this has been tried:
 ## Not tested
 
 - **Minato in daily use**, and on a PC that is not a virtual machine.
-- **The whole `setup.sh`, with all three desktops, on Arch Linux ARM** since Minato is the compositor; only `setup.sh kit` and `with niri` were.
 - **keyd running after `setup.sh keys`:** no machine that runs these checks has systemd to start it.
 - **The widgets** with a real calendar, player, chat program, headset or network; night light with gammastep itself on a real screen; the widgets on niri and
-  Hyprland, except where a check says so; clicks on Today, the notices, the launcher and all of the control centre but its themes, which were tested with keys only. Sunrise is
-  wrong if the weather's place is in another time zone.
+  Hyprland, except where a check says so; clicks on Today, the notices, the launcher and all of the control centre but its themes, which were tested with keys only.
 - **Exchange rates and the clocks of other places:** they need the network.
 - **Less motion, by eye**, and a real password question in the panels that flow.

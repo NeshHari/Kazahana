@@ -7,7 +7,7 @@ needed_by() {
 	case $1 in
 		*_packages | build_fonts) ;;
 		*_xmonad) echo packages dotfiles ;;
-		*_login) echo packages watari ;;
+		*_login) echo packages watari quickshell ;;
 		*) echo packages ;;
 	esac
 }
@@ -34,7 +34,7 @@ memory=0
 may_begin() {
 	local phase="${phases[$1]%% *}" other
 	for other in $(needed_by "$phase"); do
-		case ${state[$other]-ready} in ready) ;; failed | never) return 2 ;; *) return 1 ;; esac
+		case ${state[$other]-ready} in ready | later) ;; failed | never) return 2 ;; *) return 1 ;; esac
 	done
 	for other in $(before_it "$phase"); do case ${state[$other]-ready} in waits | runs) return 1 ;; esac; done
 	if [[ $phase == build_* ]]; then room_for "$1"; return; fi

@@ -55,7 +55,8 @@ Widget {
 	readonly property var forecast: whole ? Sky.days(weather, time)[0] ?? null : null
 	readonly property var sun: Layout.light(
 		forecast,
-		forecast ? !(Sky.hour(weather, Math.round((forecast.at - Sky.read(weather.hours.start)) / 3600000) + 12)?.night ?? true) : false
+		forecast ? !(Sky.hour(weather, Math.round((forecast.at - Sky.read(weather.hours.start)) / 3600000) + 12)?.night ?? true) : false,
+		weather?.offset, -date.getTimezoneOffset() * 60
 	)
 	readonly property int dayOfYear: Words.dayOf(date) - Words.day(date.getFullYear(), 1, 1) + 1
 	readonly property var timed: Agenda.today.filter(e => !e.allDay)

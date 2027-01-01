@@ -45,11 +45,11 @@ o key logo+f; settled; slowly small key logo+f
 is "a window of glass that gets smaller is full up to its edge" "$(for n in $(seq 20); do magick "$TRY_DIR/small-$n.png" -crop 1280x1+0+400 +repage txt:-; done | python3 "$MINATO_HERE/checks/edge.py")" "20 pictures, none with a stripe"
 
 # M-S-f makes a tile as large as the screen, and only one whose program asked for it has the
-# screen to itself.
-kill -USR1 "$second"; until_ heard 1; slowly full key logo+shift+f; look
+# screen to itself. That one needs no key.
+kill -USR1 "$second"; until_ heard 1; film full; look
 is "with the screen to itself nothing is behind it" "$(at 640,400) $(at 1,1) $(at 1278,718)" "91c78d 91c78d 91c78d"
 is "and that comes bit by bit" "$(some "$(shades full 900,400)" 5)" yes
-slowly back key logo+shift+f; kill -USR2 "$second"; until_ heard 2; settled; look; is "and goes as it came" "$(some "$(shades back 900,400)" 5) $(at 900,400)" "yes $was"
+kill -USR2 "$second"; until_ heard 2; film back; look; is "and goes as it came" "$(some "$(shades back 900,400)" 5) $(at 900,400)" "yes $was"
 
 # A floating window closes over a tile: its border and its shadow are there in part for a while.
 settled; o key logo+shift+t; settled

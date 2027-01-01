@@ -1,0 +1,22 @@
+# A dialog opens in the middle of its program's window, also when another screen is in use, one of another size.
+. "$MINATO_HERE/checks/common"
+"$try" start 1920x1080,1280x720
+"$try" run python3 "$MINATO_HERE/checks/dialog.py" >"$TRY_DIR/dialog.log" 2>&1 & its=$!
+until_ are 1; rest
+# box N: x y width height of window N. middle N: the point in its middle
+box() { window "$1" | sed 's/ drawn.*//' | grep -oE -- '-?[0-9]+' | tail -n +2 | xargs; }
+middle() { box "$1" | awk '{ print int($1 + $3 / 2), int($2 + $4 / 2) }'; }
+near() { awk -v a="$1" -v b="$2" 'BEGIN { split(a, p, " "); split(b, q, " "); d = p[1] - q[1]; e = p[2] - q[2]; print (d * d <= 4 && e * e <= 4 ? "yes" : a " is not " b) }'; }
+on() { ask screens | grep "^window $1 " | tail -1 | sed 's/.* //'; }
+kill -USR1 "$its"; until_ are 2; rest
+own=$(box 2 | cut -d' ' -f3-)
+is "a dialog opens in the middle of its window" "$(near "$(middle 2)" "$(middle 1)")" yes
+o key logo+c; until_ are 1; rest
+
+o pointer 2500 300; o key logo+e; rest
+kill -USR1 "$its"; until_ are 2; rest
+is "with the other screen in use it opens where its window is" "$(on 1) $(on 3)" "HEADLESS-1 HEADLESS-1"
+is "in the middle of it again" "$(near "$(middle 3)" "$(middle 1)")" yes
+is "and no larger or smaller" "$(box 3 | cut -d' ' -f3-)" "$own"
+is "nobody broke the protocol" "$(grep -cE 'error|Traceback' "$TRY_DIR/dialog.log")" 0
+clean

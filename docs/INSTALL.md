@@ -46,7 +46,7 @@ Then it works alone, and you can leave. Each step has a line that says what it i
 **What it does when something is in the way:**
 
 - **It never overwrites a settings file in your home folder.** If you have your own for the same place, it names each one before it begins, and you choose: it puts them aside, into `~/.local/state/kazahana-before`, and `./setup.sh remove` puts them back exactly as they were; or they stay where they are, and those programs run with your settings instead of Kazahana's. Your login shell is not changed.
-- **If it is interrupted**, by you, by a lost connection or by a power cut, run `./setup.sh` again. It goes on where it stopped, with the same answers. If the machine slept for a while, sudo may ask for the password once more.
+- **If it is interrupted**, by you, by a lost connection or by a power cut, run `./setup.sh` again. It goes on where it stopped, with the same answers. If the machine slept for a while, sudo may ask for the password once more. If there is too little room for what is left, it asks before it goes on.
 - **If a step fails**, the others are still done. At the end it says in plain words what was wrong and what to do about it. Then run `./setup.sh` again: it does only what is left.
 - **If Quickshell cannot be built** but Arch's own starts, the setup goes on with that one, and its last line says how to build it later.
 
@@ -65,7 +65,7 @@ From 26 to 28 December 2026 the full setup ran on a fresh x86_64 Arch, at the fi
 - **x86_64,** on the machine with the Intel processor, in 5 minutes, with Arch's packages and Rust's libraries already there. An attempt before it had stopped at xmonad, because Arch's Stack was too old for the compiler. The setup now brings a newer one.
 - **Arch Linux ARM,** in VMware on 27 December, from which the desktop and its packages had been removed before: 23 minutes, 13 GB at the most and 9.5 GB in the end. After a restart the login screen, the lock, a recipe, a theme, niri added later and `remove` worked. sudo asked for no password there, so that question was not tried.
 
-The whole setup, with all three desktops, was last run on ARM before Minato was the compositor. It was never tried on AMD or Intel graphics, nor on a PC that is not a virtual machine. If the desktop does not start, `watari doctor` says what is missing.
+The whole setup, with all three desktops, was last run on ARM on 31 December 2026, in VMware; only xmonad was started there. It was never tried on AMD or Intel graphics, nor on a PC that is not a virtual machine. If the desktop does not start, `watari doctor` says what is missing.
 
 ## The steps
 
@@ -82,7 +82,7 @@ The whole setup, with all three desktops, was last run on ARM before Minato was 
 | `fonts` | downloads the fonts of the themes, about 40 MB |
 | `xmonad` | fetches, patches and builds xmonad, xmonad-contrib and xmonad-extras. The longest step. It stops if there is an xmonad config in `~/.xmonad`, because xmonad would use that one; `./setup.sh` offers to put it aside |
 | `keys` | sets up the two-in-one keys through keyd, on text consoles too: Caps Lock and left Ctrl are Escape when tapped and Ctrl when held, Tab and backslash are Super when held. With them, Caps Lock is not the Hyper key any more. `sudo systemctl disable --now keyd` gives you the old keyboard back. If you already have a keyd config, the step leaves it alone and stops: copy what you want of ours into it, add the line that the step prints to mark it as merged, and run the step again |
-| `login` | installs the login screen, through greetd. If another login screen is on, that one stays, and Kazahana is among its desktops; the step says how to change over. An existing greetd config is kept as `config.toml.before`, your later changes to it as `config.toml.yours-` and the date |
+| `login` | installs the login screen, through greetd. If another login screen is on, that one stays, and Kazahana is among its desktops; the step says how to change over and does not touch greetd. It waits for Quickshell, and if that does not start, greetd stays as it was. An existing greetd config is kept as `config.toml.before`, your later changes to it as `config.toml.yours-` and the date |
 | `vmware` | only done in a VMware virtual machine, where Hyprland and the login screen need it. It can run before or after `login` |
 | `quickshell`, `demo`, `rex` | optional, only when named: rebuild Quickshell after a Qt update (`watari doctor` says when, and `packages` does it too), [the demo programs seen in the pictures](TERMINAL.md#the-terminal), or the Rex terminal server via its upstream installer |
 | `remove` | only when named: uninstalls everything but the packages and this folder |
@@ -139,6 +139,6 @@ Ctrl+Alt+F2 is a text console. Log in there and run `sudo systemctl disable gree
 
 - **Keyboard:** the login and every desktop use the layout that `localectl` shows; `sudo localectl set-x11-keymap de` sets a German one. Our shortcuts go by the character on a key, except the digits, which go by position: M-1 to M-9 are the row above the letters on every layout. [A few with punctuation do not work on some layouts](ARCHITECTURE.md#the-keyboards-layout).
 - **NVIDIA:** install NVIDIA's own driver first; [the Arch wiki](https://wiki.archlinux.org/title/NVIDIA) says which one your card needs. The setup and `watari doctor` say if it is missing. The desktop ran on real NVIDIA cards (a GTX 1660 Super, an RTX 4060 Ti, an RTX 5060, an RTX 5060 Ti and an RTX 5070) in rented virtual machines, with the description of a monitor in place of one.
-- **Two graphics cards:** on xmonad only the first card with a screen is used, and a screen on the other stays dark. `MINATO_CARD=/dev/dri/card1` in `/etc/environment` chooses another.
+- **Two graphics cards:** on xmonad only the first card with a screen is used, and a screen on the other stays dark. `watari doctor` names such screens. `MINATO_CARD=/dev/dri/card1` in `/etc/environment` chooses another.
 - **Screens:** each desktop puts them side by side. For another arrangement write [kanshi's profiles](../kanshi/.config/kanshi/config) into `~/.config/kanshi/own`; `wlr-randr` lists the names. The island is on every screen.
 - **Wi-Fi in the island** goes through NetworkManager. The setup installs it but does not start it, as another program may already manage your network.

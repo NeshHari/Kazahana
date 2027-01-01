@@ -70,11 +70,13 @@ before_vmware() {
 	# The step "login" puts the library into greetd's settings. If that already ran, it is done here.
 	local file=/etc/greetd/config.toml with
 	if [[ ! -e $file ]] || ! grep -q "share/watari/island" "$file" || grep -qF "$vmware_library" "$file"; then return 0; fi
+	if [[ " ${KAZAHANA_STEPS:-} " == *" login "* ]] || other_login; then return 0; fi
 	if ! our_greetd; then
 		echo "$file has changes of your own, so it was left alone. The login screen stays black until you write this before \"cage\" in it:"
 		echo "  env LD_PRELOAD=$vmware_library"
 		return 1
 	fi
+	check_greeter || return 1
 	with="$(mktemp)"
 	sed "s| cage | env LD_PRELOAD=$vmware_library cage |" "$file" >"$with"
 	place 644 "$with" "$file"
@@ -96,8 +98,10 @@ our_greetd() {
 before_login() {
 	command -v watari >/dev/null || { echo "Run the step \"watari\" first."; return 1; }
 	aside watari help keyboard >/dev/null 2>&1 || { echo "The installed watari is too old. Run the step \"watari\" first."; return 1; }
+	if other_login; then return 0; fi
 	# Without any one of these the login screen would show nothing.
 	wants greetd cage qs
+	check_greeter || return 1
 	login_island
 	sudo install -d -o greeter -g greeter /var/cache/island-greeter
 	local config now=/etc/greetd/config.toml keep other
@@ -126,14 +130,24 @@ before_login() {
 	fi
 	place 644 "$config" "$now"
 	rm "$config"
-	if ! turn_on greetd; then
-		# The enabled login screen owns this link, and systemd does not hand it to another.
-		other="$(readlink /etc/systemd/system/display-manager.service || true)"
-		other="${other##*/}"
-		if [[ -z $other || $other == greetd.service ]]; then
-			echo "greetd could not be turned on."
-			return 1
-		fi
+	turn_on greetd || { echo "greetd could not be turned on."; return 1; }
+	echo "If the login screen does not let you in after the next start, press Ctrl+Alt+F2, log in there and run:"
+	echo "  sudo systemctl disable greetd"
+}
+
+check_greeter() {
+	quickshell_starts || { echo "Quickshell does not start, so greetd's settings were left alone. Run \"watari doctor\"."; return 1; }
+}
+
+# The enabled login screen owns this link. ly has none: it is started for a console, as in ly@tty2.
+other_login() {
+	local other one
+	other="$(readlink /etc/systemd/system/display-manager.service || true)"
+	other="${other##*/}"
+	if [[ -z $other ]]; then
+		for one in /etc/systemd/system/*.wants/ly@*.service; do if [[ -L $one ]]; then other="${one##*/}"; fi; done
+	fi
+	if [[ -n $other && $other != greetd.service ]]; then
 		echo "Another login screen is in use, ${other%.service}, and stays. Look for Kazahana among its desktops."
 		if [[ $other == @(lightdm|ly)[.@]* ]]; then
 			echo "It only looks in /usr/share, so first:"
@@ -141,8 +155,7 @@ before_login() {
 		fi
 		echo "To use this one instead:"
 		echo "  sudo systemctl disable ${other%.service} && $me login"
-		return
+		return 0
 	fi
-	echo "If the login screen does not let you in after the next start, press Ctrl+Alt+F2, log in there and run:"
-	echo "  sudo systemctl disable greetd"
+	return 1
 }

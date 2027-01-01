@@ -66,11 +66,12 @@ export function step(stops, id, dx, dy) {
 /**
  * Sunrise and sunset today, in hours, from the forecast. Without one, those of a day in
  * spring with "known" false, so that no times are shown. `clear`: where the sun does not
- * rise or set today, whether it is light all day.
+ * rise or set today, whether it is light all day. The times are those of the weather's
+ * place, so without them also if its zone, `offset`, is not the machine's, `here`.
  */
-export function light(day, clear) {
+export function light(day, clear, offset, here) {
 	const of = t => { const m = /T(\d\d):(\d\d)/.exec(t ?? ""); return m ? Number(m[1]) + Number(m[2]) / 60 : NaN; };
-	if (!day) return { rise: 6.5, set: 18.5, known: false };
+	if (!day || offset !== here) return { rise: 6.5, set: 18.5, known: false };
 	const date = t => (t ?? "").slice(0, 10), rise = of(day.sunrise);
 	// Far in the north the sun of a day in June sets after midnight.
 	const set = of(day.sunset) + (date(day.sunset) > date(day.sunrise) ? 24 : 0);

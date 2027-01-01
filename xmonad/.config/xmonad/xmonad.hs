@@ -14,6 +14,7 @@ import Custom.MyDesktops (desktopsPart)
 import Custom.MyEffects (calmPart, withEffects)
 import Custom.MyEverywhere (everywherePart)
 import Custom.MyFocus (focusPart)
+import Custom.MyFullscreen (fullscreenPart)
 import Custom.MyHyper (hyperPart)
 import Custom.MyIsland (islandPart)
 import Custom.MyKeyList (myKeys)
@@ -66,6 +67,7 @@ parts =
     screensPart,
     dragPart,
     rulesPart,
+    fullscreenPart,
     focusPart,
     calmPart,
     (part "the window before") {changed = historyHook},

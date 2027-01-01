@@ -10,7 +10,7 @@ import Custom.MyEverywhere (isEverywhere, stick)
 import Custom.MyPart
 import Custom.MyPlaces (fraction, roomHere)
 import Custom.MyScratchpads
-import Data.List (isPrefixOf, isSuffixOf)
+import Data.List (find, isPrefixOf, isSuffixOf)
 import Data.Map.Strict qualified as M
 import XMonad
 import XMonad.Actions.Minimize (maximizeWindow)
@@ -92,15 +92,22 @@ isGame = game <$> className
 isFixed :: Query Bool
 isFixed = ask >>= \w -> liftX (withDisplay (`isFixedSizeOrTransient` w))
 
--- | In the middle of its parent, on the parent's workspace.
+-- | In the middle of its parent, on the parent's workspace, which may be on another screen.
 overParent :: ManageHook
 overParent = do
   w <- ask
   parent <- transientTo
   at <- maybe (pure Nothing) (liftX . windowRect) parent
-  screen <- liftX (gets (screenRect . W.screenDetail . W.current . windowset))
-  (_, W.RationalRect _ _ dw dh) <- liftX (floatLocation w)
-  let W.RationalRect px py pw ph = maybe (W.RationalRect 0 0 1 1) (fraction screen) at
+  ws <- liftX (gets windowset)
+  (_, W.RationalRect _ _ w' h') <- liftX (floatLocation w)
+  let size = screenRect . W.screenDetail
+      here = size (W.current ws)
+      shows s = Just (W.tag (W.workspace s)) == (parent >>= (`W.findTag` ws))
+      screen = maybe here size (find shows (W.screens ws))
+      -- Its size comes in parts of the screen in use, which may be the larger one.
+      dw = min 0.98 (w' * fromIntegral (rect_width here) / fromIntegral (rect_width screen))
+      dh = min 0.98 (h' * fromIntegral (rect_height here) / fromIntegral (rect_height screen))
+      W.RationalRect px py pw ph = maybe (W.RationalRect 0 0 1 1) (fraction screen) at
       inside len from = max 0.01 (min (0.99 - len) from)
   maybe idHook (\p -> doF (\s -> maybe s (\t -> W.shiftWin t w s) (W.findTag p s))) parent <> doF (W.float w (W.RationalRect (inside dw (px + (pw - dw) / 2)) (inside dh (py + (ph - dh) / 2)) dw dh))
 

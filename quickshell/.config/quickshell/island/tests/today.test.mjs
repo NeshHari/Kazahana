@@ -43,3 +43,11 @@ test("the sun of a day in June may set after midnight, and that is still a sunse
 	assert.deepEqual(light({ sunrise: "2026-06-21T00:00", sunset: "2026-06-21T00:00" }, true), { rise: 0, set: 24, known: false });
 	assert.deepEqual(light({ sunrise: "2026-12-21T08:10", sunset: "2026-12-21T16:20" }, false), { rise: 8 + 10 / 60, set: 16 + 20 / 60, known: true });
 });
+
+test("the sun of a place in another time zone is not drawn on this clock", () => {
+	const day = { sunrise: "2026-12-21T07:15", sunset: "2026-12-21T17:30" }, none = { rise: 6.5, set: 18.5, known: false };
+	for (const zone of [0, 28800, 20700, -12600]) assert.deepEqual(light(day, true, zone, zone), { rise: 7.25, set: 17.5, known: true });
+	for (const [there, here] of [[28800, 0], [20700, 19800], [-18000, 28800]]) assert.deepEqual(light(day, true, there, here), none);
+	assert.deepEqual(light(null, false, undefined, 28800), none);
+	assert.equal(greeting(17, light(day, true, 28800, 0)), "Good evening");
+});

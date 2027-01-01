@@ -20,15 +20,25 @@ docks late; tells "who asks later hears the same" late one "one app.one [] on 1"
 # activate goes to xmonad, which gives it the focus
 want activate one; tells "a dock activates a window" dock one "one app.one [activated] on 1"
 rest; is "and xmonad has given it the focus" "$(ask windows | grep 'focused true' | cut -d' ' -f2)" 1
-# xmonad is told that a program wants the whole screen, but gives it to a tile only by M-S-f.
-want fullscreen one; o key logo+shift+f; tells "fullscreen, it says so" dock one "one app.one [activated fullscreen] on 1"
+# A dock may also ask for the whole screen for a window, and give it back.
+want fullscreen one; tells "fullscreen, it says so" dock one "one app.one [activated fullscreen] on 1"
 rest; is "and is it" "$(window 1 | grep -c 'full true')" 1
 docks old 1; tells "a list of version 1 has no word for that" old one "one app.one [activated] on 1"
-want unfullscreen one; o key logo+shift+f; tells "and not any more" dock one "one app.one [activated] on 1"
+want unfullscreen one; tells "and not any more" dock one "one app.one [activated] on 1"
 
 # another workspace: on no screen, which is not the same as minimised
 o key logo+3; tells "on another workspace it is seen on no screen" dock two "two app.two [] on 0"
 o key logo+1; tells "and here again on one" dock two "two app.two [] on 1"
+place() { window 1 | sed 's/ drawn.*//'; }
+o key logo+shift+t; rest; float=$(place)
+want minimize one; want minimize one; tells "a program may put its window away" dock one "one app.one [minimized] on 0"
+o key logo+=; tells "and it comes back as from M--" dock one "one app.one [activated] on 1"
+rest; is "to where it floated, also if it asked twice" "$(place)" "$float"; o key logo+shift+t
+patch three ffcba6f7 app.three; three=$!; until_ there 3; want activate one; tells "with three windows one is in use" dock one "one app.one [activated] on 1"
+want minimize two; tells "one that is not in use may go as well" dock two "two app.two [minimized] on 0"
+rest; is "and the one in use stays so" "$(ask windows | grep 'focused true' | cut -d' ' -f2)" 1
+want activate two; tells "a dock brings it back" dock two "two app.two [activated] on 1"
+kill $three; until_ there 2; want activate one; tells "and the first is in use again" dock one "one app.one [activated] on 1"
 o key logo+-; tells "put away it is minimized" dock one "one app.one [minimized] on 0"
 o key logo+=; tells "and called back it is not" dock one "one app.one [activated] on 1"
 
